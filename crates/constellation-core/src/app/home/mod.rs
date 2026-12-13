@@ -96,6 +96,9 @@ pub enum StepResult {
     Kept,
     /// It did not apply to this run.
     Skipped,
+    /// It was the CLI's own and this build no longer ships it, so it was
+    /// deleted.
+    Removed,
 }
 
 impl StepResult {
@@ -109,6 +112,7 @@ impl StepResult {
             Self::Migrated => "migrated",
             Self::Kept => "kept",
             Self::Skipped => "skipped",
+            Self::Removed => "removed",
         }
     }
 }

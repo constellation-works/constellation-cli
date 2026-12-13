@@ -331,7 +331,8 @@ pub struct UninstallReport {
     pub removed: bool,
     /// Whether this was a dry run, which removed nothing.
     pub dry_run: bool,
-    /// The tool's own data, which is never deleted.
+    /// The tool's own data, which is never deleted; `None` when it does
+    /// not exist.
     pub data_dir: Option<PathBuf>,
 }
 

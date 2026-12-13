@@ -109,23 +109,73 @@ fn read_config(host: &Host, path: &Path) -> Result<Config, Error> {
 }
 
 /// The guide skill's files, each written when it differs from the copy
-/// inside the binary.
+/// inside the binary. Anything else under the skill's directory is a file
+/// an older binary shipped: the directory is the CLI's own, so it is
+/// cleared and written again, and each such entry is reported `removed`.
+/// Links into it from provider folders are never touched.
 fn write_skill(host: &Host, skill_home: &Path, mode: Mode) -> Result<Vec<Step>, Error> {
-    let mut steps = Vec::new();
+    let stale = stale_skill_entries(host, skill_home)?;
+    let mut planned = Vec::new();
     for (name, text) in skill::FILES {
         let path = skill_home.join(name);
+        let before = planned_file(host, &path, text.as_bytes(), StepResult::Replaced)?;
+        planned.push((path, *text, before));
+    }
+    if mode == Mode::Apply && !stale.is_empty() {
+        host.tree().remove_tree(skill_home)?;
+    }
+    let mut steps = Vec::new();
+    for (path, text, before) in planned {
         let result = match mode {
             Mode::Apply => {
                 if let Some(parent) = path.parent() {
                     host.tree().ensure_dir(parent)?;
                 }
-                result(host.tree().write_file(&path, text.as_bytes())?)
+                let written = result(host.tree().write_file(&path, text.as_bytes())?);
+                // After a clear every file is new; report what it was
+                // against the directory as found.
+                if stale.is_empty() { written } else { before }
             }
-            Mode::Plan => planned_file(host, &path, text.as_bytes(), StepResult::Replaced)?,
+            Mode::Plan => before,
         };
         steps.push(step("skill", path, result));
     }
+    steps.extend(
+        stale
+            .into_iter()
+            .map(|path| step("skill", path, StepResult::Removed)),
+    );
     Ok(steps)
+}
+
+/// Every entry under the skill's directory that this build does not ship:
+/// a file of another name, a directory holding no shipped file, a link.
+fn stale_skill_entries(host: &Host, skill_home: &Path) -> Result<Vec<PathBuf>, Error> {
+    let shipped: Vec<PathBuf> = skill::FILES
+        .iter()
+        .map(|(name, _text)| skill_home.join(name))
+        .collect();
+    let mut stale = Vec::new();
+    let mut pending = vec![skill_home.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for name in host.tree().list(&dir)? {
+            let path = dir.join(name);
+            let is_shipped = shipped.contains(&path);
+            let holds_shipped = shipped
+                .iter()
+                .any(|file| file != &path && file.starts_with(&path));
+            match host.tree().entry(&path)? {
+                Entry::Dir if holds_shipped => pending.push(path),
+                Entry::File { .. } if is_shipped => {}
+                Entry::Missing => {}
+                Entry::Dir | Entry::File { .. } | Entry::Link { .. } | Entry::Other => {
+                    stale.push(path);
+                }
+            }
+        }
+    }
+    stale.sort();
+    Ok(stale)
 }
 
 /// The links to the guide skill: in `--skill-dir`, and in each detected

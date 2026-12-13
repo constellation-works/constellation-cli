@@ -150,4 +150,33 @@ fn uninstall_needs_confirm_and_removes_only_what_it_installed() {
     assert!(orbit_data.is_dir(), "the tool's own data was deleted");
     let listed = json(&fx.ok(&["tool", "list", "--json"]).stdout);
     assert_eq!(listed["tools"][0]["state"], "absent");
+
+    std::fs::remove_dir(&orbit_data).unwrap();
+    fx.ok(&["tool", "install", "orbit"]);
+    let out = fx.ok(&["tool", "uninstall", "orbit", "--confirm", "--json"]);
+    assert_eq!(json(&out.stdout)["data_dir"], serde_json::Value::Null);
+    let notice = support::text(&out.stderr);
+    assert!(
+        !notice.contains("data"),
+        "names a data dir that does not exist: {notice}"
+    );
+}
+
+#[test]
+fn upgrade_all_without_confirm_says_when_nothing_would_change() {
+    let fx = Fixture::new();
+    fx.publish_orbit("0.59.0");
+    fx.ok(&["tool", "install", "orbit"]);
+    let notice = support::text(&fx.ok(&["tool", "upgrade", "--all"]).stderr);
+    assert!(notice.contains("nothing would change"), "{notice}");
+    assert!(!notice.contains("--confirm"), "{notice}");
+
+    fx.publish_orbit("0.60.0");
+    let notice = support::text(&fx.ok(&["tool", "upgrade", "--all"]).stderr);
+    assert!(notice.contains("pass --confirm"), "{notice}");
+    assert!(
+        std::fs::read_link(fx.root().join("bin/orbit"))
+            .unwrap()
+            .ends_with("0.59.0/orbit")
+    );
 }

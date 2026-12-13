@@ -96,6 +96,68 @@ fn init_keeps_a_config_the_user_changed_and_restores_a_changed_skill() {
 }
 
 #[test]
+fn init_removes_skill_files_this_build_no_longer_ships_and_keeps_the_links() {
+    let claude = PathBuf::from("/fake/claude");
+    let world = World::with_machine(|machine| machine.with_dir(&CLAUDE_CONFIG_DIR, &claude));
+    world
+        .fakes
+        .tree
+        .put_file(&claude.join("settings.json"), b"{}", false);
+    init(&world, None, false);
+    let guide = world.home.join("skills/constellation-guide");
+    let old_reference = guide.join("references/retired.md");
+    let old_asset = guide.join("assets/form.md");
+    world.fakes.tree.put_file(&old_reference, b"old", false);
+    world.fakes.tree.put_file(&old_asset, b"old", false);
+
+    let plan = init(&world, None, true);
+    assert_eq!(result_of(&plan, &old_reference), StepResult::Removed);
+    assert!(
+        world.fakes.tree.file(&old_reference).is_some(),
+        "a dry run removed a file"
+    );
+
+    let tree = world.fakes.tree.describe();
+    let report = init(&world, None, false);
+    assert_eq!(result_of(&report, &old_reference), StepResult::Removed);
+    assert_eq!(
+        result_of(&report, &guide.join("assets")),
+        StepResult::Removed
+    );
+    assert_eq!(
+        result_of(&report, &guide.join("SKILL.md")),
+        StepResult::Unchanged
+    );
+    let after = world.fakes.tree.describe();
+    assert!(
+        !after
+            .keys()
+            .any(|path| path.starts_with(guide.join("assets")))
+    );
+    assert!(!after.contains_key(&old_reference));
+    let link = claude.join("skills/constellation-guide");
+    assert_eq!(
+        after.get(&link),
+        tree.get(&link),
+        "the provider link changed"
+    );
+    for (name, text) in skill::FILES {
+        assert_eq!(
+            world.fakes.tree.file(&guide.join(name)).unwrap(),
+            text.as_bytes()
+        );
+    }
+
+    let again = init(&world, None, false);
+    assert!(
+        again
+            .steps
+            .iter()
+            .all(|step| step.result != StepResult::Removed)
+    );
+}
+
+#[test]
 fn a_dry_run_writes_nothing() {
     let world = World::new();
     let report = init(&world, None, true);

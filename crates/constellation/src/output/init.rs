@@ -38,7 +38,8 @@ pub(crate) struct StepPayload {
     pub(crate) step: &'static str,
     /// Where.
     pub(crate) path: String,
-    /// `created`, `unchanged`, `replaced`, `migrated`, `kept` or `skipped`.
+    /// `created`, `unchanged`, `replaced`, `migrated`, `kept`, `skipped` or
+    /// `removed`.
     pub(crate) result: &'static str,
     /// Why, for a step kept or skipped; `null` otherwise.
     pub(crate) detail: Option<String>,

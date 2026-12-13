@@ -5,7 +5,7 @@
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Subcommand};
-use constellation_core::app::tool::{self, Outcome, Target};
+use constellation_core::app::tool::{self, Outcome, Target, UpgradeAction};
 use constellation_core::contract::{Tool, Version};
 use constellation_core::{AuditWarning, Error, Origin, Runtime};
 use cw_mcp::schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -257,7 +257,8 @@ fn app_command(command: ToolCommand) -> Result<tool::Command, Error> {
 
 /// The app's outcome as the payload every output mode renders, with the
 /// line that names what was written (STD-01 R30). `plan_only` is an
-/// `upgrade --all` without `--confirm`, which says how to apply its plan.
+/// `upgrade --all` without `--confirm`, which says how to apply its plan,
+/// or that nothing would change.
 fn output(outcome: Outcome, plan_only: bool) -> Output {
     match outcome {
         Outcome::Listed(tools) => Output::new(Payload::Tools(
@@ -275,6 +276,13 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
         Outcome::Upgraded(report) => {
             let notice = if report.applied {
                 None
+            } else if plan_only
+                && !report
+                    .items
+                    .iter()
+                    .any(|item| item.action == UpgradeAction::WouldUpgrade)
+            {
+                Some(String::from("nothing would change"))
             } else if plan_only {
                 Some(String::from(
                     "nothing was changed; pass --confirm to apply this plan",

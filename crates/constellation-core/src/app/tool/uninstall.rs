@@ -22,6 +22,10 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
     }
 
     let status = super::probe::probe(host, tool)?;
+    let data_dir = match status.data_dir.clone() {
+        Some(dir) if !matches!(host.tree().entry(&dir)?, Entry::Missing) => Some(dir),
+        Some(_) | None => None,
+    };
     let Some(managed) = status.managed.clone() else {
         if let Some((external, owner)) = super::probe::first_external(&status) {
             return Err(Error::External {
@@ -37,7 +41,7 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
             version: None,
             removed: false,
             dry_run: mode == Mode::Plan,
-            data_dir: status.data_dir,
+            data_dir,
         });
     };
 
@@ -56,6 +60,6 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
         version: Some(managed.version.to_string()),
         removed: true,
         dry_run: mode == Mode::Plan,
-        data_dir: status.data_dir,
+        data_dir,
     })
 }
