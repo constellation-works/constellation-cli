@@ -280,6 +280,57 @@ impl Git {
         Ok(blobs.pop())
     }
 
+    /// Make `repo`, an existing directory, a new repository whose first
+    /// branch is `branch`. Nothing is committed.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed` when Git fails.
+    pub fn init(&self, repo: &Path, branch: &str) -> Result<(), cw_base::Error> {
+        let call = Call::new("init")
+            .flag("--quiet")
+            .value("--initial-branch", branch);
+        self.sealed(repo).run(&call).map_err(Error::Git)?;
+        Ok(())
+    }
+
+    /// Fetch exactly `commit` from `url` into `dest`, which must not exist,
+    /// and check it out, detached. Shallow, with hooks off and no
+    /// submodules: what a pinned template or plugin source is read from.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed` when Git fails, or what was checked out is not `commit`.
+    pub fn fetch_commit(&self, url: &str, dest: &Path, commit: &str) -> Result<(), cw_base::Error> {
+        let parent = dest.parent().unwrap_or(dest);
+        let init = Call::new("init").flag("--quiet").path(dest.as_os_str());
+        self.sealed(parent).run(&init).map_err(Error::Git)?;
+        // Fetch runs no hook; the checkout below is sealed, which runs none.
+        let fetch = Call::new("fetch")
+            .flag("--quiet")
+            .flag("--no-tags")
+            .flag("--no-recurse-submodules")
+            .value("--depth", "1")
+            .deadline(CLONE_DEADLINE)
+            .path(url)
+            .path(commit);
+        cw_git::Git::operator(dest, self.vars.iter().cloned())
+            .run(&fetch)
+            .map_err(Error::Git)?;
+        let rev = Rev::new(commit).map_err(Error::Git)?;
+        let checkout = Call::new("checkout")
+            .flag("--quiet")
+            .flag("--detach")
+            .rev(&rev);
+        self.sealed(dest).run(&checkout).map_err(Error::Git)?;
+        match self.head(dest)? {
+            Some(head) if head == commit => Ok(()),
+            Some(_) | None => {
+                Err(Error::Git(cw_git::Error::Unreadable { call: "checkout" }).into())
+            }
+        }
+    }
+
     /// Sealed Git at `repo`.
     fn sealed(&self, repo: &Path) -> cw_git::Git {
         cw_git::Git::sealed(repo, self.search_path.clone()).deadline(QUESTION_DEADLINE)

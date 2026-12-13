@@ -2,7 +2,7 @@
 
 use constellation_store::contract::Digest;
 use constellation_store::digest::{self, TreeDigest};
-use constellation_store::tree::{Change, Entry, Program, TreeFile, Walked, WalkedKind};
+use constellation_store::tree::{Change, Entry, Program, TreeFile, Walk, Walked, WalkedKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -277,42 +277,10 @@ impl FileTree for FakeTree {
     }
 
     fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
-        let left_out = |path: &Path| {
-            path.strip_prefix(root)
-                .ok()
-                .and_then(|relative| relative.components().next())
-                .and_then(|first| first.as_os_str().to_str())
-                .filter(|first| exclude.contains(first))
-                .map(str::to_owned)
-        };
-        let nodes = self.nodes();
-        let mut excluded: Vec<String> = nodes.keys().filter_map(|path| left_out(path)).collect();
-        excluded.dedup();
-        let walked = nodes
-            .iter()
-            .filter(|(path, _)| {
-                path.starts_with(root) && path.as_path() != root && left_out(path).is_none()
-            })
-            .map(|(path, node)| Walked {
-                path: path
-                    .strip_prefix(root)
-                    .map(|relative| relative.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                kind: match node {
-                    Node::Dir => WalkedKind::Dir,
-                    Node::File { bytes, executable } => WalkedKind::File {
-                        executable: *executable,
-                        sha256: digest::sha256(bytes),
-                    },
-                    Node::Link(target) => WalkedKind::Link {
-                        target: target.to_string_lossy().into_owned(),
-                    },
-                },
-            })
-            .collect();
+        let walk = self.walk(root, exclude)?;
         Ok(TreeDigest {
-            digest: digest::of_entries(walked),
-            excluded,
+            digest: digest::of_entries(walk.entries),
+            excluded: walk.excluded,
         })
     }
 
@@ -336,6 +304,117 @@ impl FileTree for FakeTree {
             }
         }
         found
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        let left_out = |path: &Path| {
+            path.strip_prefix(root)
+                .ok()
+                .and_then(|relative| relative.components().next())
+                .and_then(|first| first.as_os_str().to_str())
+                .filter(|first| exclude.contains(first))
+                .map(str::to_owned)
+        };
+        let nodes = self.nodes();
+        let mut excluded: Vec<String> = nodes.keys().filter_map(|path| left_out(path)).collect();
+        excluded.sort();
+        excluded.dedup();
+        let entries = nodes
+            .iter()
+            .filter(|(path, _)| {
+                path.starts_with(root) && path.as_path() != root && left_out(path).is_none()
+            })
+            .map(|(path, node)| Walked {
+                path: path
+                    .strip_prefix(root)
+                    .map(|relative| relative.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                kind: match node {
+                    Node::Dir => WalkedKind::Dir,
+                    Node::File { bytes, executable } => WalkedKind::File {
+                        executable: *executable,
+                        sha256: digest::sha256(bytes),
+                    },
+                    Node::Link(target) => WalkedKind::Link {
+                        target: target.to_string_lossy().into_owned(),
+                    },
+                },
+            })
+            .collect();
+        Ok(Walk { entries, excluded })
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        self.read_file(path, limit)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.write_file(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+    ) -> Result<Change, cw_base::Error> {
+        let change = self.create_file(path, bytes)?;
+        if change == Change::Created && executable {
+            self.put_file(path, bytes, true);
+        }
+        Ok(change)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.ensure_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.link(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        match nodes.get(path) {
+            None => Ok(Change::Unchanged),
+            Some(Node::File { .. }) => {
+                nodes.remove(path);
+                Ok(Change::Removed)
+            }
+            Some(other) => Err(occupied(path, other)),
+        }
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        Ok(resolve(&self.nodes(), path))
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        if self.nodes().contains_key(dest) {
+            return Ok(Change::Unchanged);
+        }
+        let walk = self.walk(from, exclude)?;
+        let mut copies: Vec<(PathBuf, Node)> = Vec::new();
+        {
+            let nodes = self.nodes();
+            for entry in &walk.entries {
+                if let Some(node) = nodes.get(&from.join(&entry.path)) {
+                    copies.push((dest.join(&entry.path), node.clone()));
+                }
+            }
+        }
+        let mut nodes = self.nodes();
+        make_parents(&mut nodes, &dest.join("x"));
+        for (path, node) in copies {
+            make_parents(&mut nodes, &path);
+            nodes.insert(path, node);
+        }
+        Ok(Change::Created)
     }
 }
 

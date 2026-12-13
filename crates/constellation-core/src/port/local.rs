@@ -3,7 +3,7 @@
 
 use constellation_store::contract::{Digest, Tool};
 use constellation_store::digest::{self, TreeDigest};
-use constellation_store::tree::{self, Change, Entry, Program, TreeFile};
+use constellation_store::tree::{self, Change, Entry, Program, TreeFile, Walk};
 use constellation_system::release::ReleaseKeys;
 use constellation_system::{Call, Git, Programs, Reply, StoredFile, entropy};
 use std::path::{Path, PathBuf};
@@ -74,6 +74,52 @@ impl FileTree for LocalTree {
 
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
         tree::materialize(dest, files)
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        tree::walk(root, exclude)
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        tree::read_shared(path, limit)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        tree::write_shared(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+    ) -> Result<Change, cw_base::Error> {
+        tree::create_shared(path, bytes, executable)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        tree::ensure_shared_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        tree::link_shared(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        tree::remove_file(path)
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        tree::canonical(path)
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        tree::store_snapshot(from, dest, exclude)
     }
 }
 
@@ -173,5 +219,13 @@ impl Repository for LocalRepository {
         limit: u64,
     ) -> Result<Option<Vec<u8>>, cw_base::Error> {
         self.0.file(store, commit, path, limit)
+    }
+
+    fn init(&self, repo: &Path, branch: &str) -> Result<(), cw_base::Error> {
+        self.0.init(repo, branch)
+    }
+
+    fn fetch_commit(&self, url: &str, dest: &Path, commit: &str) -> Result<(), cw_base::Error> {
+        self.0.fetch_commit(url, dest, commit)
     }
 }

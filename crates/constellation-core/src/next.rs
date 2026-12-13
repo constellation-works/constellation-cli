@@ -43,6 +43,15 @@ pub enum Rank {
     Path,
     /// A plugin catalog's fetched data.
     Catalog,
+    /// A workspace whose setup stopped part-way: resuming it binds Orbit
+    /// and finishes.
+    Workspace,
+    /// A node or template a Hub's manifest lists that this machine lacks.
+    Missing,
+    /// A tool's step in one workspace.
+    WorkspaceTool,
+    /// A new tree for the user to review and commit.
+    Review,
 }
 
 /// `steps` ordered by rank, keeping each subject's own order within a rank,

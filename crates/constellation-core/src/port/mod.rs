@@ -20,7 +20,7 @@ mod local;
 
 use constellation_store::contract::{Digest, Tool};
 use constellation_store::digest::TreeDigest;
-use constellation_store::tree::{Change, Entry, Program, TreeFile};
+use constellation_store::tree::{Change, Entry, Program, TreeFile, Walk};
 use constellation_system::{Call, Reply, StoredFile};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -134,6 +134,82 @@ pub trait FileTree: Debug + Send + Sync {
     ///
     /// `tree_entry_refused`, `path_occupied`, `io_error`.
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error>;
+
+    /// Every entry under `root`, leaving out the top-level names in
+    /// `exclude`, which the result lists.
+    ///
+    /// # Errors
+    ///
+    /// `path_not_utf8`, `path_occupied`, `io_error`.
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error>;
+
+    /// The bytes of a workspace's or template's file at `path`, at most
+    /// `limit`, or `None`. A link is not followed.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `file_too_large`, `io_error`.
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error>;
+
+    /// Make a workspace's file at `path` hold `bytes`, `0644`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error>;
+
+    /// Write a workspace's file at `path` only when nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// `io_error`.
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+    ) -> Result<Change, cw_base::Error>;
+
+    /// Make a workspace's directory `path` and its missing parents, `0755`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Make a link in a workspace when nothing is at `link`.
+    ///
+    /// # Errors
+    ///
+    /// `io_error`.
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Remove the regular file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error>;
+
+    /// `path` with every link resolved, or `None` when nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// `io_error`.
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error>;
+
+    /// Copy the tree under `from` to `dest` as a read-only snapshot,
+    /// leaving out the top-level names in `exclude`.
+    ///
+    /// # Errors
+    ///
+    /// `path_not_utf8`, `path_occupied`, `io_error`.
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error>;
 }
 
 /// Another program, run to its end.
@@ -253,4 +329,18 @@ pub trait Repository: Debug + Send + Sync {
         path: &str,
         limit: u64,
     ) -> Result<Option<Vec<u8>>, cw_base::Error>;
+
+    /// Make the existing directory `repo` a new repository on `branch`.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn init(&self, repo: &Path, branch: &str) -> Result<(), cw_base::Error>;
+
+    /// Fetch exactly `commit` from `url` into `dest` and check it out.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn fetch_commit(&self, url: &str, dest: &Path, commit: &str) -> Result<(), cw_base::Error>;
 }

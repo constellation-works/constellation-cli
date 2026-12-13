@@ -171,6 +171,15 @@ impl Repository for FakeRepository {
             .find(|file| file.path == path)
             .map(|file| file.bytes))
     }
+
+    /// Succeeds and records nothing: a fake tree has no `.git`.
+    fn init(&self, _repo: &Path, _branch: &str) -> Result<(), cw_base::Error> {
+        Ok(())
+    }
+
+    fn fetch_commit(&self, url: &str, _dest: &Path, _commit: &str) -> Result<(), cw_base::Error> {
+        Err(git_failed(format!("cannot fetch {url}")))
+    }
 }
 
 #[derive(Debug, Default)]

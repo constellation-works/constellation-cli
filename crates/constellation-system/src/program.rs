@@ -8,6 +8,7 @@
 
 use cw_supervise::{Cap, End, Run};
 use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
@@ -69,11 +70,13 @@ impl Programs {
     pub fn run(&self, call: &Call) -> Result<Reply, cw_base::Error> {
         let mut command = Command::new(&call.program);
         command.args(&call.args);
-        let allowed: Vec<&str> = if call.network {
-            ALWAYS.iter().chain(NETWORK).copied().collect()
-        } else {
-            ALWAYS.to_vec()
-        };
+        let mut allowed: Vec<&str> = ALWAYS.to_vec();
+        if call.network {
+            allowed.extend(NETWORK);
+        }
+        if let Some(dir) = &call.dir {
+            command.current_dir(dir);
+        }
         cw_supervise::env::Allow::names(allowed)
             .apply_from(&mut command, self.vars.iter().cloned());
         command.envs(call.vars.iter().map(|(name, value)| (name, value)));
@@ -127,6 +130,8 @@ pub struct Call {
     /// Variables the caller sets for this child on top of the allowed ones,
     /// such as the home directory a tool reads its own state from.
     pub vars: Vec<(OsString, OsString)>,
+    /// The directory the child starts in; the invocation's when `None`.
+    pub dir: Option<PathBuf>,
 }
 
 impl Call {
@@ -140,6 +145,7 @@ impl Call {
             stdout_limit: 1 << 20,
             network: false,
             vars: Vec::new(),
+            dir: None,
         }
     }
 
@@ -151,6 +157,12 @@ impl Call {
             .map(|part| part.to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// Start the child in `dir`.
+    pub fn in_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.dir = Some(dir.into());
+        self
     }
 
     /// Append one argument.

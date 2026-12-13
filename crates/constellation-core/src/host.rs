@@ -27,6 +27,13 @@ pub const PATH: EnvVar = EnvVar::global(
     "Where tools are looked up; every program the CLI runs gets it.",
 );
 
+/// `PWD`: the directory the command started in, which relative paths are
+/// read against. `capture_env` sets it from the process itself.
+pub const PWD: EnvVar = EnvVar::global(
+    "PWD",
+    "The directory relative paths are read against; set from the process at start.",
+);
+
 /// `ORBIT_ROOT`: Orbit's home directory, else `~/.orbit`.
 pub const ORBIT_ROOT: EnvVar = EnvVar::global(
     "ORBIT_ROOT",
@@ -73,6 +80,7 @@ pub const CODEX_HOME: EnvVar = EnvVar::global(
 /// table lists them.
 pub const MACHINE_VARS: &[EnvVar] = &[
     PATH,
+    PWD,
     ORBIT_ROOT,
     CANON_ROOT,
     SCRIBE_ROOT,
@@ -206,6 +214,7 @@ pub struct Machine {
     search_path: Vec<PathBuf>,
     target: Option<&'static str>,
     dirs: BTreeMap<String, PathBuf>,
+    cwd: Option<PathBuf>,
 }
 
 impl Machine {
@@ -238,6 +247,10 @@ impl Machine {
             path.is_absolute().then_some((var_key(var), path))
         })
         .collect();
+        let cwd = env
+            .var(PWD.name_for(crate::APP).as_str())
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute());
         Self {
             home: home.to_path_buf(),
             root_flag: root_flag.map(Path::to_path_buf),
@@ -246,6 +259,7 @@ impl Machine {
             search_path,
             target: native_target(),
             dirs,
+            cwd,
         }
     }
 
@@ -260,7 +274,15 @@ impl Machine {
             search_path,
             target: native_target(),
             dirs: BTreeMap::new(),
+            cwd: None,
         }
+    }
+
+    /// The same machine, started in `dir`.
+    #[must_use]
+    pub fn with_cwd(mut self, dir: &Path) -> Self {
+        self.cwd = Some(dir.to_path_buf());
+        self
     }
 
     /// The same machine with `var` set to `dir`.
@@ -283,6 +305,24 @@ impl Machine {
     pub fn with_target(mut self, target: Option<&'static str>) -> Self {
         self.target = target;
         self
+    }
+
+    /// The directory the command started in, when known.
+    #[must_use]
+    pub fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
+    }
+
+    /// `<home>/templates`: registered template snapshots.
+    #[must_use]
+    pub fn templates_dir(&self) -> PathBuf {
+        self.home.join("templates")
+    }
+
+    /// `<home>/staging`: sources being read before they are kept.
+    #[must_use]
+    pub fn staging_dir(&self) -> PathBuf {
+        self.home.join("staging")
     }
 
     /// The CLI's home directory.
