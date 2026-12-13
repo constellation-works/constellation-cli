@@ -1,4 +1,4 @@
-//! Builds the runtime from the captured environment; imports host.
+//! Builds the runtime from the captured environment and application name; imports host.
 //!
 //! Composition (STD-02 R2): what every command runs against, built once
 //! from the environment the binary's `main` captured.
@@ -18,12 +18,7 @@ use cw_app::env::{HOME, ROOT};
 use cw_base::Kind;
 use std::path::{Path, PathBuf};
 
-use crate::host::{Host, Machine, Ports};
-
-/// The program's name. The kit derives its variables from it
-/// (`CONSTELLATION_ROOT`, `CONSTELLATION_FORMAT`, `CONSTELLATION_LOG`) and its default data
-/// directory (`$HOME/.constellation`).
-pub const APP: &str = "constellation";
+use crate::host::{APP, Host, Machine, Ports};
 
 /// What every command runs against: the [`Host`] (the registry, the
 /// machine and the ports), the home directory the audit log lives in, and

@@ -68,7 +68,7 @@ and touches no terminal; the full list is the table in
 ## `constellation-core`
 
 ```
-lib.rs               Exports the apps, host, ports and runtime; imports composition and environment.
+lib.rs               Exports the apps, host, ports and runtime; imports composition, environment and host.
 app/                 Defines one app per subject; imports composition, host and next.
   home/
     mod.rs           Command::Init, Outcome, Error, exec; HomeApp (init audited unless a dry run)
@@ -123,14 +123,14 @@ app/                 Defines one app per subject; imports composition, host and 
   status/
     mod.rs           Command, Outcome, Report, Error, exec; StatusApp (nothing audited)
     show.rs          each app's part and steps, merged into one ordered next list
-host.rs              Holds what every command runs against: the registry, the machine and the ports; imports port.
+host.rs              Holds the application name, registry, machine and ports; imports port.
 port/                Declares what the apps need from outside the registry; imports no sibling modules.
   mod.rs             FileTree, Runner, Verifier, Entropy, Repository
   local.rs           the real ports, over the store's tree and constellation-system
 fake/                Provides fakes of every port for tests; imports host and port.
 next.rs              Defines one step of the `next` list and its order; imports no sibling modules.
-environment.rs       Captures the process environment once; imports host.
-composition.rs       Builds the runtime from the captured environment; imports host.
+environment.rs       Captures the process environment once using the application name; imports host.
+composition.rs       Builds the runtime from the captured environment and application name; imports host.
 ```
 
 - An app's public surface is `Command`, `Outcome`, its typed `Error` and
