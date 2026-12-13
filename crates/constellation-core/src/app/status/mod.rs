@@ -13,6 +13,7 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 
 use crate::app::home::HomeStatus;
+use crate::app::plugin::PluginsStatus;
 use crate::app::tool::ToolStatus;
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
@@ -50,6 +51,8 @@ pub struct Report {
     pub home: HomeStatus,
     /// The four tools.
     pub tools: Vec<ToolStatus>,
+    /// The plugin catalogs and the plugins this CLI installed.
+    pub plugins: PluginsStatus,
     /// What to run next, what unblocks the most first.
     pub next: Vec<Next>,
 }

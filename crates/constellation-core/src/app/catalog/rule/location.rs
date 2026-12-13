@@ -1,0 +1,70 @@
+//! The official catalog's address, the addresses a catalog or a plugin's
+//! source may be fetched from, and where fetched data is kept.
+
+use constellation_store::contract::CatalogName;
+use std::path::{Path, PathBuf};
+
+/// Where the official catalog is published. The one place its address is
+/// written: the catalog named `official` is always fetched from here.
+pub const OFFICIAL_URL: &str = "https://github.com/constellation-works/plugins";
+
+/// The schemes a Git address may use. Anything else, `ext::` above all,
+/// could run a command and is refused before Git sees it.
+const SCHEMES: &[&str] = &["https://", "http://", "ssh://", "git://", "file://"];
+
+/// `<home>/catalogs`: one fetched catalog per directory.
+#[must_use]
+pub fn catalogs_dir(home: &Path) -> PathBuf {
+    home.join("catalogs")
+}
+
+/// `<home>/catalogs/<name>`: the catalog's object store.
+#[must_use]
+pub fn catalog_store(home: &Path, name: &CatalogName) -> PathBuf {
+    catalogs_dir(home).join(name.as_str())
+}
+
+/// The address as Git takes it: a leading `git+` dropped.
+#[must_use]
+pub fn git_url(address: &str) -> &str {
+    address.strip_prefix("git+").unwrap_or(address)
+}
+
+/// Why `address` cannot be fetched, or `None` when it can: an `https`,
+/// `http`, `ssh`, `git` or `file` address, `user@host:path`, or an absolute
+/// local path. A relative path is refused, since it would depend on where
+/// the command runs.
+#[must_use]
+pub fn check_url(address: &str) -> Option<String> {
+    let url = git_url(address);
+    if url.is_empty() || url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Some(String::from(
+            "it is empty or holds a space or control character",
+        ));
+    }
+    if url.starts_with('-') {
+        return Some(String::from("it starts with '-'"));
+    }
+    if SCHEMES.iter().any(|scheme| {
+        url.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty())
+    }) || url.starts_with('/')
+    {
+        return None;
+    }
+    if url.contains("://") || url.contains("::") {
+        return Some(String::from(
+            "its scheme is not one of https, http, ssh, git or file",
+        ));
+    }
+    if let Some((user_host, path)) = url.split_once(':')
+        && !user_host.is_empty()
+        && !user_host.contains('/')
+        && !path.is_empty()
+    {
+        return None;
+    }
+    Some(String::from(
+        "it is neither an address such as https://host/repo.git nor an absolute path",
+    ))
+}

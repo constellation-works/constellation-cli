@@ -583,6 +583,16 @@ pub fn exec(runtime: &Runtime, origin: &Origin, command: Command) -> Finished<Ou
     cw_app::exec::<ToolApp>(runtime, origin, command)
 }
 
+/// One tool as found on this machine, for another app: the `plugin` app
+/// reads Orbit's version and program from it. Runs only `<tool> --version`.
+///
+/// # Errors
+///
+/// The registry's and the file tree's refusals.
+pub(crate) fn status(host: &Host, tool: Tool) -> Result<ToolStatus, Error> {
+    probe::probe(host, tool)
+}
+
 /// Every tool as found on this machine, and the steps `status` suggests for
 /// them.
 pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(Vec<ToolStatus>, Vec<Next>), Error> {

@@ -33,8 +33,9 @@ Why it is shaped this way is in the feature design docs listed on the
 ## Main modules
 
 - [app/](../../crates/constellation-core/src/app/): one directory per app;
-  `home` (`init` and the home directory's state), `tool` (the four tools)
-  and `status`, which merges each app's part and steps.
+  `home` (`init` and the home directory's state), `tool` (the four tools),
+  `catalog` (the plugin catalogs), `plugin` (finding, inspecting and
+  installing plugins) and `status`, which merges each app's part and steps.
 - [host.rs](../../crates/constellation-core/src/host.rs): `Host`, `Machine`,
   `Ports` and the machine's environment variables (`MACHINE_VARS`).
 - [port/](../../crates/constellation-core/src/port/): the port traits and
@@ -81,6 +82,23 @@ app/                 Defines one app per subject; imports composition, host and 
     upgrade.rs       one tool or --all, a plan unless confirmed
     uninstall.rs     link, tools/<tool>, row; never a tool's own data
     rule/            recipes (compiled in), owners of external programs, version parsing
+  catalog/
+    mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status
+    add.rs           add: fetch as data, check catalog.toml, record; --dry-run checks every entry and digest
+    fetch.rs         fetch one or every catalog; a failed fetch keeps what was fetched before
+    list.rs          list, show and the official catalog's listed directory, from the fetched objects
+    remove.rs        remove a third-party catalog not in use, and its fetched data
+    data.rs          a catalog read from Git objects at one commit: entries accepted and rejected
+    source.rs        a plugin's pinned source fetched into staging/, its plugin root and tree digest
+    rule/            the official catalog's address, the addresses allowed, entry checks
+  plugin/
+    mod.rs           Command, Outcome, the reports, Error, exec; PluginApp; inspect() for status
+    find.rs          search and show (and show --source) from the fetched catalogs
+    install.rs       install and upgrade: digest, stage, verify, refuse, hand to the tool, record
+    uninstall.rs     the tool's own removal, then the record
+    list.rs          the recorded plugins beside what the tool holds
+    orbit.rs         orbit plugin list, add, upgrade and remove; never enable, grant or build
+    rule/            version choice and compatibility, requested permissions, manifest comparison
   status/
     mod.rs           Command, Outcome, Report, Error, exec; StatusApp (nothing audited)
     show.rs          each app's part and steps, merged into one ordered next list

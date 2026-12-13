@@ -1,7 +1,7 @@
 //! `status`: each subject's part and the steps it suggests, from reads only.
 
 use super::{Error, Outcome, Report};
-use crate::app::{home, tool};
+use crate::app::{home, plugin, tool};
 use crate::composition::Ctx;
 use crate::next;
 
@@ -11,9 +11,12 @@ pub(super) fn show(ctx: &Ctx<'_>) -> Result<Outcome, Error> {
     let (home, mut steps) = home::inspect(ctx).map_err(cw_base::Error::from)?;
     let (tools, tool_steps) = tool::inspect(ctx).map_err(cw_base::Error::from)?;
     steps.extend(tool_steps);
+    let (plugins, plugin_steps) = plugin::inspect(ctx).map_err(cw_base::Error::from)?;
+    steps.extend(plugin_steps);
     Ok(Outcome::Shown(Report {
         home,
         tools,
+        plugins,
         next: next::ordered(steps),
     }))
 }

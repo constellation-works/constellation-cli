@@ -24,6 +24,8 @@ cw-app = { workspace = true }
 cw-base = { workspace = true }
 constellation-store = { workspace = true }
 constellation-system = { workspace = true }
+# Orbit's `plugin list --json` reply, read by the plugin app.
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tracing = { workspace = true }

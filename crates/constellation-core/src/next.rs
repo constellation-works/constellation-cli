@@ -41,6 +41,8 @@ pub enum Rank {
     ToolSetup,
     /// The managed tools' links on `PATH`.
     Path,
+    /// A plugin catalog's fetched data.
+    Catalog,
 }
 
 /// `steps` ordered by rank, keeping each subject's own order within a rank,

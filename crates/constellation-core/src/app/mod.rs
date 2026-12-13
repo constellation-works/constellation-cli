@@ -13,6 +13,8 @@
 //! From lowest: `home` (the home directory), `tool` (the four tools), and
 //! `status`, which asks each of the others for its part.
 
+pub mod catalog;
 pub mod home;
+pub mod plugin;
 pub mod status;
 pub mod tool;
