@@ -178,6 +178,53 @@ pub enum Error {
         #[source]
         source: serde_json::Error,
     },
+    /// `orbit workspace list --json` printed something else.
+    #[error("orbit workspace list --json printed something that is not its workspace list")]
+    OrbitOutput {
+        /// What the parser said.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// A file is larger than its reader accepts.
+    #[error("{} is larger than {limit} bytes", path.display())]
+    FileTooLarge {
+        /// The file.
+        path: PathBuf,
+        /// The most bytes accepted.
+        limit: u64,
+    },
+    /// A `constellation.toml` is not a workspace manifest.
+    #[error("{} is not a valid workspace manifest: {detail}", path.display())]
+    Manifest {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        detail: String,
+    },
+    /// A `constellation-template.toml` is not a template manifest.
+    #[error("{} is not a valid template manifest: {detail}", path.display())]
+    TemplateManifest {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        detail: String,
+    },
+    /// The record beside a template snapshot cannot be read.
+    #[error("{} is not a valid snapshot record: {detail}", path.display())]
+    SnapshotRecord {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        detail: String,
+    },
+    /// A record could not be written as TOML.
+    #[error("cannot encode {what}: {detail}")]
+    Toml {
+        /// What was being written.
+        what: &'static str,
+        /// What the encoder said.
+        detail: String,
+    },
     /// A record's timestamp could not be formatted as RFC 3339 before
     /// anything was written.
     #[error("cannot format a record's timestamp as RFC 3339")]
@@ -218,6 +265,12 @@ impl Error {
             Self::ArchiveUnreadable { .. } => "archive_unreadable",
             Self::Config { .. } => "config_invalid",
             Self::Receipt { .. } => "receipt_invalid",
+            Self::OrbitOutput { .. } => "orbit_output_invalid",
+            Self::FileTooLarge { .. } => "file_too_large",
+            Self::Manifest { .. } => "manifest_invalid",
+            Self::TemplateManifest { .. } => "template_manifest_invalid",
+            Self::SnapshotRecord { .. } => "snapshot_record_invalid",
+            Self::Toml { .. } => "encode_error",
         }
     }
 
@@ -228,14 +281,18 @@ impl Error {
         match self {
             Self::Fs(source) => source.kind(),
             Self::Sqlite(source) => source.kind(),
-            Self::Encode { .. } | Self::Timestamp { .. } => Kind::Internal,
-            Self::BadRecord(_) | Self::Receipt { .. } => Kind::Corrupt,
+            Self::Encode { .. } | Self::Timestamp { .. } | Self::Toml { .. } => Kind::Internal,
+            Self::Manifest { .. } | Self::TemplateManifest { .. } | Self::SnapshotRecord { .. } => {
+                Kind::Corrupt
+            }
+            Self::BadRecord(_) | Self::Receipt { .. } | Self::OrbitOutput { .. } => Kind::Corrupt,
             Self::Io { .. } => Kind::Io,
             Self::Occupied { .. }
             | Self::NotUtf8 { .. }
             | Self::ArchiveRefused { .. }
             | Self::ArchiveTooLarge { .. }
-            | Self::TreeRefused { .. } => Kind::Refused,
+            | Self::TreeRefused { .. }
+            | Self::FileTooLarge { .. } => Kind::Refused,
             Self::ArchiveUnreadable { .. } => Kind::Corrupt,
             Self::Config { .. } => Kind::Config,
         }

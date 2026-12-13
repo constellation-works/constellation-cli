@@ -10,7 +10,7 @@ use std::path::Path;
 use std::str::FromStr;
 use time::OffsetDateTime;
 
-use super::row::{nullable_text, raw_text, rfc3339, sqlite};
+use super::row::{nullable_text, raw_text, sqlite, timestamp};
 use crate::contract::{Catalog, CatalogName, CatalogOrigin};
 use crate::error::{BadRecord, BadRecordReason, RecordLocator, Result};
 
@@ -100,9 +100,9 @@ impl<'a> CatalogsMut<'a> {
     /// The store's typed `Error` when the statement fails.
     pub fn put(&mut self, catalog: &Catalog) -> std::result::Result<(), cw_base::Error> {
         let action = "store a catalog in";
-        let added_at = rfc3339(catalog.added_at)?;
+        let added_at = timestamp(catalog.added_at)?;
         let fetched_at = match catalog.fetched_at {
-            Some(at) => Some(rfc3339(at)?),
+            Some(at) => Some(timestamp(at)?),
             None => None,
         };
         self.conn

@@ -6,6 +6,9 @@
 //!   `receipt.json`;
 //! - [`catalog`]: the text of a plugin catalog's files and of a plugin's
 //!   manifest;
+//! - [`manifest`]: the text of `constellation.toml`, of a template's
+//!   `constellation-template.toml` and of the record beside a snapshot;
+//! - [`orbit`]: the text of `orbit workspace list --json`;
 //! - [`tree`]: every other file the CLI manages, links and unpacked tools
 //!   included, and the programs found on a search path;
 //! - [`digest`]: the SHA-256 of bytes and of a directory tree;
@@ -55,6 +58,8 @@ pub mod contract;
 pub mod digest;
 mod driver;
 mod error;
+pub mod manifest;
+pub mod orbit;
 pub mod receipt;
 mod repository;
 mod store;
@@ -65,8 +70,9 @@ pub mod tree;
 pub use driver::sqlite::{STORE_FILE, current_format};
 pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
 pub use repository::{
-    Catalogs, CatalogsMut, PluginInstalls, PluginInstallsMut, Snapshot, ToolInstalls,
-    ToolInstallsMut, Tx,
+    Catalogs, CatalogsMut, Dependencies, DependenciesMut, Hubs, HubsMut, Memberships,
+    MembershipsMut, OrbitBindings, OrbitBindingsMut, PluginInstalls, PluginInstallsMut, Snapshot,
+    Templates, TemplatesMut, ToolInstalls, ToolInstallsMut, Tx, Workspaces, WorkspacesMut,
 };
 pub use store::Store;
 

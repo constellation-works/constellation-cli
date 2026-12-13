@@ -12,9 +12,12 @@
 //! or borrowed document crosses into its hands.
 
 mod catalog;
+mod hub;
 mod plugin_install;
 mod row;
+mod template;
 mod tool_install;
+mod workspace;
 
 use cw_sqlite::Reader;
 use cw_sqlite::rusqlite::Connection;
@@ -23,8 +26,14 @@ use std::path::{Path, PathBuf};
 use crate::error::{BadRecord, Result};
 
 pub use catalog::{Catalogs, CatalogsMut};
+pub use hub::{
+    Dependencies, DependenciesMut, Hubs, HubsMut, Memberships, MembershipsMut, OrbitBindings,
+    OrbitBindingsMut,
+};
 pub use plugin_install::{PluginInstalls, PluginInstallsMut};
+pub use template::{Templates, TemplatesMut};
 pub use tool_install::{ToolInstalls, ToolInstallsMut};
+pub use workspace::{Workspaces, WorkspacesMut};
 
 /// The store as one read saw it: one read-only connection holding one read
 /// transaction, so every repository call on it sees the same version.
@@ -70,6 +79,42 @@ impl Snapshot {
     pub fn plugin_installs(&self) -> PluginInstalls<'_> {
         PluginInstalls::new(self.reader.as_deref(), &self.path)
     }
+
+    /// The workspaces repository over this snapshot.
+    #[must_use]
+    pub fn workspaces(&self) -> Workspaces<'_> {
+        Workspaces::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The Hubs repository over this snapshot.
+    #[must_use]
+    pub fn hubs(&self) -> Hubs<'_> {
+        Hubs::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The memberships repository over this snapshot.
+    #[must_use]
+    pub fn memberships(&self) -> Memberships<'_> {
+        Memberships::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The dependencies repository over this snapshot.
+    #[must_use]
+    pub fn dependencies(&self) -> Dependencies<'_> {
+        Dependencies::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The Orbit bindings repository over this snapshot.
+    #[must_use]
+    pub fn orbit_bindings(&self) -> OrbitBindings<'_> {
+        OrbitBindings::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The templates repository over this snapshot.
+    #[must_use]
+    pub fn templates(&self) -> Templates<'_> {
+        Templates::new(self.reader.as_deref(), &self.path)
+    }
 }
 
 /// The store inside one write transaction.
@@ -89,6 +134,36 @@ impl<'a> Tx<'a> {
         ToolInstallsMut::new(self.conn, self.path)
     }
 
+    /// The workspaces repository inside this write.
+    pub fn workspaces(&mut self) -> WorkspacesMut<'_> {
+        WorkspacesMut::new(self.conn, self.path)
+    }
+
+    /// The Hubs repository inside this write.
+    pub fn hubs(&mut self) -> HubsMut<'_> {
+        HubsMut::new(self.conn, self.path)
+    }
+
+    /// The memberships repository inside this write.
+    pub fn memberships(&mut self) -> MembershipsMut<'_> {
+        MembershipsMut::new(self.conn, self.path)
+    }
+
+    /// The dependencies repository inside this write.
+    pub fn dependencies(&mut self) -> DependenciesMut<'_> {
+        DependenciesMut::new(self.conn, self.path)
+    }
+
+    /// The Orbit bindings repository inside this write.
+    pub fn orbit_bindings(&mut self) -> OrbitBindingsMut<'_> {
+        OrbitBindingsMut::new(self.conn, self.path)
+    }
+
+    /// The templates repository inside this write.
+    pub fn templates(&mut self) -> TemplatesMut<'_> {
+        TemplatesMut::new(self.conn, self.path)
+    }
+
     /// The catalogs repository inside this write.
     pub fn catalogs(&mut self) -> CatalogsMut<'_> {
         CatalogsMut::new(self.conn, self.path)
@@ -100,13 +175,24 @@ impl<'a> Tx<'a> {
     }
 }
 
-/// The first bad row of any record, for a write's refusal.
+/// One record's check for its first bad row.
+type FirstBad = fn(&Connection, &Path) -> Result<Option<BadRecord>>;
+
+/// The first bad row of any record, for a write's refusal: a bad record is
+/// repaired before records are added beside it (STD-02 R31).
 pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadRecord>> {
-    if let Some(bad) = tool_install::first_bad(conn, path)? {
-        return Ok(Some(bad));
+    let checks: [FirstBad; 6] = [
+        tool_install::first_bad,
+        catalog::first_bad,
+        plugin_install::first_bad,
+        workspace::first_bad,
+        hub::first_bad,
+        template::first_bad,
+    ];
+    for check in checks {
+        if let Some(bad) = check(conn, path)? {
+            return Ok(Some(bad));
+        }
     }
-    if let Some(bad) = catalog::first_bad(conn, path)? {
-        return Ok(Some(bad));
-    }
-    plugin_install::first_bad(conn, path)
+    Ok(None)
 }

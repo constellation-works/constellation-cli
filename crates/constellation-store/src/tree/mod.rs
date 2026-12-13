@@ -19,6 +19,7 @@
 )]
 
 mod materialize;
+mod shared;
 mod unpack;
 mod walk;
 
@@ -33,6 +34,10 @@ use crate::contract::Digest;
 use crate::error::{Error, Result};
 
 pub use materialize::{TreeFile, materialize};
+pub use shared::{
+    canonical, create_shared, ensure_shared_dir, link_shared, read_shared, remove_file,
+    store_snapshot, write_shared,
+};
 pub use unpack::unpack;
 pub use walk::{Walk, Walked, WalkedKind, walk};
 

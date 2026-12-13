@@ -9,7 +9,7 @@ use cw_sqlite::rusqlite::{Connection, Row, params};
 use std::path::Path;
 use std::str::FromStr;
 
-use super::row::{nullable_text, parse_time, raw_text, rfc3339, sqlite};
+use super::row::{nullable_text, parse_time, raw_text, sqlite, timestamp};
 use crate::contract::{CatalogName, Digest, PluginInstall, PluginName, PluginRef, Tool, Version};
 use crate::error::{BadRecord, BadRecordReason, RecordLocator, Result};
 
@@ -103,8 +103,8 @@ impl<'a> PluginInstallsMut<'a> {
     /// The store's typed `Error` when the statement fails.
     pub fn put(&mut self, install: &PluginInstall) -> std::result::Result<(), cw_base::Error> {
         let action = "store a plugin install in";
-        let verified_at = rfc3339(install.verified_at)?;
-        let installed_at = rfc3339(install.installed_at)?;
+        let verified_at = timestamp(install.verified_at)?;
+        let installed_at = timestamp(install.installed_at)?;
         self.conn
             .prepare_cached(
                 "INSERT INTO plugin_install (

@@ -47,6 +47,11 @@ this way is in the feature design docs listed on the
 - [config.rs](../../crates/constellation-store/src/config.rs) and
   [receipt.rs](../../crates/constellation-store/src/receipt.rs): the text of
   config.toml and receipt.json.
+- [manifest.rs](../../crates/constellation-store/src/manifest.rs): the text of
+  a workspace's constellation.toml, written by this CLI in one canonical
+  form, of a template's constellation-template.toml and of the record
+  beside a snapshot. [orbit.rs](../../crates/constellation-store/src/orbit.rs):
+  the JSON `orbit workspace list --json` prints.
 - [catalog.rs](../../crates/constellation-store/src/catalog.rs): the text of
   a plugin catalog's files (its own file, the listed directory and one
   entry per plugin), read strictly, and of a plugin's own manifest, read
@@ -85,12 +90,15 @@ error.rs             Defines store errors and bad-record reports; imports contra
 config.rs            Reads the text of config.toml; imports contract and error.
 receipt.rs           Reads and writes the text of receipt.json; imports contract and error.
 catalog.rs           Reads the text of a catalog's files and of a plugin's manifest; imports contract.
+manifest.rs          Reads and writes constellation.toml and the template files; imports contract and error.
+orbit.rs             Reads the text of `orbit workspace list --json`; imports contract and error.
 digest.rs            Computes the SHA-256 of bytes and of a directory tree; imports contract and tree.
 tree/                Reads and changes the home directory's files outside the database; imports contract and error.
   mod.rs             entry, ensure_dir, read_file, write_file, create_file, link, swap_link, remove_*, list, programs
   unpack.rs          a gzip tar into <dest>.partial, then renamed; refuses links, escapes and oversize
   walk.rs            every entry under a root, sorted, with top-level names left out
   materialize.rs     files read from Git objects written under a new directory; refuses escapes and duplicates
+  shared.rs          a workspace's own files (0644/0755, never owner-only) and read-only template snapshots
 test_support.rs      Provides raw SQL for tests behind a feature; imports driver, error and store.
 ```
 
