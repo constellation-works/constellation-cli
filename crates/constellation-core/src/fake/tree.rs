@@ -2,7 +2,7 @@
 
 use constellation_store::contract::Digest;
 use constellation_store::digest::{self, TreeDigest};
-use constellation_store::tree::{Change, Entry, Program, Walked, WalkedKind};
+use constellation_store::tree::{Change, Entry, Program, TreeFile, Walked, WalkedKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -242,6 +242,25 @@ impl FileTree for FakeTree {
         self.ensure_dir(dest)?;
         for (name, bytes, executable) in entries {
             self.put_file(&dest.join(name), &bytes, executable);
+        }
+        Ok(Change::Created)
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        if self.nodes().contains_key(dest) {
+            return Err(failure(
+                cw_base::Kind::Refused,
+                "path_occupied",
+                format!("{} holds something; it was left alone", dest.display()),
+            ));
+        }
+        {
+            let mut nodes = self.nodes();
+            make_parents(&mut nodes, dest);
+            nodes.insert(dest.to_path_buf(), Node::Dir);
+        }
+        for file in files {
+            self.put_file(&dest.join(&file.path), &file.bytes, file.executable);
         }
         Ok(Change::Created)
     }

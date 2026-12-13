@@ -76,6 +76,7 @@ impl Programs {
         };
         cw_supervise::env::Allow::names(allowed)
             .apply_from(&mut command, self.vars.iter().cloned());
+        command.envs(call.vars.iter().map(|(name, value)| (name, value)));
         let outcome = Run::new(command, call.deadline)
             .stdout(Cap::kill(call.stdout_limit))
             .stderr(Cap::truncate(STDERR_CAP))
@@ -123,6 +124,9 @@ pub struct Call {
     /// Whether the child fetches over the network, and so gets the proxy
     /// and certificate variables.
     pub network: bool,
+    /// Variables the caller sets for this child on top of the allowed ones,
+    /// such as the home directory a tool reads its own state from.
+    pub vars: Vec<(OsString, OsString)>,
 }
 
 impl Call {
@@ -135,6 +139,7 @@ impl Call {
             deadline,
             stdout_limit: 1 << 20,
             network: false,
+            vars: Vec::new(),
         }
     }
 
@@ -157,6 +162,12 @@ impl Call {
     /// Accept up to `bytes` of stdout.
     pub fn stdout_limit(mut self, bytes: usize) -> Self {
         self.stdout_limit = bytes;
+        self
+    }
+
+    /// Set the variable `name` to `value` for the child.
+    pub fn env(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.vars.push((name.into(), value.into()));
         self
     }
 

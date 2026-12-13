@@ -18,7 +18,9 @@ Why it is shaped this way is in the
   networked call, the proxy and certificate variables; a deadline; a cap
   on what it prints.
 - Git through the kit's `cw-git`: the branch, the head, the origin and a
-  shallow clone with hooks and submodules off.
+  shallow clone with hooks and submodules off; and a fetch into a bare
+  object store with no template, hooks, submodules or maintenance, read
+  back from the objects without a checkout.
 - Random bits from the operating system, for ids.
 - The release keys compiled in, and the check of a checksum list's
   signature against them, with each key's expiry and revocation.
@@ -56,7 +58,7 @@ touches no terminal or file; the full list is the table in
 ```
 lib.rs               Exports programs, Git, entropy and release checks; imports error, git, program and release.
 program.rs           Runs another program to its end under a deadline; imports error.
-git.rs               Asks Git about a repository and clones one; imports error.
+git.rs               Asks Git about a repository, clones one, and fetches one as data; imports error.
 entropy.rs           Gives random bits from the operating system; imports error.
 release/             Checks a release checksum list's signature against the keys compiled in; imports error.
   mod.rs             ReleaseKey, ReleaseKeys, verify, checksum_for

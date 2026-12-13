@@ -3,9 +3,9 @@
 
 use constellation_store::contract::{Digest, Tool};
 use constellation_store::digest::{self, TreeDigest};
-use constellation_store::tree::{self, Change, Entry, Program};
+use constellation_store::tree::{self, Change, Entry, Program, TreeFile};
 use constellation_system::release::ReleaseKeys;
-use constellation_system::{Call, Git, Programs, Reply, entropy};
+use constellation_system::{Call, Git, Programs, Reply, StoredFile, entropy};
 use std::path::{Path, PathBuf};
 use time::Date;
 
@@ -70,6 +70,10 @@ impl FileTree for LocalTree {
 
     fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
         tree::programs(dirs, name.as_ref())
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        tree::materialize(dest, files)
     }
 }
 
@@ -140,5 +144,34 @@ impl Repository for LocalRepository {
         reference: Option<&str>,
     ) -> Result<String, cw_base::Error> {
         self.0.clone_at(url, dest, reference)
+    }
+
+    fn fetch(
+        &self,
+        store: &Path,
+        url: &str,
+        reference: Option<&str>,
+    ) -> Result<String, cw_base::Error> {
+        self.0.fetch(store, url, reference)
+    }
+
+    fn files(
+        &self,
+        store: &Path,
+        commit: &str,
+        dir: &str,
+        limit: u64,
+    ) -> Result<Vec<StoredFile>, cw_base::Error> {
+        self.0.files(store, commit, dir, limit)
+    }
+
+    fn file(
+        &self,
+        store: &Path,
+        commit: &str,
+        path: &str,
+        limit: u64,
+    ) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        self.0.file(store, commit, path, limit)
     }
 }

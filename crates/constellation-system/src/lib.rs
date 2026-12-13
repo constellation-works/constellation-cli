@@ -35,6 +35,6 @@ pub mod program;
 pub mod release;
 
 pub use error::Error;
-pub use git::Git;
+pub use git::{Git, StoredFile, StoredKind};
 pub use program::{Call, Programs, Reply};
 pub use release::ReleaseKeys;

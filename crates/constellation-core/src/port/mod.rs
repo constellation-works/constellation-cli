@@ -11,7 +11,8 @@
 //! - [`Runner`]: another program, run to its end under a deadline;
 //! - [`Verifier`]: the check of a release checksum list's signature;
 //! - [`Entropy`]: random bits for a new id;
-//! - [`Repository`]: questions to Git about a repository, and a clone.
+//! - [`Repository`]: questions to Git about a repository, a clone, and a
+//!   fetch of data read back from the objects.
 //!
 //! `local` implements each over the store's file tree and the system crate.
 
@@ -19,8 +20,8 @@ mod local;
 
 use constellation_store::contract::{Digest, Tool};
 use constellation_store::digest::TreeDigest;
-use constellation_store::tree::{Change, Entry, Program};
-use constellation_system::{Call, Reply};
+use constellation_store::tree::{Change, Entry, Program, TreeFile};
+use constellation_system::{Call, Reply, StoredFile};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use time::Date;
@@ -126,6 +127,13 @@ pub trait FileTree: Debug + Send + Sync {
 
     /// Every program named `name` in `dirs`, in order.
     fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program>;
+
+    /// Write `files` under `dest`, which must not exist.
+    ///
+    /// # Errors
+    ///
+    /// `tree_entry_refused`, `path_occupied`, `io_error`.
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error>;
 }
 
 /// Another program, run to its end.
@@ -202,4 +210,47 @@ pub trait Repository: Debug + Send + Sync {
         dest: &Path,
         reference: Option<&str>,
     ) -> Result<String, cw_base::Error>;
+
+    /// Fetch `reference` (a branch, tag or full commit; the default branch
+    /// when `None`) from `url` into the bare object store at `store`, made
+    /// when missing, and return the commit fetched. Data only: nothing is
+    /// checked out and no hook or submodule runs.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn fetch(
+        &self,
+        store: &Path,
+        url: &str,
+        reference: Option<&str>,
+    ) -> Result<String, cw_base::Error>;
+
+    /// Every file under `dir` at `commit` in the object store `store`, each
+    /// at most `limit` bytes, read from the objects.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn files(
+        &self,
+        store: &Path,
+        commit: &str,
+        dir: &str,
+        limit: u64,
+    ) -> Result<Vec<StoredFile>, cw_base::Error>;
+
+    /// The regular file at `path` at `commit` in the object store `store`,
+    /// at most `limit` bytes, or `None`.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn file(
+        &self,
+        store: &Path,
+        commit: &str,
+        path: &str,
+        limit: u64,
+    ) -> Result<Option<Vec<u8>>, cw_base::Error>;
 }

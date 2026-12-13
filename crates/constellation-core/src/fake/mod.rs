@@ -10,19 +10,20 @@
 //! [`FakeTree::unpack`] reads the archive format [`archive`] writes, not a
 //! gzip tar: the archive's own checks are the store's, tested there.
 
+mod repository;
 mod tree;
 
 use constellation_store::contract::Tool;
 use constellation_store::digest;
 use constellation_system::{Call, Reply};
 use std::fmt;
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use time::Date;
 
 use crate::host::Ports;
-use crate::port::{Entropy, Repository, Runner, Verifier};
+use crate::port::{Entropy, Runner, Verifier};
 
+pub use repository::FakeRepository;
 pub use tree::{FakeTree, archive};
 
 /// The key id [`FakeVerifier`] reports.
@@ -35,6 +36,8 @@ pub struct Fakes {
     pub tree: Arc<FakeTree>,
     /// The programs.
     pub runner: Arc<FakeRunner>,
+    /// Git, over repositories in memory.
+    pub repository: Arc<FakeRepository>,
 }
 
 impl Fakes {
@@ -45,6 +48,7 @@ impl Fakes {
         Self {
             tree: Arc::new(FakeTree::default()),
             runner: Arc::new(FakeRunner::new(answer)),
+            repository: Arc::new(FakeRepository::default()),
         }
     }
 
@@ -56,7 +60,7 @@ impl Fakes {
             runner: Arc::<FakeRunner>::clone(&self.runner),
             verifier: Arc::new(FakeVerifier),
             entropy: Arc::new(FixedEntropy([7; 10])),
-            repository: Arc::new(FakeRepository),
+            repository: Arc::<FakeRepository>::clone(&self.repository),
         }
     }
 }
@@ -144,37 +148,6 @@ impl Entropy for FixedEntropy {
     }
 }
 
-/// Git that knows no repository.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FakeRepository;
-
-impl Repository for FakeRepository {
-    fn head(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
-        Err(not_a_repository(repo))
-    }
-
-    fn branch(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
-        Err(not_a_repository(repo))
-    }
-
-    fn origin_url(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
-        Err(not_a_repository(repo))
-    }
-
-    fn clone_at(
-        &self,
-        url: &str,
-        _dest: &Path,
-        _reference: Option<&str>,
-    ) -> Result<String, cw_base::Error> {
-        Err(failure(
-            cw_base::Kind::Io,
-            "git_failed",
-            format!("cannot clone {url}"),
-        ))
-    }
-}
-
 /// What a fake failure carries.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -200,13 +173,4 @@ pub fn reply(code: i32, stdout: impl Into<Vec<u8>>) -> Reply {
 #[must_use]
 pub fn failure(kind: cw_base::Kind, code: &'static str, message: String) -> cw_base::Error {
     cw_base::Error::new(kind, code, FakeError(message))
-}
-
-/// Git's refusal of a directory that is not a repository.
-fn not_a_repository(repo: &Path) -> cw_base::Error {
-    failure(
-        cw_base::Kind::Io,
-        "git_failed",
-        format!("{} is not a repository", repo.display()),
-    )
 }
