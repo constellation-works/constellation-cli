@@ -11,7 +11,7 @@
 //! - [`Runner`]: another program, run to its end under a deadline;
 //! - [`Verifier`]: the check of a release checksum list's signature;
 //! - [`Entropy`]: random bits for a new id;
-//! - [`Repository`]: questions to Git about a repository, a clone, and a
+//! - [`Repository`]: questions to Git about a repository and a
 //!   fetch of data read back from the objects.
 //!
 //! `local` implements each over the store's file tree and the system crate.
@@ -93,6 +93,13 @@ pub trait FileTree: Debug + Send + Sync {
     ///
     /// `path_occupied`, `io_error`.
     fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Remove a directory only if empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error when the directory cannot be removed.
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error>;
 
     /// The names in `dir`, sorted; empty when it is missing.
     ///
@@ -251,7 +258,7 @@ pub trait Entropy: Debug + Send + Sync {
     fn random_80(&self) -> Result<[u8; 10], cw_base::Error>;
 }
 
-/// Questions to Git about a repository, and a clone.
+/// Questions to Git about a repository and reads from fetched objects.
 pub trait Repository: Debug + Send + Sync {
     /// The commit `HEAD` names in `repo`, or `None` before the first commit.
     ///
@@ -273,19 +280,6 @@ pub trait Repository: Debug + Send + Sync {
     ///
     /// `git_failed`.
     fn origin_url(&self, repo: &Path) -> Result<Option<String>, cw_base::Error>;
-
-    /// Clone `url` into `dest` at `reference` or the default branch, hooks
-    /// and submodules off, and return the commit checked out.
-    ///
-    /// # Errors
-    ///
-    /// `git_failed`.
-    fn clone_at(
-        &self,
-        url: &str,
-        dest: &Path,
-        reference: Option<&str>,
-    ) -> Result<String, cw_base::Error>;
 
     /// Fetch `reference` (a branch, tag or full commit; the default branch
     /// when `None`) from `url` into the bare object store at `store`, made
@@ -336,11 +330,4 @@ pub trait Repository: Debug + Send + Sync {
     ///
     /// `git_failed`.
     fn init(&self, repo: &Path, branch: &str) -> Result<(), cw_base::Error>;
-
-    /// Fetch exactly `commit` from `url` into `dest` and check it out.
-    ///
-    /// # Errors
-    ///
-    /// `git_failed`.
-    fn fetch_commit(&self, url: &str, dest: &Path, commit: &str) -> Result<(), cw_base::Error>;
 }

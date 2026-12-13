@@ -9,18 +9,18 @@ type: design
 doc_role: overview
 stage: designing
 next: "Operator reviews the revised design and decides the choices below."
-summary: "One Rust command that sets up a machine, its Hubs and nodes, installs the four tools as verified binaries, and finds third-party plugins, built so an agent can guide the whole setup."
+summary: "One Rust command that sets up a machine, its Hubs and nodes, manages signed Orbit releases, and finds third-party plugins, built so an agent can guide the whole setup."
 ---
 
 # The Constellation CLI
 
-`constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, Canon, Scribe and Formation, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
+`constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, detects externally installed Canon, Scribe and Formation, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
 
-This entry was chosen as the foundation of its design round and revised on the direction that followed. It is a design only: nothing is built, scaffolded or released.
+The integration branch implements S1 through S4. The CLI can manage signed Orbit releases and detect external Scribe, Canon and Formation installations. Each additional managed tool needs its own verified release. A user can test a private catalog locally while publication of the official catalog remains separate.
 
 ## The first ten minutes
 
-Ada installs the program and tells her agent to set up Constellation. The agent loads the guide skill the program installed, and from then on asks the program what to do next. Output is illustrative.
+Ada installs the program and tells her agent to set up Constellation. The agent loads the guide skill the program installed, and from then on asks the program what to do next. Output is illustrative. Ada completes Orbit’s first-run command and installs Scribe externally before creating the Hub.
 
 ```text
 $ constellation init

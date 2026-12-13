@@ -16,6 +16,8 @@ use time::macros::datetime;
 /// What the fake release server and the fake programs answer.
 #[derive(Debug, Default)]
 pub struct Server {
+    pub workspaces: Vec<serde_json::Value>,
+    pub plugins: Vec<serde_json::Value>,
     /// Files by the last part of their address.
     pub files: BTreeMap<String, Vec<u8>>,
     /// The version `releases/latest` redirects to.
@@ -60,7 +62,7 @@ impl World {
         }));
         let answering = Arc::clone(&server);
         let tools = home.join("tools");
-        let fakes = Fakes::new(move |call| answer(&answering.lock().unwrap(), &tools, call));
+        let fakes = Fakes::new(move |call| answer(&mut answering.lock().unwrap(), &tools, call));
         let machine = adjust(Machine::new(
             &home,
             Some(&user_home),
@@ -145,10 +147,36 @@ impl World {
         let snapshot = self.runtime.state().store().read().unwrap();
         format!("{:?}", snapshot.tool_installs().all().unwrap())
     }
+
+    pub fn ready_orbit(&self) {
+        self.put_program(&self.path_dir.join("orbit"), None, "orbit 0.60.0");
+        self.fakes
+            .tree
+            .put_file(&self.user_home.join(".orbit/config.toml"), b"", false);
+    }
+
+    pub fn normalized(&self, value: impl std::fmt::Debug) -> String {
+        format!("{value:?}").replace(self.temp.path().to_str().unwrap(), "<root>")
+    }
+
+    /// Give a second workspace its own repeatable identity.
+    pub fn second_identity(&mut self) {
+        let mut ports = self.fakes.ports();
+        ports.entropy = Arc::new(fake::FixedEntropy([9; 10]));
+        let machine = Machine::new(
+            &self.home,
+            Some(&self.user_home),
+            vec![self.path_dir.clone()],
+        )
+        .with_cwd(Path::new("/work"));
+        let host = Host::new(Store::open(&self.home), machine, ports);
+        self.runtime = Runtime::new(&self.home, host)
+            .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)));
+    }
 }
 
 /// The fake release server and programs.
-fn answer(server: &Server, tools: &Path, call: &Call) -> Result<Reply, cw_base::Error> {
+fn answer(server: &mut Server, tools: &Path, call: &Call) -> Result<Reply, cw_base::Error> {
     if call.program == "curl" {
         let url = call.args.last().unwrap().to_string_lossy().into_owned();
         if server
@@ -191,6 +219,33 @@ fn answer(server: &Server, tools: &Path, call: &Call) -> Result<Reply, cw_base::
             .into_owned();
         let reported = server.reports.get(&version).cloned().unwrap_or(version);
         return Ok(fake::reply(0, format!("orbit {reported}\ncommit abc\n")));
+    }
+    if server.programs.contains_key(&program) && program.ends_with("orbit") {
+        let args: Vec<_> = call.args.iter().map(|arg| arg.to_str().unwrap()).collect();
+        match args.as_slice() {
+            ["workspace", "list", "--json"] => {
+                return Ok(fake::reply(
+                    0,
+                    serde_json::to_vec(&server.workspaces).unwrap(),
+                ));
+            }
+            ["workspace", "init", "--name", name, ..] => {
+                server.workspaces.push(
+                    serde_json::json!({"name":name,"id":format!("ws_{name}"),"repo_root":call.dir}),
+                );
+                return Ok(fake::reply(0, ""));
+            }
+            ["plugin", "list", "--json"] => {
+                return Ok(fake::reply(0, serde_json::to_vec(&server.plugins).unwrap()));
+            }
+            ["plugin", "add", source] => {
+                server
+                    .plugins
+                    .push(serde_json::json!({"name":"notes","version":"1.0.0","source":source}));
+                return Ok(fake::reply(0, ""));
+            }
+            _ => {}
+        }
     }
     if let Some(line) = server.programs.get(&program) {
         return Ok(fake::reply(0, format!("{line}\n")));

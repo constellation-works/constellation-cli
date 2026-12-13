@@ -109,6 +109,8 @@ fn run(
     request: &SetupRequest,
     mode: OrbitMode,
 ) -> Result<SetupReport, Error> {
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("check")?;
     let plan = check(ctx, role, how, request, mode)?;
     if request.dry_run {
         return dry_run(ctx, &plan);
@@ -118,7 +120,7 @@ fn run(
         move |err: Error| Error::StepFailed {
             step,
             rerun,
-            source: Box::new(err),
+            cause: Box::new(err),
         }
     };
     let mut steps = vec![StepReport {
@@ -128,6 +130,8 @@ fn run(
     }];
     let mut files = Vec::new();
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("reserve")?;
     let reserved = reserve(ctx, &plan).map_err(failed(Step::Reserve))?;
     steps.push(StepReport {
         step: Step::Reserve,
@@ -139,6 +143,8 @@ fn run(
         detail: Some(plan.id.to_string()),
     });
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("create")?;
     if plan.how == How::Init {
         let (result, made) = create(ctx, &plan).map_err(failed(Step::Create))?;
         steps.push(StepReport {
@@ -158,6 +164,8 @@ fn run(
         });
     }
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("identify")?;
     let written = identify(ctx, &plan).map_err(failed(Step::Identify))?;
     steps.push(StepReport {
         step: Step::Identify,
@@ -166,6 +174,8 @@ fn run(
     });
     files.extend(written);
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("orbit")?;
     let (result, bound, made_orbit) = bind(ctx, &plan).map_err(failed(Step::Orbit))?;
     steps.push(StepReport {
         step: Step::Orbit,
@@ -173,6 +183,8 @@ fn run(
         detail: bound.clone(),
     });
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("tools")?;
     let tool_files = tools(ctx, &plan).map_err(failed(Step::Tools))?;
     let tool_rows = Extras::read(ctx.state(), &plan.id)?.tools;
     steps.push(StepReport {
@@ -191,6 +203,8 @@ fn run(
     } else {
         StepState::Pending
     };
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("ready")?;
     let marked = ready(ctx, &plan, state).map_err(failed(Step::Ready))?;
     steps.push(StepReport {
         step: Step::Ready,
@@ -1022,6 +1036,16 @@ fn create(ctx: &Ctx<'_>, plan: &Plan) -> Result<(StepResult, Vec<FileReport>), E
                     tree.ensure_shared_dir(parent)?;
                 }
                 let change = file::file_change(tree.create_shared(&target, &bytes, executable)?);
+                let change = if change == FileChange::Kept
+                    && target == plan.path.join("INDEX.md")
+                    && plan.role == Role::Hub
+                    && matches!(tree.entry(&target)?, TreeEntry::File { .. })
+                    && file::planned(host, &target, &bytes)? == FileChange::Unchanged
+                {
+                    FileChange::Unchanged
+                } else {
+                    change
+                };
                 any |= change == FileChange::Created;
                 files.push(FileReport {
                     path: target,

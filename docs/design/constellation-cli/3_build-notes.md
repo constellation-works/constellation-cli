@@ -2,7 +2,7 @@
 title: "Constellation CLI build notes"
 owner: claude
 created_date: 2026-12-12
-updated_date: 2026-12-12
+updated_date: 2026-12-13
 status: Draft
 feature: constellation-cli
 type: design
@@ -12,13 +12,13 @@ summary: "Where the parts of the Constellation CLI go in this repository, how to
 
 # Constellation CLI build notes
 
-How the [design](2_design.md) maps onto this repository, for whoever builds the next stage. The layer rules themselves are in [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+How the [design](2_design.md) maps onto this repository, for maintainers. The layer rules themselves are in [ARCHITECTURE.md](../../../ARCHITECTURE.md).
 
 ## Where things go
 
 | Part | Place |
 |---|---|
-| An app (one subject: `home`, `tool`, `status`, later `hub`, `node`, `template`, `catalog`, `plugin`) | `crates/constellation-core/src/app/<subject>/`: `mod.rs` with `Command`, `Outcome`, `Error`, the `App` impl and `exec`; one file per flow; pure rules in `rule/` |
+| An app (one subject: `home`, `tool`, `status`, `hub`, `node`, `template`, `catalog`, `plugin`) | `crates/constellation-core/src/app/<subject>/`: `mod.rs` with `Command`, `Outcome`, `Error`, the `App` impl and `exec`; one file per flow; pure rules in `rule/` |
 | A table | `crates/constellation-store/src/driver/sqlite/schema/<table>.rs`, listed in `schema/mod.rs`. Every table of the design is already created; a later stage adds a step only for a change |
 | A record's queries | `crates/constellation-store/src/repository/<record>.rs`, reached as `snapshot.<record>()` and `tx.<record>()` |
 | A record shape | `crates/constellation-store/src/contract/` |
@@ -68,3 +68,9 @@ Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, 
 - **The test release key.** The binary trusts a test key only when built with `constellation-system`'s `test-release-key` feature, which only the binary's dev-dependency turns on.
 - **The registry in tests.** The registry stays the concrete `Store` (STD-02 R42); tests open a real one in a temporary directory instead of a fake.
 - **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. A file dropped from a later version of the skill is not removed from an existing home.
+
+## Recovery and source checks
+
+Run `make ci` for the local gate. The core workspace, catalog and tool tests interrupt a single operation on a test host, repeat it and compare the resulting registry and file tree with a clean run. The Orbit fake records each handoff so the tests can detect duplicate installations after an interrupted registry write.
+
+The binary workspace tests use a local bare Git repository. They compare directory and Git digests, advance the branch, check for source drift, register the original commit again and verify that a link cannot leave the selected subtree.

@@ -36,6 +36,12 @@ pub(super) fn read(host: &Host, dir: &Path) -> Result<Option<Manifest>, cw_base:
     }
 }
 
+/// Compare the user-owned parts of two complete, marked index files.
+fn same_index(current: &[u8], seed: &[u8]) -> bool {
+    let outside = |bytes: &[u8]| rule::splice_index(std::str::from_utf8(bytes).ok()?, "");
+    matches!((outside(current), outside(seed)), (Some(left), Some(right)) if left == right)
+}
+
 /// What writing `bytes` at `path` would do, without writing.
 pub(super) fn planned(
     host: &Host,
@@ -45,6 +51,9 @@ pub(super) fn planned(
     Ok(match host.tree().read_shared(path, TEXT_LIMIT)? {
         None => FileChange::WouldCreate,
         Some(held) if held == bytes => FileChange::Unchanged,
+        Some(held) if path.ends_with("INDEX.md") && same_index(&held, bytes) => {
+            FileChange::Unchanged
+        }
         Some(_) => FileChange::WouldKeep,
     })
 }

@@ -5,7 +5,7 @@
 //! - [`program`]: [`Programs`] runs one child to its end under a deadline,
 //!   with an environment cleared down to what the call allows, and bounded
 //!   output (the kit's `cw_supervise`);
-//! - [`git`]: [`Git`], the few repository questions and the clone the apps
+//! - [`git`]: [`Git`], the local queries and object fetches the apps
 //!   need, through the kit's `cw_git`;
 //! - [`entropy`]: random bits for a new id;
 //! - [`release`]: [`ReleaseKeys`], the check of a release checksum list's

@@ -1322,7 +1322,7 @@
   },
   {
     "annotations": {
-      "readOnlyHint": true
+      "readOnlyHint": false
     },
     "description": "Show what a plugin is and what it asks for, before installing it",
     "inputSchema": {

@@ -147,7 +147,7 @@ fn tools() -> Vec<Tool<State>> {
         tool::<PluginSearchArgs>(&["plugin", "search"], Access::ReadOnly, |args| {
             Command::Plugin(PluginCommand::Search(args))
         }),
-        tool::<PluginShowArgs>(&["plugin", "show"], Access::ReadOnly, |args| {
+        tool::<PluginShowArgs>(&["plugin", "show"], Access::Mutating, |args| {
             Command::Plugin(PluginCommand::Show(args))
         }),
         tool::<PluginChangeArgs>(&["plugin", "install"], Access::Mutating, |args| {

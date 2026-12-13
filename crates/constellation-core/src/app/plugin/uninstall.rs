@@ -32,6 +32,10 @@ pub(super) fn uninstall(
         if held {
             orbit::remove(host, &orbit, &record.namespace)?;
         }
+        super::install::prune(
+            host,
+            &super::rule::staged_dir(host.machine().home(), plugin, &record.version),
+        )?;
         host.store()
             .write(|tx| tx.plugin_installs().delete(plugin).map(|_removed| ()))?;
     }

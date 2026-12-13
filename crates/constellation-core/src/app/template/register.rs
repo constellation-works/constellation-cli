@@ -18,7 +18,7 @@ use crate::host::Host;
 
 /// The tree read from a source, checked and hashed.
 struct Read {
-    /// Where the tree is now: the source directory, or a staged clone.
+    /// Where the tree is now: the source directory, or a staged tree.
     root: PathBuf,
     /// The reference a Git source was resolved from.
     reference: Option<String>,
@@ -127,7 +127,7 @@ fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterRep
 }
 
 /// Read the source into a checked tree: a directory as it is, a Git
-/// source cloned into `staging` at its pinned commit.
+/// source read into `staging` at its pinned commit.
 fn read_source(
     host: &Host,
     source: &Source,
@@ -143,22 +143,25 @@ fn read_source(
                 .revision
                 .clone()
                 .or_else(|| reference.clone().filter(|named| rule::is_commit(named)));
-            let commit = match &pinned {
-                Some(commit) => {
-                    host.repository().fetch_commit(url, staging, commit)?;
-                    commit.clone()
-                }
-                None => host
-                    .repository()
-                    .clone_at(url, staging, reference.as_deref())?,
-            };
+            let commit = stage_git(
+                host,
+                staging,
+                url,
+                pinned.as_deref().or(reference.as_deref()),
+                request.subdir.as_deref(),
+            )?;
+            if let Some(expected) = &pinned
+                && *expected != commit
+            {
+                return Err(Error::BadRevision { revision: commit });
+            }
             let reference = reference
                 .clone()
                 .filter(|named| Some(named) != pinned.as_ref());
-            (staging.to_path_buf(), reference, Some(commit))
+            (staging.join("tree"), reference, Some(commit))
         }
     };
-    let root = match &request.subdir {
+    let root = match request.subdir.as_ref().filter(|_| revision.is_none()) {
         Some(subdir) => base.join(subdir),
         None => base,
     };
@@ -364,4 +367,77 @@ pub(super) fn forget(host: &Host, old: &Template) -> Result<bool, Error> {
     host.tree().remove_tree(&snapshot_dir(host, &old.digest))?;
     host.tree().remove_file(&path)?;
     Ok(true)
+}
+
+/// Read only the chosen subtree from Git objects. Materialize files before
+/// links, so no write can traverse a link from the fetched tree.
+pub(super) fn stage_git(
+    host: &Host,
+    staging: &Path,
+    url: &str,
+    reference: Option<&str>,
+    subdir: Option<&str>,
+) -> Result<String, Error> {
+    use constellation_store::tree::TreeFile;
+    use constellation_system::StoredKind;
+    let objects = staging.join("objects");
+    let root = staging.join("tree");
+    host.tree().ensure_dir(staging)?;
+    let commit = host.repository().fetch(&objects, url, reference)?;
+    let dir = subdir.unwrap_or("").trim_end_matches('/');
+    let entries = host
+        .repository()
+        .files(&objects, &commit, dir, 64 * 1024 * 1024)?;
+    if entries.is_empty() && !dir.is_empty() {
+        return Ok(commit);
+    }
+    let mut files = Vec::new();
+    let mut links = Vec::new();
+    for entry in entries {
+        let path = entry.path;
+        match entry.kind {
+            StoredKind::File | StoredKind::Executable => files.push(TreeFile {
+                path,
+                bytes: entry.bytes,
+                executable: entry.kind == StoredKind::Executable,
+            }),
+            StoredKind::Submodule => {
+                return Err(Error::UnsupportedEntry {
+                    entry: path,
+                    reason: "submodules are not supported",
+                });
+            }
+            StoredKind::Link => {
+                let target =
+                    String::from_utf8(entry.bytes).map_err(|_| Error::UnsupportedEntry {
+                        entry: path.clone(),
+                        reason: "link target is not UTF-8",
+                    })?;
+                if !rule::subdir_ok(&path) || rule::link_escapes(&path, &target) {
+                    return Err(Error::LinkEscapes {
+                        entry: path,
+                        target,
+                    });
+                }
+                links.push((root.join(path), target));
+            }
+        }
+    }
+    host.tree().materialize(&root, &files)?;
+    for (link, _) in &links {
+        if let Some(parent) = link.parent() {
+            host.tree().ensure_dir(parent)?;
+        }
+    }
+    for (link, target) in links {
+        if host.tree().link(&link, Path::new(&target))?
+            != constellation_store::tree::Change::Created
+        {
+            return Err(Error::UnsupportedEntry {
+                entry: link.display().to_string(),
+                reason: "link path already occupied",
+            });
+        }
+    }
+    Ok(commit)
 }

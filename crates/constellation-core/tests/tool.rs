@@ -223,7 +223,13 @@ fn each_failed_step_resumes_to_the_same_end_as_a_clean_run() {
             }),
         ),
     ];
-    for (step, fail) in failures {
+    let interrupts = ["unpack", "receipt", "link", "registry", "prune"]
+        .into_iter()
+        .map(|step| {
+            let inject: Failure = Box::new(move |world| world.runtime.state().interrupt_once(step));
+            (step, inject)
+        });
+    for (step, fail) in failures.into_iter().chain(interrupts) {
         let world = World::new();
         world.publish("0.60.0");
         fail(&world);

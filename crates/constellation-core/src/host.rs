@@ -99,6 +99,8 @@ pub struct Host {
     store: Store,
     machine: Machine,
     ports: Ports,
+    #[cfg(feature = "test-support")]
+    fault: std::sync::Mutex<Option<&'static str>>,
 }
 
 impl Host {
@@ -109,7 +111,35 @@ impl Host {
             store,
             machine,
             ports,
+            #[cfg(feature = "test-support")]
+            fault: std::sync::Mutex::default(),
         }
+    }
+
+    /// Inject one interruption into this test host, leaving other runs alone.
+    #[cfg(feature = "test-support")]
+    pub fn interrupt_once(&self, step: &'static str) {
+        *self
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(step);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn checkpoint(&self, step: &'static str) -> Result<(), cw_base::Error> {
+        let mut fault = self
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *fault == Some(step) {
+            *fault = None;
+            return Err(cw_base::Error::new(
+                cw_base::Kind::Refused,
+                "interrupted_step",
+                std::io::Error::other(step),
+            ));
+        }
+        Ok(())
     }
 
     /// The registry.

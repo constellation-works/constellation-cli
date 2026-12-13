@@ -201,3 +201,77 @@ fn a_plugin_digest_is_the_tree_digest_of_its_plugin_root() {
     assert_eq!(computed, walked.digest);
     assert!(std::fs::metadata(root.join("bin/run")).is_ok());
 }
+
+fn plugin_run(interrupt: Option<&'static str>) -> String {
+    let world = World::new();
+    world.ready_orbit();
+    let repo = &world.fakes.repository;
+    let url = "https://example.com/acme/notes.git";
+    let revision = repo.publish(url, &plugin_root());
+    let source = source::fetch(
+        world.runtime.state(),
+        &world.home.join("objects"),
+        url,
+        &revision,
+    )
+    .unwrap();
+    let digest = source.digest;
+    repo.publish(
+        URL,
+        &[
+            (
+                "catalog.toml",
+                b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+                false,
+            ),
+            (
+                "plugins/notes.toml",
+                entry(&digest.to_string(), &revision).as_bytes(),
+                false,
+            ),
+        ],
+    );
+    add(&world, false);
+    let install = || {
+        plugin::exec(
+            &world.runtime,
+            &World::origin(),
+            plugin::Command::Install(plugin::Change {
+                plugin: "acme/notes".parse().unwrap(),
+                version: None,
+                digest: Some(digest.clone()),
+                confirm: true,
+            }),
+        )
+        .settle()
+        .0
+    };
+    if let Some(step) = interrupt {
+        world.runtime.state().interrupt_once(step);
+        assert_eq!(install().unwrap_err().code(), "interrupted_step", "{step}");
+    }
+    install().unwrap();
+    let rows = world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .plugin_installs()
+        .all()
+        .unwrap();
+    let server = world.server.lock().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(server.plugins.len(), 1);
+    world.normalized((rows, &server.plugins, world.fakes.tree.describe()))
+}
+
+#[test]
+fn every_plugin_install_step_recovers_without_a_second_handoff() {
+    let clean = plugin_run(None);
+    for step in [
+        "inspect", "fetch", "digest", "manifest", "handoff", "record",
+    ] {
+        assert_eq!(plugin_run(Some(step)), clean, "{step}");
+    }
+}
