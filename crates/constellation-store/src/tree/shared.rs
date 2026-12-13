@@ -1,7 +1,8 @@
-//! A workspace's files and template snapshots: files other people and other
-//! programs read, so they are written with ordinary permissions (`0644`,
-//! `0755` for an executable, `0755` directories), never the home
-//! directory's owner-only ones. A snapshot's files are read-only.
+//! A workspace's files and template snapshots. Workspace files other people
+//! and programs read use ordinary permissions (`0644`, `0755` for an
+//! executable, `0755` directories); snapshot files in local state are
+//! owner-only and read-only (`0400`, `0500` for an executable, `0700`
+//! directories).
 //!
 //! Nothing here decides which file to write or what a refusal means; those
 //! are the apps' rules.
@@ -172,7 +173,7 @@ pub fn store_snapshot(
             WalkedKind::Dir => super::make_private_dir(&target)?,
             WalkedKind::File { executable, .. } => {
                 let bytes = fs::read(&source).map_err(|err| io_error("read", &source, err))?;
-                write_new(&target, &bytes, if *executable { 0o555 } else { 0o444 })?;
+                write_new(&target, &bytes, if *executable { 0o500 } else { 0o400 })?;
             }
             WalkedKind::Link { target: points_to } => {
                 std::os::unix::fs::symlink(points_to, &target)

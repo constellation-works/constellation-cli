@@ -88,6 +88,41 @@ fn bytes_digest_is_sha256() {
 }
 
 #[test]
+fn snapshots_are_owner_only_read_only_and_removable() {
+    let temp = temp();
+    let source = temp.path().join("source");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("plain.txt"), b"plain").unwrap();
+    let executable = source.join("run.sh");
+    fs::write(&executable, b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let snapshot = temp.path().join("snapshot");
+    assert_eq!(
+        tree::store_snapshot(&source, &snapshot, &[]).unwrap(),
+        Change::Created
+    );
+
+    for (name, expected_mode) in [("plain.txt", 0o400), ("run.sh", 0o500)] {
+        let mode = fs::metadata(snapshot.join(name))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, expected_mode, "unexpected mode for {name}");
+        assert_eq!(mode & 0o077, 0, "group or other bits on {name}");
+    }
+    assert_eq!(
+        tree::read_shared(&snapshot.join("plain.txt"), 100)
+            .unwrap()
+            .as_deref(),
+        Some(&b"plain"[..])
+    );
+    assert_eq!(tree::remove_tree(&snapshot).unwrap(), Change::Removed);
+    assert_eq!(tree::entry(&snapshot).unwrap(), Entry::Missing);
+}
+
+#[test]
 fn unpack_keeps_execute_bits_and_lands_whole() {
     let temp = temp();
     let dest = temp.path().join("1.0.0");
