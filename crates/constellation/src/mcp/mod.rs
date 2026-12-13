@@ -21,7 +21,9 @@
 //! the log level.
 //!
 //! To add a tool for a new command: give its `Args` the same derives as
-//! `StatusArgs`, and add one line to [`tools`].
+//! `StatusArgs`, and add one line to [`tools`]. A `--root` the server was
+//! started with applies to every call; an `init` call links the guide
+//! skill only where its scope allows, as on the command line.
 
 use clap::CommandFactory;
 use constellation_core::{APP, Error, Origin, Runtime, State};
@@ -31,7 +33,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::cli::Cli;
-use crate::command::{self, Command, StatusArgs};
+use crate::command::{
+    self, Command, InitArgs, InstallArgs, StatusArgs, ToolCommand, ToolListArgs, ToolNameArgs,
+    UninstallArgs, UpgradeArgs,
+};
 use crate::error::{self, TOOL_PANICKED};
 use crate::output::Payload;
 
@@ -53,11 +58,25 @@ pub fn server(runtime: Runtime) -> Result<Server<State>, Error> {
 
 /// Every tool, one per command, in the order `tools/list` gives them.
 fn tools() -> Vec<Tool<State>> {
-    vec![tool::<StatusArgs>(
-        &["status"],
-        Access::ReadOnly,
-        Command::Status,
-    )]
+    vec![
+        tool::<InitArgs>(&["init"], Access::Mutating, Command::Init),
+        tool::<StatusArgs>(&["status"], Access::ReadOnly, Command::Status),
+        tool::<ToolListArgs>(&["tool", "list"], Access::ReadOnly, |args| {
+            Command::Tool(ToolCommand::List(args))
+        }),
+        tool::<ToolNameArgs>(&["tool", "show"], Access::ReadOnly, |args| {
+            Command::Tool(ToolCommand::Show(args))
+        }),
+        tool::<InstallArgs>(&["tool", "install"], Access::Mutating, |args| {
+            Command::Tool(ToolCommand::Install(args))
+        }),
+        tool::<UpgradeArgs>(&["tool", "upgrade"], Access::Mutating, |args| {
+            Command::Tool(ToolCommand::Upgrade(args))
+        }),
+        tool::<UninstallArgs>(&["tool", "uninstall"], Access::Mutating, |args| {
+            Command::Tool(ToolCommand::Uninstall(args))
+        }),
+    ]
 }
 
 /// The tool for the command at `path`: named by the path joined with `_`,

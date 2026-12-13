@@ -40,7 +40,10 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert_eq!(wide.stdout, fx.ok(&["help"]).stdout);
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
-    assert!(rendered.contains("Store:\n  status  Show the data directory and the store format\n"));
+    assert!(rendered.contains(
+        "Setup:\n  init    Create the home directory, its registry and the guide skill\n"
+    ));
+    assert!(rendered.contains("  status  Show what exists and what to do next\n"));
     assert!(rendered.contains("Help:\n  help    Print this message"));
 }
 
@@ -52,7 +55,12 @@ fn status_reports_a_new_data_directory_in_every_mode_and_creates_nothing() {
     let root_text = root.to_str().unwrap();
 
     let plain = fx.ok(&["status"]);
-    assert_eq!(support::text(&plain.stdout), format!("{root_text}\t-\n"));
+    let text = support::text(&plain.stdout);
+    assert!(
+        text.starts_with(&format!("HOME  {root_text}  absent  bin not on PATH\n")),
+        "{text}"
+    );
+    assert!(text.contains("\nNEXT "), "{text}");
     assert!(
         plain.stderr.is_empty(),
         "stderr: {}",
@@ -60,14 +68,16 @@ fn status_reports_a_new_data_directory_in_every_mode_and_creates_nothing() {
     );
 
     let table = support::text(&fx.ok(&["status", "--format", "table"]).stdout);
-    let lines: Vec<&str> = table.lines().collect();
-    assert_eq!(lines.len(), 2, "a header and one row: {table:?}");
-    assert!(lines[0].starts_with("ROOT") && lines[0].ends_with("FORMAT"));
-    assert!(lines[1].starts_with(root_text) && lines[1].ends_with('-'));
+    assert_eq!(
+        table, text,
+        "status is a detail view: the same text in both human modes"
+    );
 
     let document = json(&fx.ok(&["status", "--json"]).stdout);
-    assert_eq!(document["root"], root_text);
-    assert_eq!(document["format"], serde_json::Value::Null);
+    assert_eq!(document["home"]["path"], root_text);
+    assert_eq!(document["home"]["state"], "absent");
+    assert_eq!(document["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(document["next"][0]["command"], "constellation init");
 
     assert!(!root.exists(), "status created the data directory");
 }
@@ -84,7 +94,7 @@ fn global_flags_parse_before_and_after_the_subcommand() {
         &["--root", root_arg, "status", "--format", "json"][..],
     ] {
         let doc = json(&fx.ok(args).stdout);
-        assert_eq!(doc["root"], root_arg, "{args:?}");
+        assert_eq!(doc["home"]["path"], root_arg, "{args:?}");
     }
 }
 
@@ -100,16 +110,15 @@ fn the_format_environment_variable_applies_and_a_bad_value_falls_back() {
     cmd.env("CONSTELLATION_FORMAT", "yaml");
     let out = cmd.output_with_deadline().unwrap();
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(
-        support::text(&out.stdout).lines().count(),
-        1,
-        "falls back to the piped form"
+    assert!(
+        support::text(&out.stdout).starts_with("HOME"),
+        "falls back to the human form"
     );
 
     let mut cmd = fx.cmd(&["status", "--format", "table"]);
     cmd.env("CONSTELLATION_FORMAT", "json");
     assert!(
-        support::text(&cmd.output_with_deadline().unwrap().stdout).starts_with("ROOT"),
+        support::text(&cmd.output_with_deadline().unwrap().stdout).starts_with("HOME"),
         "the flag wins"
     );
 }
@@ -157,7 +166,7 @@ fn a_usage_error_the_surface_raises_itself_exits_two() {
     let out = fx.run(&["status", "--json", "--format", "auto"]);
     assert_eq!(out.status.code(), Some(2), "auto is not json either");
     let redundant = fx.ok(&["--json", "status", "--format", "json"]);
-    assert_eq!(json(&redundant.stdout)["format"], serde_json::Value::Null);
+    assert_eq!(json(&redundant.stdout)["home"]["state"], "absent");
 }
 
 #[test]
@@ -204,7 +213,7 @@ fn the_data_directory_defaults_under_home_and_is_never_guessed() {
     let out = cmd.output_with_deadline().unwrap();
     assert_eq!(out.status.code(), Some(0));
     let default = fx.home().join(".constellation");
-    assert_eq!(json(&out.stdout)["root"], default.to_str().unwrap());
+    assert_eq!(json(&out.stdout)["home"]["path"], default.to_str().unwrap());
 
     let mut cmd = fx.cmd(&["status"]);
     cmd.env_remove("CONSTELLATION_ROOT").env_remove("HOME");
@@ -225,7 +234,7 @@ fn an_empty_variable_counts_as_unset() {
     let out = cmd.output_with_deadline().unwrap();
     assert_eq!(out.status.code(), Some(0));
     let default = fx.home().join(".constellation");
-    assert_eq!(json(&out.stdout)["root"], default.to_str().unwrap());
+    assert_eq!(json(&out.stdout)["home"]["path"], default.to_str().unwrap());
 
     let mut cmd = fx.cmd(&["status", "--json"]);
     cmd.env("CONSTELLATION_ROOT", "").env("HOME", "");
@@ -241,7 +250,7 @@ fn the_root_flag_beats_the_environment_and_nothing_else_is_touched() {
     let other = fx.elsewhere("other");
     let other_arg = other.to_str().unwrap();
     let status = json(&fx.ok(&["--root", other_arg, "status", "--json"]).stdout);
-    assert_eq!(status["root"], other_arg);
+    assert_eq!(status["home"]["path"], other_arg);
     assert!(!fx.root().exists(), "CONSTELLATION_ROOT was used");
     let home: Vec<_> = std::fs::read_dir(fx.home()).unwrap().collect();
     assert!(home.is_empty(), "HOME was touched: {home:?}");
@@ -370,7 +379,10 @@ fn shell_words(line: &str) -> Vec<String> {
 /// Execute the CLI portion of each example in help and the docs.
 #[test]
 fn documented_examples_run_through_the_binary() {
+    // The tool examples install from the stand-in release server, never
+    // the network.
     let fx = Fixture::new();
+    fx.publish_orbit("0.60.0");
     let mut sources = Vec::new();
     for (path, _) in constellation::every_command() {
         let mut args: Vec<_> = path.split_whitespace().skip(1).collect();

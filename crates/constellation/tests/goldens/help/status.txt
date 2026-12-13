@@ -1,4 +1,4 @@
-Show the data directory and the store format
+Show what exists and what to do next
 
 Usage: constellation status [OPTIONS]
 
@@ -7,13 +7,14 @@ Options:
   -V, --version  Print version
 
 Global options:
-      --root <DIR>       Data directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
       --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
       --json             Shorthand for --format json [default: false]
 
 Examples:
   constellation status
   constellation status --json
-  constellation status | cut -f1
+  constellation status --json | jq -r '.next[0].command'
 
-A store with no database yet has no format: '-', or null with --json.
+Writes nothing and works before init. NEXT lists what to run, what
+unblocks the most first.

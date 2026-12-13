@@ -1,27 +1,115 @@
-//! The `status` payload and its human view: the table the kit's sink
-//! renders in table mode and as one tab-separated line otherwise.
+//! The `status` payload and its human view: the home directory, the tools,
+//! then what to run next.
 
-use cw_cli::{Cell, Column, Role, Table};
+use constellation_core::app::home::HomeStatus;
+use constellation_core::app::status::Report;
+use constellation_core::next::Next;
 use serde::Serialize;
 
-/// The store's status as every output mode sees it.
+use crate::output::text::{aligned, or_dash};
+use crate::output::tool::ToolRowPayload;
+
+/// What exists and what to do next, as every output mode sees it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct StatusPayload {
-    /// The data directory.
-    pub(crate) root: String,
-    /// The database's store format; `null` when there is no database yet,
-    /// never omitted (R11).
-    pub(crate) format: Option<u32>,
+    /// The home directory.
+    pub(crate) home: HomePayload,
+    /// The four tools.
+    pub(crate) tools: Vec<ToolRowPayload>,
+    /// What to run next, what unblocks the most first.
+    pub(crate) next: Vec<NextPayload>,
 }
 
-/// The store's status as one row, `ROOT  FORMAT`. A store with no database
-/// yet has no format: `-` in the human modes, `null` in JSON (STD-01 R11,
-/// R14).
-pub(super) fn to_table(status: &StatusPayload) -> Table {
-    let format = status.format.map_or_else(
-        || Cell::absent().role(Role::Muted),
-        |format| Cell::new(format.to_string()),
-    );
-    Table::new([Column::new("ROOT"), Column::new("FORMAT").right()])
-        .row([Cell::new(status.root.clone()), format])
+impl From<&Report> for StatusPayload {
+    fn from(report: &Report) -> Self {
+        Self {
+            home: HomePayload::from(&report.home),
+            tools: report.tools.iter().map(ToolRowPayload::from).collect(),
+            next: report.next.iter().map(NextPayload::from).collect(),
+        }
+    }
+}
+
+/// The home directory's part of `status`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct HomePayload {
+    /// Where it is.
+    pub(crate) path: String,
+    /// `absent`, `incomplete` or `ready`.
+    pub(crate) state: &'static str,
+    /// Whether `PATH` holds the CLI's programs.
+    pub(crate) bin_on_path: bool,
+    /// What `init` would still make.
+    pub(crate) missing: Vec<String>,
+}
+
+impl From<&HomeStatus> for HomePayload {
+    fn from(home: &HomeStatus) -> Self {
+        Self {
+            path: home.path.display().to_string(),
+            state: home.state.as_str(),
+            bin_on_path: home.bin_on_path,
+            missing: home.missing.clone(),
+        }
+    }
+}
+
+/// One step to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct NextPayload {
+    /// The command, as it is run.
+    pub(crate) command: String,
+    /// Why it is next.
+    pub(crate) why: String,
+}
+
+impl From<&Next> for NextPayload {
+    fn from(next: &Next) -> Self {
+        Self {
+            command: next.command.clone(),
+            why: next.why.clone(),
+        }
+    }
+}
+
+/// The home line, the tools and the `NEXT` list, each lined up.
+pub(super) fn to_text(status: &StatusPayload) -> String {
+    let on_path = if status.home.bin_on_path {
+        "bin on PATH"
+    } else {
+        "bin not on PATH"
+    };
+    let mut text = aligned(&[vec![
+        String::from("HOME"),
+        status.home.path.clone(),
+        status.home.state.to_owned(),
+        on_path.to_owned(),
+    ]]);
+    text.push('\n');
+    let mut rows = vec![
+        ["TOOL", "STATE", "VERSION", "SOURCE", "VERIFIED"]
+            .map(String::from)
+            .to_vec(),
+    ];
+    for tool in &status.tools {
+        rows.push(vec![
+            tool.name.to_owned(),
+            tool.state.to_owned(),
+            or_dash(tool.version.as_deref()),
+            or_dash(tool.source_label.as_deref()),
+            or_dash(tool.verified.as_deref()),
+        ]);
+    }
+    text.push_str(&aligned(&rows));
+    text.push('\n');
+    if status.next.is_empty() {
+        text.push_str("NEXT  nothing to do\n");
+        return text;
+    }
+    let mut rows = vec![["NEXT", "WHY"].map(String::from).to_vec()];
+    for next in &status.next {
+        rows.push(vec![next.command.clone(), next.why.clone()]);
+    }
+    text.push_str(&aligned(&rows));
+    text
 }

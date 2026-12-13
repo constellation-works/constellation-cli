@@ -34,6 +34,15 @@ const STATUS_OUTPUT: &[(&str, &[&str])] = &[
         &["--root", "data", "status", "--format", "table"],
     ),
     ("status.json", &["--root", "data", "status", "--json"]),
+    ("tool-list.plain.txt", &["--root", "data", "tool", "list"]),
+    (
+        "tool-list.table.txt",
+        &["--root", "data", "tool", "list", "--format", "table"],
+    ),
+    (
+        "tool-list.json",
+        &["--root", "data", "tool", "list", "--json"],
+    ),
 ];
 
 /// The usage document, whose variables table is generated.

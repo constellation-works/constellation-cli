@@ -1,60 +1,116 @@
-//! End-to-end tests of the status app against a real store (STD-02 R20), run
-//! through the kit's chokepoint. Every test works in its own temporary directory
-//! and never touches the real home (STD-03 R20).
-#![cfg_attr(
-    test,
-    allow(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        reason = "integration tests assert fixture setup"
-    )
+//! The `status` app: what exists and what to do next, from reads only.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "integration tests assert fixture setup"
 )]
 #![expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "a test sets up fixture files and runs the built binary; production code may not"
+    reason = "a test sets up fixture files and checks that status created none"
 )]
 
-use constellation_core::app::status::{self, Command, Outcome};
-use constellation_core::{Error, Origin, Runtime, Surface};
-use constellation_store::Store;
-use cw_base::Clock;
-use std::path::Path;
-use time::OffsetDateTime;
+mod support;
 
-/// Run `command` against the data directory `root` with the clock pinned.
-fn run(root: &Path, command: Command) -> Result<Outcome, Error> {
-    let runtime =
-        Runtime::new(root, Store::open(root)).with_clock(Clock::fixed(OffsetDateTime::UNIX_EPOCH));
-    let origin = Origin::new(Surface::CLI, None);
-    let (outcome, warning) = status::exec(&runtime, &origin, command).settle();
+use constellation_core::app::home::HomeState;
+use constellation_core::app::status::{self, Command, Outcome, Report};
+use constellation_core::app::tool::ToolState;
+use constellation_core::app::{home, tool};
+use constellation_core::contract::Tool;
+
+use support::World;
+
+fn status(world: &World) -> Result<Report, constellation_core::Error> {
+    let (outcome, warning) = status::exec(&world.runtime, &World::origin(), Command::Show).settle();
     assert!(warning.is_none(), "status wrote an audit line: {warning:?}");
-    outcome
+    outcome.map(|Outcome::Shown(report)| report)
 }
 
 #[test]
-fn status_reports_a_missing_store_without_creating_it() {
-    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
-    let root = temp.path().join("data");
-    let outcome = run(&root, Command::Show).unwrap();
-    assert_eq!(
-        outcome,
-        Outcome::Shown {
-            root: root.clone(),
-            format: None,
-        }
+fn before_init_status_says_init_first_and_creates_nothing() {
+    let world = World::new();
+    let report = status(&world).unwrap();
+    assert_eq!(report.home.state, HomeState::Absent);
+    assert!(
+        report.next[0].command.ends_with("constellation init"),
+        "{:?}",
+        report.next
     );
-    assert!(!root.exists(), "status created the data directory");
+    assert!(
+        report
+            .next
+            .iter()
+            .any(|next| next.command == "constellation tool install orbit")
+    );
+    assert!(
+        report
+            .next
+            .iter()
+            .any(|next| next.command == "npm install --global @orbit-tools/scribe")
+    );
+    assert!(!world.home.exists(), "status created the home directory");
+    assert!(world.fakes.tree.describe().is_empty());
+}
+
+#[test]
+fn after_init_and_install_status_moves_on_to_first_run_setup() {
+    let world = World::new();
+    let init = home::Command::Init {
+        skill_dir: None,
+        dry_run: false,
+    };
+    home::exec(&world.runtime, &World::origin(), init)
+        .settle()
+        .0
+        .unwrap();
+    world.publish("0.60.0");
+    let install = tool::Command::Install {
+        tool: Tool::Orbit,
+        version: None,
+        dry_run: false,
+    };
+    tool::exec(&world.runtime, &World::origin(), install)
+        .settle()
+        .0
+        .unwrap();
+
+    let report = status(&world).unwrap();
+    assert_eq!(report.home.state, HomeState::Ready);
+    assert_eq!(report.tools[0].state, ToolState::Installed);
+    let commands: Vec<&str> = report
+        .next
+        .iter()
+        .map(|next| next.command.as_str())
+        .collect();
+    assert!(
+        !commands.iter().any(|command| command.contains("init"))
+            || commands
+                .iter()
+                .any(|command| command.starts_with("orbit init")),
+        "{commands:?}"
+    );
+    assert!(
+        commands
+            .contains(&"orbit init --non-interactive --machine-name <name> --task-prefix <ABC>")
+    );
+    assert!(
+        commands.last().unwrap().starts_with("export PATH="),
+        "{commands:?}"
+    );
+
+    let orbit_home = world.user_home.join(".orbit/config.toml");
+    world.fakes.tree.put_file(&orbit_home, b"", false);
+    let report = status(&world).unwrap();
+    assert_eq!(report.tools[0].state, ToolState::Ready);
 }
 
 #[cfg(unix)]
 #[test]
-fn status_refuses_a_data_directory_open_to_others() {
+fn status_refuses_a_home_directory_open_to_others() {
     use std::os::unix::fs::PermissionsExt;
-    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
-    let root = temp.path().join("data");
-    std::fs::create_dir(&root).unwrap();
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
-    let err = run(&root, Command::Show).unwrap_err();
+    let world = World::new();
+    std::fs::create_dir(&world.home).unwrap();
+    std::fs::set_permissions(&world.home, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let err = status(&world).unwrap_err();
     assert_eq!(err.code(), "store_permissions", "got {err:?}");
 }

@@ -35,6 +35,12 @@ cw-mcp = { workspace = true, features = ["test-support"] }
 # the tests, through the store's raw-SQL test support.
 constellation-store = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
+# The tool tests: a release signed with the test key, which this feature
+# makes the binary under test trust; a release build never has it.
+constellation-system = { workspace = true, features = ["test-release-key"] }
+flate2 = { workspace = true }
+rsa = { workspace = true }
+tar = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 

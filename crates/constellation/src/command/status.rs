@@ -1,7 +1,6 @@
-//! The `status` command: where the data directory is and which store format
-//! it holds. The handler maps the arguments to the `status` app's `Command`,
-//! calls `app::status::exec`, and turns the `Outcome` into a payload
-//! (STD-02 R2).
+//! The `status` command: what exists and what to do next. The handler
+//! maps the arguments to the `status` app's `Command`, calls
+//! `app::status::exec`, and turns the `Outcome` into a payload (STD-02 R2).
 
 use clap::Args;
 use constellation_core::app::status::{self, Outcome};
@@ -15,9 +14,10 @@ pub(super) const STATUS_EXAMPLES: &str = "\
 Examples:
   constellation status
   constellation status --json
-  constellation status | cut -f1
+  constellation status --json | jq -r '.next[0].command'
 
-A store with no database yet has no format: '-', or null with --json.";
+Writes nothing and works before init. NEXT lists what to run, what
+unblocks the most first.";
 
 /// Arguments to `status`, and the `status` tool's input: none of its own;
 /// the global flags apply.
@@ -42,9 +42,6 @@ pub(super) fn run<R>(
 /// The app's outcome as the payload every output mode renders.
 fn output(outcome: Outcome) -> Output {
     match outcome {
-        Outcome::Shown { root, format } => Output::new(Payload::Status(StatusPayload {
-            root: root.display().to_string(),
-            format,
-        })),
+        Outcome::Shown(report) => Output::new(Payload::Status(StatusPayload::from(&report))),
     }
 }

@@ -1,0 +1,203 @@
+//! A test world: a real registry in a temporary home directory, and fakes
+//! for every port, with a fake release server behind the `curl` calls.
+#![allow(dead_code, reason = "each test file uses its own part of the world")]
+
+use constellation_core::fake::{self, Fakes};
+use constellation_core::host::{Host, Machine};
+use constellation_core::{Origin, Runtime, Surface};
+use constellation_store::Store;
+use constellation_system::{Call, Reply};
+use cw_base::Clock;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use time::macros::datetime;
+
+/// What the fake release server and the fake programs answer.
+#[derive(Debug, Default)]
+pub struct Server {
+    /// Files by the last part of their address.
+    pub files: BTreeMap<String, Vec<u8>>,
+    /// The version `releases/latest` redirects to.
+    pub latest: String,
+    /// What a binary under `tools/` reports, by its version directory;
+    /// absent means it reports that directory's version.
+    pub reports: BTreeMap<String, String>,
+    /// Addresses that fail, as a download that `curl` cannot finish.
+    pub failing: Vec<String>,
+    /// Programs outside `tools/` and what `--version` prints.
+    pub programs: BTreeMap<PathBuf, String>,
+}
+
+/// One test's world.
+pub struct World {
+    pub temp: cw_testkit::TempRoot,
+    pub home: PathBuf,
+    pub user_home: PathBuf,
+    pub path_dir: PathBuf,
+    pub fakes: Fakes,
+    pub server: Arc<Mutex<Server>>,
+    pub runtime: Runtime,
+}
+
+impl World {
+    pub fn new() -> Self {
+        Self::with_machine(|machine| machine)
+    }
+
+    pub fn origin() -> Origin {
+        Origin::new(Surface::CLI, None)
+    }
+
+    pub fn with_machine(adjust: impl FnOnce(Machine) -> Machine) -> Self {
+        let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+        let home = temp.path().join("constellation");
+        let user_home = temp.path().join("user");
+        let path_dir = user_home.join("path-bin");
+        let server = Arc::new(Mutex::new(Server {
+            latest: String::from("0.60.0"),
+            ..Server::default()
+        }));
+        let answering = Arc::clone(&server);
+        let tools = home.join("tools");
+        let fakes = Fakes::new(move |call| answer(&answering.lock().unwrap(), &tools, call));
+        let machine = adjust(Machine::new(
+            &home,
+            Some(&user_home),
+            vec![path_dir.clone()],
+        ));
+        let host = Host::new(Store::open(&home), machine, fakes.ports());
+        let runtime =
+            Runtime::new(&home, host).with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)));
+        Self {
+            temp,
+            home,
+            user_home,
+            path_dir,
+            fakes,
+            server,
+            runtime,
+        }
+    }
+
+    /// Publish a release of Orbit for this platform: a binary, the
+    /// archive, the checksum list and its signature.
+    pub fn publish(&self, version: &str) {
+        let target = self.runtime.state().machine().target().unwrap();
+        let asset = format!("orbit-{target}.tar.gz");
+        let binary = format!("orbit {version} binary").into_bytes();
+        let archive = fake::archive(&[("orbit", &binary, true), ("NOTICE", b"notice", false)]);
+        let list = format!(
+            "{}  {asset}\n",
+            constellation_store::digest::bytes(&archive).hex()
+        );
+        let mut server = self.server.lock().unwrap();
+        server.files.insert(format!("v{version}/{asset}"), archive);
+        server.files.insert(
+            format!("v{version}/orbit-checksums.txt"),
+            list.clone().into_bytes(),
+        );
+        server.files.insert(
+            format!("v{version}/orbit-checksums.txt.sig"),
+            fake::sign(list.as_bytes()),
+        );
+    }
+
+    /// Change one byte of a published file.
+    pub fn tamper(&self, version: &str, name: &str) {
+        let mut server = self.server.lock().unwrap();
+        let file = server.files.get_mut(&format!("v{version}/{name}")).unwrap();
+        let last = file.len() - 1;
+        file[last] ^= 1;
+    }
+
+    /// A program on the fake `PATH` at `path`, reached through `link` when
+    /// given, that prints `version_line`.
+    pub fn put_program(&self, path: &Path, link: Option<&Path>, version_line: &str) {
+        self.fakes.tree.put_file(path, b"#!/bin/sh\n", true);
+        if let Some(link) = link {
+            self.fakes.tree.put_link(link, path);
+        }
+        let mut server = self.server.lock().unwrap();
+        server
+            .programs
+            .insert(path.to_path_buf(), version_line.to_owned());
+        if let Some(link) = link {
+            server
+                .programs
+                .insert(link.to_path_buf(), version_line.to_owned());
+        }
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.fakes.runner.calls()
+    }
+
+    pub fn downloads(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|call| call.program == "curl" && !call.args.iter().any(|arg| arg == "--head"))
+            .count()
+    }
+
+    /// The registry's tool rows, as text.
+    pub fn rows(&self) -> String {
+        let snapshot = self.runtime.state().store().read().unwrap();
+        format!("{:?}", snapshot.tool_installs().all().unwrap())
+    }
+}
+
+/// The fake release server and programs.
+fn answer(server: &Server, tools: &Path, call: &Call) -> Result<Reply, cw_base::Error> {
+    if call.program == "curl" {
+        let url = call.args.last().unwrap().to_string_lossy().into_owned();
+        if server
+            .failing
+            .iter()
+            .any(|failing| url.ends_with(failing.as_str()))
+        {
+            return Ok(Reply {
+                code: Some(22),
+                stdout: Vec::new(),
+                stderr: String::from("curl: (22) The requested URL returned error: 404"),
+            });
+        }
+        if call.args.iter().any(|arg| arg == "--head") {
+            let tag = format!(
+                "https://github.com/constellation-works/orbit/releases/tag/v{}",
+                server.latest
+            );
+            return Ok(fake::reply(0, tag));
+        }
+        let mut parts = url.rsplit('/');
+        let name = parts.next().unwrap();
+        let tag = parts.next().unwrap();
+        return match server.files.get(&format!("{tag}/{name}")) {
+            Some(bytes) => Ok(fake::reply(0, bytes.clone())),
+            None => Ok(Reply {
+                code: Some(22),
+                stdout: Vec::new(),
+                stderr: String::from("curl: (22) 404"),
+            }),
+        };
+    }
+    let program = PathBuf::from(&call.program);
+    if let Ok(relative) = program.strip_prefix(tools) {
+        let version = relative
+            .iter()
+            .nth(1)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let reported = server.reports.get(&version).cloned().unwrap_or(version);
+        return Ok(fake::reply(0, format!("orbit {reported}\ncommit abc\n")));
+    }
+    if let Some(line) = server.programs.get(&program) {
+        return Ok(fake::reply(0, format!("{line}\n")));
+    }
+    Ok(Reply {
+        code: None,
+        stdout: Vec::new(),
+        stderr: format!("no such fake program {}", program.display()),
+    })
+}

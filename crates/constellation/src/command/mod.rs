@@ -7,23 +7,39 @@
 //! outgrows one file becomes a directory with one file per verb. Cross-cutting
 //! behaviour (the audit log) attaches once, in the kit's chokepoint that
 //! every app's `exec` forwards to (STD-02 R24), not here.
+//!
+//! To add a noun: a module here with its `Args` and `run`, a variant on
+//! [`Command`] and its arm in [`run`], its group in `cli::GROUPS`, its
+//! payload and view in `output/`, and one line per verb in `mcp::tools`.
 
 mod common;
+mod init;
 mod status;
+mod tool;
 
 use clap::Subcommand;
 use constellation_core::{AuditWarning, Error, Origin, Runtime};
 
 use crate::output::Output;
 
+pub(crate) use init::InitArgs;
 pub(crate) use status::StatusArgs;
+pub(crate) use tool::{
+    InstallArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
+};
 
 /// Top-level nouns.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// Show the data directory and the store format
+    /// Create the home directory, its registry and the guide skill
+    #[command(after_help = init::INIT_EXAMPLES)]
+    Init(InitArgs),
+    /// Show what exists and what to do next
     #[command(after_help = status::STATUS_EXAMPLES)]
     Status(StatusArgs),
+    /// Install, inspect and remove Orbit, Canon, Scribe and Formation
+    #[command(subcommand, after_help = tool::TOOL_EXAMPLES)]
+    Tool(ToolCommand),
 }
 
 /// Run one command against `runtime` for the client `origin`, render its
@@ -36,6 +52,8 @@ pub(crate) fn run<R>(
     finish: impl FnOnce(Result<Output, Error>) -> R,
 ) -> (R, Option<AuditWarning>) {
     match command {
+        Command::Init(args) => init::run(args, runtime, origin, finish),
         Command::Status(args) => status::run(args, runtime, origin, finish),
+        Command::Tool(command) => tool::run(command, runtime, origin, finish),
     }
 }

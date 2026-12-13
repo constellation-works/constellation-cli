@@ -86,7 +86,11 @@ fn status_returns_what_json_prints() {
     let fx = Fixture::new();
     let mut session = Session::start(&fx);
     let result = session.call("status", &json!({}));
-    assert_eq!(structured(&result), cli_json(&fx, &["status"]));
+    // The server was started with the root as a flag, so its suggested
+    // commands carry `--root`, as the command line's do with the flag.
+    let root = fx.root();
+    let cli = cli_json(&fx, &["--root", root.to_str().unwrap(), "status"]);
+    assert_eq!(structured(&result), cli);
     session.close();
 }
 
@@ -121,8 +125,13 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
             let arguments = cmd
                 .get_arguments()
                 .filter(|arg| !arg.is_global_set())
+                .filter(|arg| {
+                    !matches!(
+                        arg.get_action(),
+                        clap::ArgAction::Help | clap::ArgAction::Version
+                    )
+                })
                 .map(|arg| arg.get_id().to_string())
-                .filter(|id| id != "help" && id != "version")
                 .collect();
             (name, arguments)
         })

@@ -1,0 +1,420 @@
+//! An in-memory file tree.
+
+use constellation_store::contract::Digest;
+use constellation_store::digest::{self, TreeDigest};
+use constellation_store::tree::{Change, Entry, Program, Walked, WalkedKind};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use super::failure;
+use crate::port::FileTree;
+
+/// The first bytes of an [`archive`].
+const ARCHIVE_MAGIC: &[u8] = b"fake-archive\n";
+
+/// How many links a lookup follows before it gives up.
+const LINK_HOPS: usize = 8;
+
+/// One node of the tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Node {
+    Dir,
+    File { bytes: Vec<u8>, executable: bool },
+    Link(PathBuf),
+}
+
+/// Files, directories and links in memory, keyed by absolute path. A file
+/// or link needs its parent directory, as on disk.
+#[derive(Debug, Default)]
+pub struct FakeTree {
+    nodes: Mutex<BTreeMap<PathBuf, Node>>,
+}
+
+impl FakeTree {
+    /// Put a file at `path`, making its parents.
+    pub fn put_file(&self, path: &Path, bytes: &[u8], executable: bool) {
+        let mut nodes = self.nodes();
+        make_parents(&mut nodes, path);
+        nodes.insert(
+            path.to_path_buf(),
+            Node::File {
+                bytes: bytes.to_vec(),
+                executable,
+            },
+        );
+    }
+
+    /// Put a link at `path` to `target`, making its parents.
+    pub fn put_link(&self, path: &Path, target: &Path) {
+        let mut nodes = self.nodes();
+        make_parents(&mut nodes, path);
+        nodes.insert(path.to_path_buf(), Node::Link(target.to_path_buf()));
+    }
+
+    /// The bytes of the file at `path`, if one is there.
+    #[must_use]
+    pub fn file(&self, path: &Path) -> Option<Vec<u8>> {
+        match self.nodes().get(path) {
+            Some(Node::File { bytes, .. }) => Some(bytes.clone()),
+            Some(Node::Dir | Node::Link(_)) | None => None,
+        }
+    }
+
+    /// Every path and what is there, as text: for a test that compares two
+    /// trees.
+    #[must_use]
+    pub fn describe(&self) -> BTreeMap<PathBuf, String> {
+        self.nodes()
+            .iter()
+            .map(|(path, node)| {
+                let text = match node {
+                    Node::Dir => String::from("dir"),
+                    Node::File { bytes, executable } => {
+                        format!("file {executable} {}", digest::bytes(bytes))
+                    }
+                    Node::Link(target) => format!("link {}", target.display()),
+                };
+                (path.clone(), text)
+            })
+            .collect()
+    }
+
+    fn nodes(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Node>> {
+        self.nodes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl FileTree for FakeTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        Ok(entry_of(self.nodes().get(path)))
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        match nodes.get(path) {
+            Some(Node::Dir) => Ok(Change::Unchanged),
+            Some(other) => Err(occupied(path, other)),
+            None => {
+                make_parents(&mut nodes, path);
+                nodes.insert(path.to_path_buf(), Node::Dir);
+                Ok(Change::Created)
+            }
+        }
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        let nodes = self.nodes();
+        match nodes.get(path) {
+            None => Ok(None),
+            Some(Node::File { bytes, .. }) => {
+                if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+                    return Err(failure(
+                        cw_base::Kind::Refused,
+                        "store_too_large",
+                        format!("{} is larger than {limit} bytes", path.display()),
+                    ));
+                }
+                Ok(Some(bytes.clone()))
+            }
+            Some(other) => Err(occupied(path, other)),
+        }
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        need_parent(&nodes, path)?;
+        let change = match nodes.get(path) {
+            None => Change::Created,
+            Some(Node::File { bytes: held, .. }) if held == bytes => return Ok(Change::Unchanged),
+            Some(Node::File { .. }) => Change::Replaced,
+            Some(other) => return Err(occupied(path, other)),
+        };
+        nodes.insert(
+            path.to_path_buf(),
+            Node::File {
+                bytes: bytes.to_vec(),
+                executable: false,
+            },
+        );
+        Ok(change)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        need_parent(&nodes, path)?;
+        match nodes.get(path) {
+            None => {
+                nodes.insert(
+                    path.to_path_buf(),
+                    Node::File {
+                        bytes: bytes.to_vec(),
+                        executable: false,
+                    },
+                );
+                Ok(Change::Created)
+            }
+            Some(Node::File { bytes: held, .. }) if held == bytes => Ok(Change::Unchanged),
+            Some(Node::File { .. }) => Ok(Change::Kept),
+            Some(other) => Err(occupied(path, other)),
+        }
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        need_parent(&nodes, link)?;
+        match nodes.get(link) {
+            None => {
+                nodes.insert(link.to_path_buf(), Node::Link(target.to_path_buf()));
+                Ok(Change::Created)
+            }
+            Some(Node::Link(held)) if held == target => Ok(Change::Unchanged),
+            Some(_) => Ok(Change::Kept),
+        }
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        need_parent(&nodes, link)?;
+        let change = match nodes.get(link) {
+            None => Change::Created,
+            Some(Node::Link(held)) if held == target => return Ok(Change::Unchanged),
+            Some(Node::Link(_)) => Change::Replaced,
+            Some(other) => return Err(occupied(link, other)),
+        };
+        nodes.insert(link.to_path_buf(), Node::Link(target.to_path_buf()));
+        Ok(change)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        match nodes.get(link) {
+            None => Ok(Change::Unchanged),
+            Some(Node::Link(_)) => {
+                nodes.remove(link);
+                Ok(Change::Removed)
+            }
+            Some(other) => Err(occupied(link, other)),
+        }
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        match nodes.get(dir) {
+            None => Ok(Change::Unchanged),
+            Some(Node::Dir) => {
+                nodes.retain(|path, _| !path.starts_with(dir));
+                Ok(Change::Removed)
+            }
+            Some(other) => Err(occupied(dir, other)),
+        }
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        let nodes = self.nodes();
+        match nodes.get(dir) {
+            None => return Ok(Vec::new()),
+            Some(Node::Dir) => {}
+            Some(other) => return Err(occupied(dir, other)),
+        }
+        Ok(nodes
+            .keys()
+            .filter(|path| path.parent() == Some(dir))
+            .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+            .collect())
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        let entries = read_archive(archive).ok_or_else(|| {
+            failure(
+                cw_base::Kind::Corrupt,
+                "archive_unreadable",
+                String::from("the archive cannot be read"),
+            )
+        })?;
+        if self.nodes().contains_key(dest) {
+            return Err(failure(
+                cw_base::Kind::Refused,
+                "path_occupied",
+                format!("{} holds something; it was left alone", dest.display()),
+            ));
+        }
+        self.ensure_dir(dest)?;
+        for (name, bytes, executable) in entries {
+            self.put_file(&dest.join(name), &bytes, executable);
+        }
+        Ok(Change::Created)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        match self.nodes().get(path) {
+            Some(Node::File { bytes, .. }) => Ok(digest::bytes(bytes)),
+            other => Err(failure(
+                cw_base::Kind::Refused,
+                "path_occupied",
+                format!("{} is not a file ({:?})", path.display(), entry_of(other)),
+            )),
+        }
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        let left_out = |path: &Path| {
+            path.strip_prefix(root)
+                .ok()
+                .and_then(|relative| relative.components().next())
+                .and_then(|first| first.as_os_str().to_str())
+                .filter(|first| exclude.contains(first))
+                .map(str::to_owned)
+        };
+        let nodes = self.nodes();
+        let mut excluded: Vec<String> = nodes.keys().filter_map(|path| left_out(path)).collect();
+        excluded.dedup();
+        let walked = nodes
+            .iter()
+            .filter(|(path, _)| {
+                path.starts_with(root) && path.as_path() != root && left_out(path).is_none()
+            })
+            .map(|(path, node)| Walked {
+                path: path
+                    .strip_prefix(root)
+                    .map(|relative| relative.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                kind: match node {
+                    Node::Dir => WalkedKind::Dir,
+                    Node::File { bytes, executable } => WalkedKind::File {
+                        executable: *executable,
+                        sha256: digest::sha256(bytes),
+                    },
+                    Node::Link(target) => WalkedKind::Link {
+                        target: target.to_string_lossy().into_owned(),
+                    },
+                },
+            })
+            .collect();
+        Ok(TreeDigest {
+            digest: digest::of_entries(walked),
+            excluded,
+        })
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        let nodes = self.nodes();
+        let mut found: Vec<Program> = Vec::new();
+        for dir in dirs {
+            let path = dir.join(name);
+            let Some(resolved) = resolve(&nodes, &path) else {
+                continue;
+            };
+            let runs = matches!(
+                nodes.get(&resolved),
+                Some(Node::File {
+                    executable: true,
+                    ..
+                })
+            );
+            if runs && !found.iter().any(|program| program.path == path) {
+                found.push(Program { path, resolved });
+            }
+        }
+        found
+    }
+}
+
+/// Bytes [`FakeTree::unpack`] reads as `entries`: each a name, its bytes
+/// and whether it is executable.
+#[must_use]
+pub fn archive(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let mut bytes = ARCHIVE_MAGIC.to_vec();
+    for (name, content, executable) in entries {
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        bytes.push(u8::from(*executable));
+        bytes.extend_from_slice(&u64::try_from(content.len()).unwrap_or(0).to_le_bytes());
+        bytes.extend_from_slice(content);
+    }
+    bytes
+}
+
+/// The entries of an [`archive`], or `None` for other bytes.
+fn read_archive(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>, bool)>> {
+    let mut rest = bytes.strip_prefix(ARCHIVE_MAGIC)?;
+    let mut entries = Vec::new();
+    while !rest.is_empty() {
+        let end = rest.iter().position(|byte| *byte == 0)?;
+        let name = String::from_utf8(rest[..end].to_vec()).ok()?;
+        let executable = *rest.get(end + 1)? == 1;
+        let length: [u8; 8] = rest.get(end + 2..end + 10)?.try_into().ok()?;
+        let length = usize::try_from(u64::from_le_bytes(length)).ok()?;
+        let content = rest.get(end + 10..end + 10 + length)?.to_vec();
+        rest = &rest[end + 10 + length..];
+        entries.push((name, content, executable));
+    }
+    Some(entries)
+}
+
+/// `path` after following links, if it leads to something.
+fn resolve(nodes: &BTreeMap<PathBuf, Node>, path: &Path) -> Option<PathBuf> {
+    let mut current = path.to_path_buf();
+    for _hop in 0..LINK_HOPS {
+        match nodes.get(&current)? {
+            Node::Link(target) => {
+                current = if target.is_absolute() {
+                    target.clone()
+                } else {
+                    current.parent()?.join(target)
+                };
+            }
+            Node::Dir | Node::File { .. } => return Some(current),
+        }
+    }
+    None
+}
+
+/// What [`Entry`] a node is.
+fn entry_of(node: Option<&Node>) -> Entry {
+    match node {
+        None => Entry::Missing,
+        Some(Node::Dir) => Entry::Dir,
+        Some(Node::File { executable, .. }) => Entry::File {
+            executable: *executable,
+        },
+        Some(Node::Link(target)) => Entry::Link {
+            target: target.clone(),
+        },
+    }
+}
+
+/// Every missing parent of `path`, as directories.
+fn make_parents(nodes: &mut BTreeMap<PathBuf, Node>, path: &Path) {
+    for ancestor in path.ancestors().skip(1) {
+        if ancestor.as_os_str().is_empty() {
+            break;
+        }
+        nodes.entry(ancestor.to_path_buf()).or_insert(Node::Dir);
+    }
+}
+
+/// The refusal of a write whose parent directory is missing.
+fn need_parent(nodes: &BTreeMap<PathBuf, Node>, path: &Path) -> Result<(), cw_base::Error> {
+    match path.parent() {
+        Some(parent) if matches!(nodes.get(parent), Some(Node::Dir)) => Ok(()),
+        _ => Err(failure(
+            cw_base::Kind::Io,
+            "io_error",
+            format!("cannot write {}: its directory is missing", path.display()),
+        )),
+    }
+}
+
+/// The refusal of what is at `path`.
+fn occupied(path: &Path, node: &Node) -> cw_base::Error {
+    failure(
+        cw_base::Kind::Refused,
+        "path_occupied",
+        format!(
+            "{} holds {:?}; it was left alone",
+            path.display(),
+            entry_of(Some(node))
+        ),
+    )
+}

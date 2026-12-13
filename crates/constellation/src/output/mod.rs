@@ -10,15 +10,24 @@
 //! reader ends the writes, not the command (STD-01 R13). What stays here is
 //! the program's own: its payloads, each command's human view (a table, or
 //! the detail text of one record), and the colour role of each value.
+//! `text` lines up the columns of a detail view; it imports nothing here,
+//! so every view and `common` may use it.
 
 mod common;
+mod init;
 mod status;
+mod text;
+mod tool;
 
 pub(crate) use common::error::{fail, finish_parse_error};
 pub(crate) use common::payload::{Output, Payload};
 pub(crate) use common::render::{audit_warning, finish};
 pub(crate) use common::terminal::{decide, sink};
+pub(crate) use init::InitPayload;
 pub(crate) use status::StatusPayload;
+pub(crate) use tool::{
+    InstallPayload, ToolDetailPayload, ToolRowPayload, UninstallPayload, UpgradePayload,
+};
 
 #[cfg(test)]
 mod tests;

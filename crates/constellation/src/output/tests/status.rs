@@ -1,19 +1,48 @@
-use cw_cli::{Format, Probe};
+use cw_cli::Format;
 
+use crate::output::status::{HomePayload, NextPayload};
 use crate::output::tests::support;
 use crate::output::{Payload, StatusPayload};
 
-fn status(format: Option<u32>) -> Payload {
+fn status(next: Vec<NextPayload>) -> Payload {
     Payload::Status(StatusPayload {
-        root: String::from("/data"),
-        format,
+        home: HomePayload {
+            path: String::from("/home/.constellation"),
+            state: "absent",
+            bin_on_path: false,
+            missing: vec![String::from("registry")],
+        },
+        tools: Vec::new(),
+        next,
     })
 }
 
 #[test]
-fn a_missing_format_is_muted_only_where_colour_is_on() {
-    // STD-01 R17, R18: colour adds emphasis and never carries the value.
-    let coloured = support::render(Probe::terminal(None), None, status(None));
-    assert!(coloured.contains("\x1b[90m-\x1b[0m"), "{:?}", coloured);
-    assert!(!support::piped(Format::Table, status(None)).contains('\x1b'));
+fn the_next_list_follows_the_home_and_says_when_there_is_nothing_to_do() {
+    let next = vec![NextPayload {
+        command: String::from("constellation init"),
+        why: String::from("the home directory does not exist"),
+    }];
+    let text = support::piped(Format::Table, status(next));
+    assert!(
+        text.starts_with("HOME  /home/.constellation  absent  bin not on PATH\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "NEXT                WHY\nconstellation init  the home directory does not exist\n"
+        ),
+        "{text}"
+    );
+    let idle = support::piped(Format::Table, status(Vec::new()));
+    assert!(idle.ends_with("NEXT  nothing to do\n"), "{idle}");
+}
+
+#[test]
+fn json_carries_home_tools_and_next_with_nulls_kept() {
+    let json = support::piped(Format::Json, status(Vec::new()));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["home"]["state"], "absent");
+    assert!(value["tools"].as_array().unwrap().is_empty());
+    assert!(value["next"].as_array().unwrap().is_empty());
 }

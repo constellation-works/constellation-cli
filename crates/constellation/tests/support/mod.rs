@@ -19,6 +19,7 @@
     reason = "each integration target uses a different subset of the fixture"
 )]
 
+pub(crate) mod release;
 pub(crate) mod script;
 
 use cw_testkit::TempRoot;
@@ -47,6 +48,11 @@ impl Fixture {
         Self {
             temp: TempRoot::new(PREFIX).expect("create temp root"),
         }
+    }
+
+    /// The directory first on the child's `PATH`, for stand-in programs.
+    pub fn bin(&self) -> PathBuf {
+        self.temp.bin()
     }
 
     /// The data directory the binary is pointed at (not created).
@@ -236,14 +242,14 @@ pub fn make_private(path: &Path) {
 /// Replace the database with bytes that are not one, and drop its
 /// `-wal` and `-shm`, whose committed pages would otherwise still be read.
 pub fn corrupt_store(root: &Path) {
-    for sidecar in ["store.db-wal", "store.db-shm"] {
+    for sidecar in ["registry.db-wal", "registry.db-shm"] {
         match std::fs::remove_file(root.join(sidecar)) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => panic!("remove {sidecar}: {err}"),
         }
     }
-    std::fs::write(root.join("store.db"), b"not a database").expect("corrupt store");
+    std::fs::write(root.join("registry.db"), b"not a database").expect("corrupt store");
 }
 
 /// Run raw SQL on the database under `root`, for state the binary
@@ -284,7 +290,7 @@ pub fn state_of(root: &Path) -> Vec<(String, Vec<u8>, std::time::SystemTime)> {
 pub fn drop_sidecars(root: &Path) {
     constellation_store::test_support::checkpoint(&constellation_store::Store::open(root))
         .expect("checkpoint the store");
-    for sidecar in ["store.db-wal", "store.db-shm"] {
+    for sidecar in ["registry.db-wal", "registry.db-shm"] {
         match std::fs::remove_file(root.join(sidecar)) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}

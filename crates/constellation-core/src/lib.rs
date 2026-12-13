@@ -1,4 +1,4 @@
-//! Exports the apps, runtime, environment and contracts; imports app, composition and environment.
+//! Exports the apps, host, ports and runtime; imports composition and environment.
 //!
 //! The constellation apps as a library.
 //!
@@ -11,7 +11,14 @@
 //!   against from the environment `main` captured ([`Env`]): the data
 //!   directory, the store, the clock and the audit log there;
 //! - `environment`: [`capture_env`], the one read of the process environment,
-//!   which `main` calls once.
+//!   which `main` calls once;
+//! - [`host`]: [`host::Host`], the runtime's state: the registry, the
+//!   machine's facts and the ports;
+//! - [`port`]: the traits the apps reach the machine through, and their real
+//!   implementations over the store's file tree and the system crate;
+//! - [`next`]: one step of `status`'s `next` list and its order;
+//! - `fake` (feature `test-support`): fakes of every port, for tests here
+//!   and in the surfaces.
 //!
 //! The command path is the kit's `cw-app`: its chokepoint starts the audit
 //! record of a mutating command, runs it and returns a [`Finished`]; the
@@ -46,9 +53,15 @@
 pub mod app;
 mod composition;
 mod environment;
+#[cfg(feature = "test-support")]
+pub mod fake;
+pub mod host;
+pub mod next;
+pub mod port;
 
 pub use composition::{APP, Runtime, State, start};
 pub use constellation_store::contract;
+pub use constellation_store::tree::Change;
 pub use cw_app::env;
 pub use cw_app::{AuditWarning, Env, EnvVar, Finished, Origin, Surface};
 pub use cw_base::{Error, Kind};

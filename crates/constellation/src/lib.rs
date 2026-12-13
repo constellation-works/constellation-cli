@@ -4,11 +4,12 @@
 //!
 //! `run` is wiring only: parse, let the kit (cw-cli) make the one terminal
 //! decision and open the output sink, start logging, start the core's
-//! runtime (the data directory, the store, the clock, the audit log),
+//! runtime (the home directory, the registry, the clock, the audit log, the
+//! machine's ports),
 //! hand the command to its app through the kit's chokepoint, render the
 //! result, then settle its audit record and print a failed audit write as a
-//! warning. See ARCHITECTURE.md for the layers and docs/design/constellation/ for
-//! the design.
+//! warning. See ARCHITECTURE.md for the layers and docs/design/constellation-cli/
+//! for the design.
 
 // Nothing in this crate uses `print!`: the output module writes to locked
 // handles so a closed pipe is an error value, not a panic (STD-01 R13).
@@ -41,12 +42,15 @@ pub use mcp::server as mcp_server;
 
 /// The Markdown table of every environment variable the CLI reads: the
 /// kit's, which the kit declares and lists (`KIT_VARS`), then the CLI's own,
-/// which go in the slice passed to `table`. The CLI declares none today, so
-/// the slice is empty. `docs/usage.md` holds this table, and a golden test
-/// keeps the two equal.
+/// the machine's (`PATH`, each tool's home, each provider's folder), which
+/// go in the slice passed to `table`. `docs/usage.md` holds this table, and
+/// a golden test keeps the two equal.
 #[must_use]
 pub fn env_table() -> String {
-    constellation_core::env::table(constellation_core::APP, &[])
+    constellation_core::env::table(
+        constellation_core::APP,
+        constellation_core::host::MACHINE_VARS,
+    )
 }
 
 /// Run the CLI against `args`, the process arguments, and `env`, the

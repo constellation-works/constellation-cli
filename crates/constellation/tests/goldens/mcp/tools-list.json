@@ -1,14 +1,224 @@
 [
   {
     "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Create the home directory, its registry and the guide skill",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Report each step and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "skill_dir": {
+          "default": null,
+          "description": "Also link the guide skill into this skills folder; the only link made under --root\n[default: none]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "init"
+  },
+  {
+    "annotations": {
       "readOnlyHint": true
     },
-    "description": "Show the data directory and the store format",
+    "description": "Show what exists and what to do next",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "type": "object"
     },
     "name": "status"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the four tools: state, version and where each came from",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "tool_list"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show one tool in full: every program found and what to run next",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/Tool",
+          "description": "Which tool"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    },
+    "name": "tool_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Install a tool's signed release under the home directory",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be installed and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "tool": {
+          "$ref": "#/$defs/Tool",
+          "description": "Which tool"
+        },
+        "version": {
+          "default": null,
+          "description": "The release to install, such as 0.60.0 [default: the latest release]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    },
+    "name": "tool_install"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Move managed tools to their latest release",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "all": {
+          "default": false,
+          "description": "Every managed tool; without --confirm only the plan is printed [default: false]",
+          "type": "boolean"
+        },
+        "confirm": {
+          "default": false,
+          "description": "With --all, apply the plan [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would change and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tool"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which tool to upgrade; give it or --all [default: none]"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tool_upgrade"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Remove a tool this CLI installed",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Remove the files; required, since they are deleted [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be removed and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "tool": {
+          "$ref": "#/$defs/Tool",
+          "description": "Which tool"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    },
+    "name": "tool_uninstall"
   }
 ]

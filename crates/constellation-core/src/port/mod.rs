@@ -1,0 +1,205 @@
+//! Declares what the apps need from outside the registry; imports no sibling modules.
+//!
+//! The ports (STD-02 R42): what the apps need from the machine, declared by
+//! the core that calls them and implemented at its edge. The registry is the
+//! project's own storage and stays the concrete `Store`; everything else an
+//! app touches goes through one of these traits, so its rules run against
+//! fakes in a test (`crate::fake`).
+//!
+//! - [`FileTree`]: the files the CLI manages beside the registry, links and
+//!   unpacked tools included, and the programs on a search path;
+//! - [`Runner`]: another program, run to its end under a deadline;
+//! - [`Verifier`]: the check of a release checksum list's signature;
+//! - [`Entropy`]: random bits for a new id;
+//! - [`Repository`]: questions to Git about a repository, and a clone.
+//!
+//! `local` implements each over the store's file tree and the system crate.
+
+mod local;
+
+use constellation_store::contract::{Digest, Tool};
+use constellation_store::digest::TreeDigest;
+use constellation_store::tree::{Change, Entry, Program};
+use constellation_system::{Call, Reply};
+use std::fmt::Debug;
+use std::path::{Path, PathBuf};
+use time::Date;
+
+pub use local::{LocalEntropy, LocalRepository, LocalRunner, LocalTree, LocalVerifier};
+
+/// The files the CLI manages outside the registry. Every method is the
+/// store's `tree` function of the same name; see there for its contract.
+pub trait FileTree: Debug + Send + Sync {
+    /// What is at `path`, without following a link.
+    ///
+    /// # Errors
+    ///
+    /// `io_error`.
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error>;
+
+    /// Make the directory `path` and its missing parents.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error>;
+
+    /// The bytes of the file at `path`, at most `limit`, or `None`.
+    ///
+    /// # Errors
+    ///
+    /// The store's file refusals; `path_occupied`.
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error>;
+
+    /// Make the file at `path` hold `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`; the store's file errors.
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error>;
+
+    /// Write `bytes` to `path` only when nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`; the store's file errors.
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error>;
+
+    /// Make a link at `link` to `target` when nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// `io_error`.
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Point the link at `link` to `target` atomically.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Remove the link at `link`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error>;
+
+    /// Remove the directory `dir` and everything in it.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error>;
+
+    /// The names in `dir`, sorted; empty when it is missing.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error>;
+
+    /// Unpack the gzip tar `archive` into `dest`, which must not exist.
+    ///
+    /// # Errors
+    ///
+    /// `archive_refused`, `archive_unreadable`, `archive_too_large`,
+    /// `path_occupied`, `io_error`.
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error>;
+
+    /// The SHA-256 digest of the regular file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error>;
+
+    /// The digest of the tree under `root`, as the store's `digest` module
+    /// defines it, leaving out the top-level names in `exclude` (a
+    /// template passes `digest::TOOL_OWNED`).
+    ///
+    /// # Errors
+    ///
+    /// `path_not_utf8`, `path_occupied`, `io_error`.
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error>;
+
+    /// Every program named `name` in `dirs`, in order.
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program>;
+}
+
+/// Another program, run to its end.
+pub trait Runner: Debug + Send + Sync {
+    /// Run `call`. A non-zero exit is an answer in the [`Reply`].
+    ///
+    /// # Errors
+    ///
+    /// The system crate's codes: `program_missing`, `program_timed_out` and
+    /// the rest.
+    fn run(&self, call: &Call) -> Result<Reply, cw_base::Error>;
+}
+
+/// The check of a release checksum list's signature.
+pub trait Verifier: Debug + Send + Sync {
+    /// The id of the release key of `tool` whose signature over `list`
+    /// verifies on `today`. `list_name` names the list in a refusal.
+    ///
+    /// # Errors
+    ///
+    /// `signature_invalid`, `signature_key_untrusted`.
+    fn verify(
+        &self,
+        tool: Tool,
+        list_name: &str,
+        list: &[u8],
+        signature: &[u8],
+        today: Date,
+    ) -> Result<String, cw_base::Error>;
+}
+
+/// Random bits.
+pub trait Entropy: Debug + Send + Sync {
+    /// Ten random bytes: the random part of a new workspace id.
+    ///
+    /// # Errors
+    ///
+    /// `entropy_unavailable`.
+    fn random_80(&self) -> Result<[u8; 10], cw_base::Error>;
+}
+
+/// Questions to Git about a repository, and a clone.
+pub trait Repository: Debug + Send + Sync {
+    /// The commit `HEAD` names in `repo`, or `None` before the first commit.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn head(&self, repo: &Path) -> Result<Option<String>, cw_base::Error>;
+
+    /// The branch checked out in `repo`, or `None` when detached.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn branch(&self, repo: &Path) -> Result<Option<String>, cw_base::Error>;
+
+    /// The address of `repo`'s `origin` remote, or `None`.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn origin_url(&self, repo: &Path) -> Result<Option<String>, cw_base::Error>;
+
+    /// Clone `url` into `dest` at `reference` or the default branch, hooks
+    /// and submodules off, and return the commit checked out.
+    ///
+    /// # Errors
+    ///
+    /// `git_failed`.
+    fn clone_at(
+        &self,
+        url: &str,
+        dest: &Path,
+        reference: Option<&str>,
+    ) -> Result<String, cw_base::Error>;
+}

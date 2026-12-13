@@ -1,0 +1,58 @@
+//! Defines one step of the `next` list and its order; imports no sibling modules.
+//!
+//! What `status` tells the user or agent to do next. Each subject's app
+//! contributes its own steps with a [`Rank`]; `status` merges them and
+//! orders them so what unblocks the most comes first. A new subject adds
+//! a rank here and its steps in its own app, and `status` one line.
+
+/// One command to run next, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Next {
+    /// The command, ready to run, or a placeholder for what only the user
+    /// can choose (`<name>`).
+    pub command: String,
+    /// Why it comes next.
+    pub why: String,
+    /// Where it sorts: a lower rank unblocks more.
+    pub rank: Rank,
+}
+
+impl Next {
+    /// `command`, because `why`, at `rank`.
+    #[must_use]
+    pub fn new(rank: Rank, command: impl Into<String>, why: impl Into<String>) -> Self {
+        Self {
+            command: command.into(),
+            why: why.into(),
+            rank,
+        }
+    }
+}
+
+/// What a step unblocks, most first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Rank {
+    /// The home directory: nothing else works without it.
+    Home,
+    /// A tool program: Hubs and the tool's own setup need it.
+    ToolProgram,
+    /// A tool's own first-run setup.
+    ToolSetup,
+    /// The managed tools' links on `PATH`.
+    Path,
+}
+
+/// `steps` ordered by rank, keeping each subject's own order within a rank,
+/// with repeats dropped.
+#[must_use]
+pub fn ordered(mut steps: Vec<Next>) -> Vec<Next> {
+    steps.sort_by_key(|step| step.rank);
+    let mut seen: Vec<String> = Vec::new();
+    steps.retain(|step| {
+        let fresh = !seen.contains(&step.command);
+        seen.push(step.command.clone());
+        fresh
+    });
+    steps
+}

@@ -1,15 +1,19 @@
-//! `status`: the data directory and the store format, from one read.
+//! `status`: each subject's part and the steps it suggests, from reads only.
 
-use super::{Error, Outcome};
+use super::{Error, Outcome, Report};
+use crate::app::{home, tool};
 use crate::composition::Ctx;
+use crate::next;
 
-/// The data directory and the format of the database in it. A data
-/// directory or database that does not exist yet is reported, not created.
+/// What exists and what to do next. Creates nothing, not even the home
+/// directory.
 pub(super) fn show(ctx: &Ctx<'_>) -> Result<Outcome, Error> {
-    let store = ctx.state();
-    let snapshot = store.read()?;
-    Ok(Outcome::Shown {
-        root: store.root().to_path_buf(),
-        format: snapshot.format(),
-    })
+    let (home, mut steps) = home::inspect(ctx).map_err(cw_base::Error::from)?;
+    let (tools, tool_steps) = tool::inspect(ctx).map_err(cw_base::Error::from)?;
+    steps.extend(tool_steps);
+    Ok(Outcome::Shown(Report {
+        home,
+        tools,
+        next: next::ordered(steps),
+    }))
 }

@@ -1,6 +1,6 @@
 [package]
 name = "constellation-core"
-description = "The constellation apps as a library: one exec per app, the runtime they share, and composition. No terminal, no argument parsing."
+description = "The constellation apps as a library: one exec per app, the runtime they share, the ports they reach the machine through, and composition. No terminal, no argument parsing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,15 +14,23 @@ path = "src/lib.rs"
 
 # Domain dependencies only. scripts/check-dependency-direction.sh rejects
 # clap, tracing-subscriber and any other surface crate here.
+[features]
+# The fakes of every port (`constellation_core::fake`), for tests here and in
+# the surfaces.
+test-support = []
+
 [dependencies]
 cw-app = { workspace = true }
 cw-base = { workspace = true }
 constellation-store = { workspace = true }
+constellation-system = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# This crate's own fakes, for its integration tests.
+constellation-core = { path = ".", features = ["test-support"] }
 # The capacity type the kit's audit reader takes (cw-app does not re-export
 # it), for the test that reads an audited command's line back.
 cw-fs = { workspace = true }

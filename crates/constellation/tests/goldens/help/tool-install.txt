@@ -1,0 +1,24 @@
+Install a tool's signed release under the home directory
+
+Usage: constellation tool install [OPTIONS] <TOOL>
+
+Arguments:
+  <TOOL>  Which tool [possible values: orbit, canon, scribe, formation]
+
+Options:
+      --version <VERSION>  The release to install, such as 0.60.0 [default: the latest release]
+      --dry-run            Report what would be installed and write nothing [default: false]
+  -h, --help               Print help
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation tool install orbit
+  constellation tool install orbit --version 0.60.0
+  constellation tool install orbit --dry-run
+
+Only a release whose checksum list is signed is installed; it is verified
+before it ever runs. Installing a kept earlier version is a rollback.

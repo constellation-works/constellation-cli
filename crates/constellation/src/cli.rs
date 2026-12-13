@@ -22,7 +22,9 @@ const GLOBAL: &str = "Global options";
 
 const ROOT_EXAMPLES: &str = concat!(
     "Examples:\n",
+    "  constellation init\n",
     "  constellation status\n",
+    "  constellation tool install orbit\n",
     "\n",
     "Exit status: 0 on success, 1 when a command fails, 2 on a usage error.",
 );
@@ -31,8 +33,12 @@ const ROOT_EXAMPLES: &str = concat!(
 /// under its heading with its one-line summary.
 const GROUPS: &[Group<'_>] = &[
     Group {
-        heading: "Store",
-        commands: &["status"],
+        heading: "Setup",
+        commands: &["init", "status"],
+    },
+    Group {
+        heading: "Tools",
+        commands: &["tool"],
     },
     Group {
         heading: "Agents",
@@ -51,7 +57,7 @@ Examples:
 
 Point an MCP client at the command. It serves until its input closes.";
 
-/// A command-line tool with a private local store.
+/// Set up and run a Constellation: its home, its tools, its workspaces.
 #[derive(Debug, Parser)]
 #[command(
     name = "constellation",
@@ -81,7 +87,7 @@ impl Cli {
     }
 }
 
-/// Arguments to `mcp`: none of its own; `--root` picks the data directory
+/// Arguments to `mcp`: none of its own; `--root` picks the home directory
 /// every tool runs against. The server itself is `crate::mcp`.
 #[derive(Debug, Args)]
 pub(crate) struct McpArgs {}
@@ -187,7 +193,7 @@ pub fn every_command() -> Vec<(String, clap::Command)> {
 /// name (STD-01 R25).
 fn root_help() -> String {
     format!(
-        "Data directory [default: ${}, else ~/.{APP}]",
+        "Home directory [default: ${}, else ~/.{APP}]",
         ROOT.name_for(APP)
     )
 }

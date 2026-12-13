@@ -1,1 +1,15 @@
-data	-
+HOME  data  absent  bin not on PATH
+
+TOOL       STATE   VERSION  SOURCE  VERIFIED
+orbit      absent  -        -       -
+canon      absent  -        -       -
+scribe     absent  -        -       -
+formation  absent  -        -       -
+
+NEXT                                          WHY
+constellation init --root data                there is no home directory at data
+constellation tool install orbit --root data  orbit is not installed
+npm install --global @orbit-tools/canon       canon is not installed, and not yet manageable by this CLI: its releases are not signed
+npm install --global @orbit-tools/scribe      scribe is not installed, and not yet manageable by this CLI: its releases are not signed
+npm install --global @orbit-tools/formation   formation is not installed, and not yet manageable by this CLI: its releases are not signed
+export PATH="data/bin:$PATH"                  managed tools are linked in data/bin, which is not on PATH; add this line to your shell profile

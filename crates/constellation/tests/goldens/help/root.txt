@@ -1,9 +1,13 @@
-A command-line tool with a private local store
+Set up and run a Constellation: its home, its tools, its workspaces
 
 Usage: constellation [OPTIONS] <COMMAND>
 
-Store:
-  status  Show the data directory and the store format
+Setup:
+  init    Create the home directory, its registry and the guide skill
+  status  Show what exists and what to do next
+
+Tools:
+  tool    Install, inspect and remove Orbit, Canon, Scribe and Formation
 
 Agents:
   mcp     Serve every command as an MCP tool on stdin and stdout
@@ -16,11 +20,13 @@ Options:
   -V, --version  Print version
 
 Global options:
-      --root <DIR>       Data directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
       --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
       --json             Shorthand for --format json [default: false]
 
 Examples:
+  constellation init
   constellation status
+  constellation tool install orbit
 
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.

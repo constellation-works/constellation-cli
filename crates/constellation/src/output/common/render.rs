@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use super::error::report;
 use super::payload::{Output, Payload};
 use crate::error;
-use crate::output::status;
+use crate::output::{init, status, tool};
 
 /// Render a command's outcome and return the process exit code: 0, or the
 /// code the failure's kind calls for, from the kit (STD-01 R20).
@@ -42,7 +42,13 @@ fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, output: &Output) -> Result<()
 
     let json = payload.json();
     let emitted = match payload {
-        Payload::Status(status) => sink.emit(&json, |_| status::to_table(status)),
+        Payload::Init(init) => sink.emit(&json, |_| init::to_table(init)),
+        Payload::Status(status) => sink.emit_text(&json, |_| status::to_text(status)),
+        Payload::Tools(tools) => sink.emit(&json, |_| tool::list_table(tools)),
+        Payload::Tool(detail) => sink.emit_text(&json, |_| tool::detail_text(detail)),
+        Payload::Install(install) => sink.emit_text(&json, |_| tool::install_text(install)),
+        Payload::Upgrade(upgrade) => sink.emit(&json, |_| tool::upgrade_table(upgrade)),
+        Payload::Uninstall(uninstall) => sink.emit_text(&json, |_| tool::uninstall_text(uninstall)),
     };
 
     emitted

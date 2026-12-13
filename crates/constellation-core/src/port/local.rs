@@ -1,0 +1,144 @@
+//! The ports over the store's file tree and the system crate: what a real
+//! invocation runs against.
+
+use constellation_store::contract::{Digest, Tool};
+use constellation_store::digest::{self, TreeDigest};
+use constellation_store::tree::{self, Change, Entry, Program};
+use constellation_system::release::ReleaseKeys;
+use constellation_system::{Call, Git, Programs, Reply, entropy};
+use std::path::{Path, PathBuf};
+use time::Date;
+
+use super::{Entropy, FileTree, Repository, Runner, Verifier};
+
+/// The home directory's real files, through the store's `tree`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LocalTree;
+
+impl FileTree for LocalTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        tree::entry(path)
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        tree::ensure_dir(path)
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        tree::read_file(path, limit)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        tree::write_file(path, bytes)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        tree::create_file(path, bytes)
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        tree::link(link, target)
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        tree::swap_link(link, target)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        tree::remove_link(link)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        tree::remove_tree(dir)
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        tree::list(dir)
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        tree::unpack(archive, dest)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        tree::file_digest(path)
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        digest::tree(root, exclude)
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        tree::programs(dirs, name.as_ref())
+    }
+}
+
+/// Real children, through the system crate.
+#[derive(Clone, Debug, Default)]
+pub struct LocalRunner(pub Programs);
+
+impl Runner for LocalRunner {
+    fn run(&self, call: &Call) -> Result<Reply, cw_base::Error> {
+        self.0.run(call)
+    }
+}
+
+/// The release keys compiled into this program.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LocalVerifier;
+
+impl Verifier for LocalVerifier {
+    fn verify(
+        &self,
+        tool: Tool,
+        list_name: &str,
+        list: &[u8],
+        signature: &[u8],
+        today: Date,
+    ) -> Result<String, cw_base::Error> {
+        let keys = match tool {
+            Tool::Orbit => ReleaseKeys::orbit(),
+            // No other tool's releases are signed yet: no key verifies them.
+            Tool::Canon | Tool::Scribe | Tool::Formation => ReleaseKeys::of(&[]),
+        };
+        keys.verify(list_name, list, signature, today)
+            .map(str::to_owned)
+    }
+}
+
+/// The operating system's random bits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LocalEntropy;
+
+impl Entropy for LocalEntropy {
+    fn random_80(&self) -> Result<[u8; 10], cw_base::Error> {
+        entropy::random_80()
+    }
+}
+
+/// Real Git, through the system crate.
+#[derive(Clone, Debug, Default)]
+pub struct LocalRepository(pub Git);
+
+impl Repository for LocalRepository {
+    fn head(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
+        self.0.head(repo)
+    }
+
+    fn branch(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
+        self.0.branch(repo)
+    }
+
+    fn origin_url(&self, repo: &Path) -> Result<Option<String>, cw_base::Error> {
+        self.0.origin_url(repo)
+    }
+
+    fn clone_at(
+        &self,
+        url: &str,
+        dest: &Path,
+        reference: Option<&str>,
+    ) -> Result<String, cw_base::Error> {
+        self.0.clone_at(url, dest, reference)
+    }
+}

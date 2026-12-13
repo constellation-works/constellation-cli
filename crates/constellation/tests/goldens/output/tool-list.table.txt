@@ -1,0 +1,5 @@
+TOOL       STATE   VERSION  SOURCE  VERIFIED  NEXT
+orbit      absent  -        -       -         constellation tool install orbit --root data
+canon      absent  -        -       -         npm install --global @orbit-tools/canon
+scribe     absent  -        -       -         npm install --global @orbit-tools/scribe
+formation  absent  -        -       -         npm install --global @orbit-tools/formation

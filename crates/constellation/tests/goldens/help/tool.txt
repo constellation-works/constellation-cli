@@ -1,0 +1,27 @@
+Install, inspect and remove Orbit, Canon, Scribe and Formation
+
+Usage: constellation tool [OPTIONS] <COMMAND>
+
+Commands:
+  list       List the four tools: state, version and where each came from
+  show       Show one tool in full: every program found and what to run next
+  install    Install a tool's signed release under the home directory
+  upgrade    Move managed tools to their latest release
+  uninstall  Remove a tool this CLI installed
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation tool list
+  constellation tool show orbit
+  constellation tool install orbit
+  constellation tool upgrade --all --confirm
+  constellation tool uninstall orbit --confirm

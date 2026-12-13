@@ -1,0 +1,157 @@
+//! A release server for the binary's tool tests, without a network: a
+//! stand-in `curl` first on the child's `PATH` serves signed Orbit
+//! releases from a folder in the fixture. The checksum lists are signed
+//! with the test release key, which the binary trusts only in this
+//! workspace's test builds (`constellation-system`'s `test-release-key`).
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test writes the release files and the stand-in programs"
+)]
+
+use rsa::PrivateKey;
+use rsa::pkcs1v15::SigningKey;
+use rsa::pkcs8::DecodePrivateKey as _;
+use rsa::sha2::{Digest as _, Sha256};
+use rsa::signature::{SignatureEncoding as _, Signer as _};
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use super::Fixture;
+
+/// The test release key's private half.
+const TEST_KEY: &str = include_str!("../../../constellation-system/testdata/test-release-key.pem");
+
+/// The stand-in `curl`: `--head` answers the latest release's address,
+/// anything else prints the file the address names, or fails as curl does
+/// on a 404.
+const CURL: &str = r#"#!/bin/sh
+releases='@RELEASES@'
+head=0
+for arg in "$@"; do
+  case "$arg" in --head) head=1 ;; esac
+  url="$arg"
+done
+tool=$(printf '%s' "$url" | cut -d/ -f5)
+if [ "$head" = 1 ]; then
+  printf 'https://github.com/constellation-works/%s/releases/tag/v%s' "$tool" "$(cat "$releases/$tool/latest")"
+  exit 0
+fi
+name=$(basename "$url")
+tag=$(basename "$(dirname "$url")")
+file="$releases/$tool/$tag/$name"
+if [ -f "$file" ]; then
+  cat "$file"
+else
+  echo "curl: (22) The requested URL returned error: 404" >&2
+  exit 22
+fi
+"#;
+
+impl Fixture {
+    /// Serve Orbit `version` as its latest release, signed, from now on.
+    pub fn publish_orbit(&self, version: &str) {
+        let releases = self.releases();
+        let dir = releases.join("orbit").join(format!("v{version}"));
+        fs::create_dir_all(&dir).expect("create the release folder");
+        let program = format!("#!/bin/sh\necho 'orbit {version}'\necho 'commit test'\n");
+        let archive = archive(&[
+            ("orbit", program.as_bytes(), 0o755),
+            ("LICENSE", b"MIT\n", 0o644),
+        ]);
+        let asset = format!("orbit-{}.tar.gz", target());
+        let mut list = String::new();
+        writeln!(list, "{}  {asset}", hex(&Sha256::digest(&archive))).unwrap();
+        fs::write(dir.join(&asset), &archive).unwrap();
+        fs::write(dir.join("orbit-checksums.txt"), &list).unwrap();
+        fs::write(dir.join("orbit-checksums.txt.sig"), sign(list.as_bytes())).unwrap();
+        fs::write(releases.join("orbit").join("latest"), version).unwrap();
+
+        let bin = self.bin();
+        fs::create_dir_all(&bin).unwrap();
+        let curl = bin.join("curl");
+        fs::write(
+            &curl,
+            CURL.replace("@RELEASES@", releases.to_str().unwrap()),
+        )
+        .unwrap();
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Change the last byte of a published file.
+    pub fn tamper(&self, version: &str, name: &str) {
+        let path = self
+            .releases()
+            .join("orbit")
+            .join(format!("v{version}"))
+            .join(name);
+        let mut bytes = fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        fs::write(&path, bytes).unwrap();
+    }
+
+    /// A program `name` on the child's `PATH` that prints `version_line`,
+    /// as an install by another channel would be.
+    pub fn external_program(&self, name: &str, version_line: &str) -> PathBuf {
+        let bin = self.bin();
+        fs::create_dir_all(&bin).unwrap();
+        let path = bin.join(name);
+        fs::write(&path, format!("#!/bin/sh\necho '{version_line}'\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Where the published releases are kept.
+    fn releases(&self) -> PathBuf {
+        self.elsewhere("releases/.keep")
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+}
+
+/// The archive name's platform part, as the binary picks it.
+pub fn target() -> &'static str {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("macos", "x86_64") => "x86_64-apple-darwin",
+        ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
+        ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
+        (os, arch) => panic!("no release target for {os} on {arch}"),
+    }
+}
+
+/// A gzip tar of `entries`: name, bytes, mode.
+fn archive(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut builder = tar::Builder::new(encoder);
+    for (name, bytes, mode) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(*mode);
+        header.set_entry_type(tar::EntryType::Regular);
+        builder.append_data(&mut header, name, *bytes).unwrap();
+    }
+    builder.into_inner().unwrap().finish().unwrap()
+}
+
+/// The test key's signature over `list`.
+fn sign(list: &[u8]) -> Vec<u8> {
+    let key = PrivateKey::from_pkcs8_pem(TEST_KEY).expect("the test key parses");
+    SigningKey::<Sha256>::new(key).sign(list).to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        write!(text, "{byte:02x}").unwrap();
+        text
+    })
+}
+
+/// Whether `path` exists, without following a link.
+pub fn present(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}

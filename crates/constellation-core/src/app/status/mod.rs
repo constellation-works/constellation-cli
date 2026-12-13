@@ -1,23 +1,27 @@
-//! The `status` app: where the data directory is and which store format it
-//! holds. Read-only, so never audited (STD-01 R31).
+//! The `status` app: what exists and what to do next. It writes nothing and
+//! works before `init`, so it is never audited (STD-01 R31).
 //!
 //! [`exec`] forwards to the kit's chokepoint, [`cw_app::exec`], like every
-//! app's; the app supplies what differs by implementing [`cw_app::App`] on
-//! [`StatusApp`]. The one flow is `show.rs`.
+//! app's. The one flow is `show.rs`: it asks each subject's app for its
+//! part and the steps it suggests, and merges the steps into one `next`
+//! list ordered by what unblocks the most (`crate::next`). A new subject
+//! adds its part to [`Report`] and one call in `show.rs`.
 
 mod show;
 
-use constellation_store::Store;
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
-use std::path::PathBuf;
 
+use crate::app::home::HomeStatus;
+use crate::app::tool::ToolStatus;
 use crate::composition::{Ctx, Runtime};
+use crate::host::Host;
+use crate::next::Next;
 
 /// What the `status` app can be asked to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Report the data directory and the store format.
+    /// Report the home directory, the tools and the next steps.
     Show,
 }
 
@@ -35,14 +39,19 @@ impl Command {
 /// What a `status` command produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The store as one read saw it.
-    Shown {
-        /// The data directory the command resolved.
-        root: PathBuf,
-        /// The database's store format (its schema version), or `None` when
-        /// the data directory holds no database yet.
-        format: Option<u32>,
-    },
+    /// What exists, and what to do next.
+    Shown(Report),
+}
+
+/// What `status` reports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// The home directory.
+    pub home: HomeStatus,
+    /// The four tools.
+    pub tools: Vec<ToolStatus>,
+    /// What to run next, what unblocks the most first.
+    pub next: Vec<Next>,
 }
 
 /// Why a `status` command failed, as the app's own typed error.
@@ -53,8 +62,7 @@ pub enum Outcome {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// The store refused or failed: the store's typed error, already in the
-    /// workspace's error type, as every store operation returns it.
+    /// A subject's app or the registry refused or failed, with its own code.
     #[error(transparent)]
     Store(#[from] cw_base::Error),
 }
@@ -95,7 +103,7 @@ impl From<Error> for cw_base::Error {
 pub(crate) struct StatusApp;
 
 impl App for StatusApp {
-    type State = Store;
+    type State = Host;
     type Command = Command;
     type Outcome = Outcome;
     type Error = Error;
