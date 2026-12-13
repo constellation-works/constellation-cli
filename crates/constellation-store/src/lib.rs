@@ -4,6 +4,8 @@
 //!
 //! - [`config`] and [`receipt`]: the text of `config.toml` and of a
 //!   `receipt.json`;
+//! - [`catalog`]: the text of a plugin catalog's files and of a plugin's
+//!   manifest;
 //! - [`tree`]: every other file the CLI manages, links and unpacked tools
 //!   included, and the programs found on a search path;
 //! - [`digest`]: the SHA-256 of bytes and of a directory tree;
@@ -47,6 +49,7 @@
     )
 )]
 
+pub mod catalog;
 pub mod config;
 pub mod contract;
 pub mod digest;
@@ -61,7 +64,10 @@ pub mod tree;
 
 pub use driver::sqlite::{STORE_FILE, current_format};
 pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
-pub use repository::{Snapshot, ToolInstalls, ToolInstallsMut, Tx};
+pub use repository::{
+    Catalogs, CatalogsMut, PluginInstalls, PluginInstallsMut, Snapshot, ToolInstalls,
+    ToolInstallsMut, Tx,
+};
 pub use store::Store;
 
 #[cfg(test)]

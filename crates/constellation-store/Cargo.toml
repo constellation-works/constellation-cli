@@ -31,6 +31,7 @@ tar = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 toml = { workspace = true }
+yaml_serde = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

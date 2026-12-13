@@ -55,4 +55,6 @@ pub(crate) const MIGRATIONS: &[Step] = &[
     catalog::CREATE_CATALOG,
     // 12
     plugin_install::CREATE_PLUGIN_INSTALL,
+    // 13
+    plugin_install::ADD_PLUGIN_INSTALL_NAMESPACE,
 ];

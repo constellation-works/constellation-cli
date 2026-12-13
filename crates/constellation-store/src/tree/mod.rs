@@ -18,6 +18,7 @@
               link, no executable file and no walk (STD-02 R47)"
 )]
 
+mod materialize;
 mod unpack;
 mod walk;
 
@@ -31,6 +32,7 @@ use std::path::{Path, PathBuf};
 use crate::contract::Digest;
 use crate::error::{Error, Result};
 
+pub use materialize::{TreeFile, materialize};
 pub use unpack::unpack;
 pub use walk::{Walk, Walked, WalkedKind, walk};
 

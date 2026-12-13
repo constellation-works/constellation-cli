@@ -11,13 +11,19 @@
 //! composes repositories in one read or one write, and no connection, path
 //! or borrowed document crosses into its hands.
 
+mod catalog;
+mod plugin_install;
+mod row;
 mod tool_install;
 
 use cw_sqlite::Reader;
 use cw_sqlite::rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
-pub(crate) use tool_install::first_bad;
+use crate::error::{BadRecord, Result};
+
+pub use catalog::{Catalogs, CatalogsMut};
+pub use plugin_install::{PluginInstalls, PluginInstallsMut};
 pub use tool_install::{ToolInstalls, ToolInstallsMut};
 
 /// The store as one read saw it: one read-only connection holding one read
@@ -52,6 +58,18 @@ impl Snapshot {
     pub fn tool_installs(&self) -> ToolInstalls<'_> {
         ToolInstalls::new(self.reader.as_deref(), &self.path)
     }
+
+    /// The catalogs repository over this snapshot.
+    #[must_use]
+    pub fn catalogs(&self) -> Catalogs<'_> {
+        Catalogs::new(self.reader.as_deref(), &self.path)
+    }
+
+    /// The plugin installs repository over this snapshot.
+    #[must_use]
+    pub fn plugin_installs(&self) -> PluginInstalls<'_> {
+        PluginInstalls::new(self.reader.as_deref(), &self.path)
+    }
 }
 
 /// The store inside one write transaction.
@@ -70,4 +88,25 @@ impl<'a> Tx<'a> {
     pub fn tool_installs(&mut self) -> ToolInstallsMut<'_> {
         ToolInstallsMut::new(self.conn, self.path)
     }
+
+    /// The catalogs repository inside this write.
+    pub fn catalogs(&mut self) -> CatalogsMut<'_> {
+        CatalogsMut::new(self.conn, self.path)
+    }
+
+    /// The plugin installs repository inside this write.
+    pub fn plugin_installs(&mut self) -> PluginInstallsMut<'_> {
+        PluginInstallsMut::new(self.conn, self.path)
+    }
+}
+
+/// The first bad row of any record, for a write's refusal.
+pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadRecord>> {
+    if let Some(bad) = tool_install::first_bad(conn, path)? {
+        return Ok(Some(bad));
+    }
+    if let Some(bad) = catalog::first_bad(conn, path)? {
+        return Ok(Some(bad));
+    }
+    plugin_install::first_bad(conn, path)
 }

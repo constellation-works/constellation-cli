@@ -47,6 +47,10 @@ this way is in the feature design docs listed on the
 - [config.rs](../../crates/constellation-store/src/config.rs) and
   [receipt.rs](../../crates/constellation-store/src/receipt.rs): the text of
   config.toml and receipt.json.
+- [catalog.rs](../../crates/constellation-store/src/catalog.rs): the text of
+  a plugin catalog's files (its own file, the listed directory and one
+  entry per plugin), read strictly, and of a plugin's own manifest, read
+  leniently for comparison.
 
 ## Dependencies
 
@@ -80,11 +84,13 @@ contract/            Defines persisted record shapes; imports no sibling modules
 error.rs             Defines store errors and bad-record reports; imports contract.
 config.rs            Reads the text of config.toml; imports contract and error.
 receipt.rs           Reads and writes the text of receipt.json; imports contract and error.
+catalog.rs           Reads the text of a catalog's files and of a plugin's manifest; imports contract.
 digest.rs            Computes the SHA-256 of bytes and of a directory tree; imports contract and tree.
 tree/                Reads and changes the home directory's files outside the database; imports contract and error.
   mod.rs             entry, ensure_dir, read_file, write_file, create_file, link, swap_link, remove_*, list, programs
   unpack.rs          a gzip tar into <dest>.partial, then renamed; refuses links, escapes and oversize
   walk.rs            every entry under a root, sorted, with top-level names left out
+  materialize.rs     files read from Git objects written under a new directory; refuses escapes and duplicates
 test_support.rs      Provides raw SQL for tests behind a feature; imports driver, error and store.
 ```
 

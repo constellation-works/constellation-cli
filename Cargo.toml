@@ -65,6 +65,9 @@ sha2 = "0.11"
 tar = { version = "0.4", default-features = false }
 # config.toml and constellation.toml (the store).
 toml = { version = "1", default-features = false, features = ["parse", "display", "serde", "std"] }
+# An Orbit plugin's plugin.yaml, read as data by `plugin show --source` (the
+# store); the YAML crate Orbit itself reads its manifests with.
+yaml_serde = "0.10.7"
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }

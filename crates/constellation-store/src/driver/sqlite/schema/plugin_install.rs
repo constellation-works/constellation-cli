@@ -22,3 +22,11 @@ pub(crate) const CREATE_PLUGIN_INSTALL: Step = Step::sql(
         PRIMARY KEY (catalog, name)
     ) STRICT;",
 );
+
+/// Version 13: the namespace the tool knows a plugin by, which its removal
+/// and upgrade name. Null only in a row written before this step, which no
+/// release ever wrote; the repository reads such a row as a bad record.
+pub(crate) const ADD_PLUGIN_INSTALL_NAMESPACE: Step = Step::sql(
+    "ALTER TABLE plugin_install ADD COLUMN namespace TEXT
+        CHECK (namespace IS NULL OR length(namespace) > 0);",
+);

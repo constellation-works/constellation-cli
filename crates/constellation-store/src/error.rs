@@ -139,6 +139,15 @@ pub enum Error {
         /// Why it was refused.
         reason: &'static str,
     },
+    /// A tree to write names a path that is not a plain relative path under
+    /// its root. Nothing of it was written.
+    #[error("tree entry '{entry}' {reason}")]
+    TreeRefused {
+        /// The entry's path as given.
+        entry: String,
+        /// Why it was refused.
+        reason: &'static str,
+    },
     /// An archive unpacks to more than the limit. Nothing of it was kept.
     #[error("the archive unpacks to more than {limit} bytes")]
     ArchiveTooLarge {
@@ -205,6 +214,7 @@ impl Error {
             Self::NotUtf8 { .. } => "path_not_utf8",
             Self::ArchiveRefused { .. } => "archive_refused",
             Self::ArchiveTooLarge { .. } => "archive_too_large",
+            Self::TreeRefused { .. } => "tree_entry_refused",
             Self::ArchiveUnreadable { .. } => "archive_unreadable",
             Self::Config { .. } => "config_invalid",
             Self::Receipt { .. } => "receipt_invalid",
@@ -224,7 +234,8 @@ impl Error {
             Self::Occupied { .. }
             | Self::NotUtf8 { .. }
             | Self::ArchiveRefused { .. }
-            | Self::ArchiveTooLarge { .. } => Kind::Refused,
+            | Self::ArchiveTooLarge { .. }
+            | Self::TreeRefused { .. } => Kind::Refused,
             Self::ArchiveUnreadable { .. } => Kind::Corrupt,
             Self::Config { .. } => Kind::Config,
         }

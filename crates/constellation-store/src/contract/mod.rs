@@ -7,15 +7,30 @@
 //! about two records, reads the clock or touches a file
 //! (`scripts/check-dependency-direction.sh`).
 
+mod catalog;
 mod config;
 mod digest;
+mod plugin;
+mod plugin_entry;
+mod plugin_manifest;
 mod tool;
 mod tool_install;
 mod version;
 mod workspace_id;
 
+pub use catalog::{
+    BadName, BadOrigin, Catalog, CatalogFile, CatalogName, CatalogOrigin, ListedCatalog, ListedFile,
+};
 pub use config::{Config, Defaults, SkillConfig};
 pub use digest::{BadDigest, Digest};
+pub use plugin::{PluginInstall, PluginName, PluginRef};
+pub use plugin_entry::{
+    BadRange, EntryVersion, Network, Permissions, Platform, PluginEntry, Requires, VersionRange,
+};
+pub use plugin_manifest::{
+    ManifestBackend, ManifestFs, ManifestMetadata, ManifestPermissions, ManifestRequires,
+    ManifestSpec, ManifestTool, PluginManifest,
+};
 pub use tool::{Tool, UnknownTool};
 pub use tool_install::{Receipt, ToolInstall};
 pub use version::{BadVersion, Version};
