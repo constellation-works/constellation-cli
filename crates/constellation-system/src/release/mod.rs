@@ -42,6 +42,72 @@ const ORBIT: &[ReleaseKey] = &[ReleaseKey {
     public_key_pem: ORBIT_RELEASE_KEY_3,
 }];
 
+/// Canon's release signing key, committed in Canon's repository as
+/// `release-signing.pub` (`canon-release-key-1`).
+const CANON_RELEASE_KEY_1: &str = "-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA7D3rxwwElVUqOdbcsW9f
+bxML9KH9232QsG3ClLJMaiVhTKRAHixYjdNKaulk89W25Y02jVCgFEwOJ3Iiz8Zd
+5pzPgrGp72J5cMdm+BrOMsQdh87VzVMPfHGlCYBVj5HXZ+1ugtOOcwBdtN69HPyM
+DsrBG1/tHm1LYGR7lOW+ya6GMf3VujsaM+oO4fVraJoyE4PYPzT+uzKyh26QjkQz
+Np0GQk5l3LcdvgSa21mYo44qZIax6TDxmtAII+tRmv3QHI/ZHKytL+l+8XYnK34l
+eckVHQgsPbl2yKqDSpbG1FKiU6MLEmCqK/EBewzIPD98PHOisBBFl+0bXqnhxL0B
+VXrLM68B0J/fJBjeY5vL4evGXImPXdSF7x1ZLZu+W21ICXHn8NBSlw34FORrWKkg
+IFvgyyI8ROtA/ZH1tJvQ7q6MVe5Gzv/e8L7MuYqFWGUsfFR3SxvcUWAlAQts9DYk
+sCQX5Qo3n01teP/ocKo8w3YK83jpLhX2M+uR691DC0FFAgMBAAE=
+-----END PUBLIC KEY-----";
+
+/// Canon's release keys.
+const CANON: &[ReleaseKey] = &[ReleaseKey {
+    id: "canon-release-key-1",
+    not_after: "2029-12-31",
+    revoked_at: None,
+    public_key_pem: CANON_RELEASE_KEY_1,
+}];
+
+/// Scribe's release signing key, committed in Scribe's repository as
+/// `release-signing.pub` (`scribe-release-key-1`).
+const SCRIBE_RELEASE_KEY_1: &str = "-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxgoIPjO/4SMppEhx1aVp
+k9CxxWBH87BNFeQxlfAEHred5wfUO3DzyOKVLuQBBb9HY/7nISIdNgdGLiLTZTVY
+vR7cbLNlnUbmV3ZJXkVwT06x2+Qku+GcaR7ZslV+H1I1as3wyWeMv/xaGrBWV8kU
+PebBxH4gydiyQcmDRnz15SjXFgY0RgFZVtDiCRuPpMBTSwDrnydgT/tz69QJUrsP
+IOQVPa71ukP9kTHTjwcukScH0K4PzTmWZop6GPFqVw69iNhfH/kyPwNHp7QOKPuo
+YVn6lpyewjEJyI/XKd/ZsaglkITmfYCwiT61lgTsl0BJ4lj4fpOhm3zaOLhU3qai
+Fqt8leyfP02CoSxwcG5si0xSrxuhyCUgFrPTy+sd3hPOFe+N9bF/R3XcHYKqpY9i
+FQ4s+bTySLEG92SufLtkqQh/iy/itraURbxrPrSjuIlAvPdODmSwazuSTmD/ArHk
+WoPdwL+k4gAw1EmSjGt7+OoI6K0k2PxOqruvVuqt8UtPAgMBAAE=
+-----END PUBLIC KEY-----";
+
+/// Scribe's release keys.
+const SCRIBE: &[ReleaseKey] = &[ReleaseKey {
+    id: "scribe-release-key-1",
+    not_after: "2029-12-31",
+    revoked_at: None,
+    public_key_pem: SCRIBE_RELEASE_KEY_1,
+}];
+
+/// Formation's release signing key, committed in Formation's repository as
+/// `release-signing.pub` (`formation-release-key-1`).
+const FORMATION_RELEASE_KEY_1: &str = "-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsJLQ0v9H+bxoOkUweHnQ
+Ytrc6BwxUKEi2VtURhRPkJE1NV4vB0lFU3E21O9gyzDLIDGh7K3xQxZBzYQuyHAY
+ejIQJcUslyw36ijD9EgTGCH1BKh7ChI8EcPaZ+xdzzdeX5M+MmGviSBaX3Lb63jB
++IOP25aH4igo9oejPjPIUomKHjpImJhES9I2iABTs/TFqSJZYhLnoP5wUfQwqKRm
+IeyzXX4ddTay8EKR6Op50o6GvkfwsCBy9k8zlZaQKZa5VYj+VvmP4bddwI2qkZ7f
+WFv2DGzx0Mkh7HJhc6Oz5wP/KxbOhATbUcsHjhk4XXnWkiP5I0eLSF54I7IXrOWR
+LnI8p14fppLsztdiZGewSorVHYXh5KdJiINWHHo/kUsQig7IbRv7Pd8EO6ERxeiD
+PzJso+pj8W4mTRiK5U8K2NK9fOfXWDh7I6Q0Ek5C4KeZOhotDflj1pKNC2biZOMb
+Z2L0TXKCEmh3LnSMCW52Vp0bF5G22dbdKaad90GMmwylAgMBAAE=
+-----END PUBLIC KEY-----";
+
+/// Formation's release keys.
+const FORMATION: &[ReleaseKey] = &[ReleaseKey {
+    id: "formation-release-key-1",
+    not_after: "2029-12-31",
+    revoked_at: None,
+    public_key_pem: FORMATION_RELEASE_KEY_1,
+}];
+
 /// Orbit's release keys and the test key, for this workspace's tests only.
 #[cfg(feature = "test-release-key")]
 const ORBIT_AND_TEST: &[ReleaseKey] = &[
@@ -83,6 +149,24 @@ impl ReleaseKeys {
         };
         #[cfg(not(feature = "test-release-key"))]
         Self { keys: ORBIT }
+    }
+
+    /// Canon's release keys.
+    #[must_use]
+    pub fn canon() -> Self {
+        Self { keys: CANON }
+    }
+
+    /// Scribe's release keys.
+    #[must_use]
+    pub fn scribe() -> Self {
+        Self { keys: SCRIBE }
+    }
+
+    /// Formation's release keys.
+    #[must_use]
+    pub fn formation() -> Self {
+        Self { keys: FORMATION }
     }
 
     /// These keys: for a test that pins its own.

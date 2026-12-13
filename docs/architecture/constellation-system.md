@@ -48,7 +48,8 @@ touches no terminal or file; the full list is the table in
 - `Programs::new(vars).run(&call)`: one program, to its end.
 - `Git::new(search_path, vars)`: local queries and bare object fetches.
 - `ReleaseKeys::orbit().verify(list_name, list, signature, today)`: the key
-  id that signed the list, or a refusal.
+  id that signed the list, or a refusal. `canon()`, `scribe()` and
+  `formation()` hold the other tools' keys.
 - The `test-release-key` feature: trust the test key in `testdata/` beside
   the real ones. Only this workspace's tests turn it on, through a
   dev-dependency.
