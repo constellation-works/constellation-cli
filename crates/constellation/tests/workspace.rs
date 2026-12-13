@@ -1,0 +1,486 @@
+//! End-to-end tests of `hub`, `node` and `template` through the built
+//! binary: the converging setup steps, identity across homes and copies,
+//! cycles, template snapshots and their digest checks, and reads that write
+//! nothing. Orbit is the fixture's stand-in, which records every call; Git
+//! is the real one.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "integration tests assert fixture setup"
+    )
+)]
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test sets up fixture files and runs the built binary; production code may not"
+)]
+
+mod support;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use support::{CommandDeadline, Fixture};
+
+/// A fixture with Orbit installed and set up, and a work directory.
+struct World {
+    fx: Fixture,
+    orbit: PathBuf,
+    work: PathBuf,
+}
+
+impl World {
+    fn new() -> Self {
+        let fx = Fixture::new();
+        let orbit = fx.stub_orbit("0.60.0");
+        let home = fx.home();
+        fs::create_dir_all(home.join(".orbit")).unwrap();
+        fs::write(home.join(".orbit/config.toml"), "").unwrap();
+        let work = fx.elsewhere("work/x").with_file_name("");
+        fs::create_dir_all(&work).unwrap();
+        Self { fx, orbit, work }
+    }
+
+    /// The binary with `args`, run in the work directory.
+    fn run(&self, args: &[&str]) -> Output {
+        self.fx
+            .cmd(args)
+            .current_dir(&self.work)
+            .output_with_deadline()
+            .expect("run binary")
+    }
+
+    /// Run and require exit 0; the JSON document printed.
+    fn ok(&self, args: &[&str]) -> serde_json::Value {
+        let mut all = vec!["--json"];
+        all.extend_from_slice(args);
+        let out = self.run(&all);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("one JSON document")
+    }
+
+    /// Run and require a failure; the error's code.
+    fn fails(&self, args: &[&str]) -> String {
+        let mut all = vec!["--json"];
+        all.extend_from_slice(args);
+        let out = self.run(&all);
+        assert_ne!(out.status.code(), Some(0), "{args:?} succeeded");
+        let value: serde_json::Value = serde_json::from_slice(&out.stderr).expect("a JSON error");
+        value["code"].as_str().unwrap().to_owned()
+    }
+
+    fn calls(&self, verb: &str) -> Vec<String> {
+        self.fx
+            .orbit_calls(&self.orbit)
+            .into_iter()
+            .filter(|call| call.starts_with(verb))
+            .collect()
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.work.join(rel)
+    }
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
+}
+
+/// Every file under `dir`, with its bytes, sorted.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push((path.clone(), fs::read(&path).unwrap_or_default()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn hub_init_makes_a_ready_hub_and_running_it_twice_changes_nothing() {
+    let world = World::new();
+    let first = world.ok(&["hub", "init", "workshop", "--description", "Tools"]);
+    assert_eq!(first["state"], "ready");
+    let hub = world.path("workshop");
+    assert!(hub.join(".git").is_dir());
+    let manifest = read(&hub.join("constellation.toml"));
+    assert!(manifest.contains("name = \"workshop\""));
+    assert!(manifest.contains("template = \"constellation-hub\""));
+    assert!(read(&hub.join("INDEX.md")).contains("<!-- constellation:nodes:begin -->"));
+    assert_eq!(
+        world.calls("workspace init"),
+        ["workspace init --name workshop --base-branch main"]
+    );
+    // Orbit ran in the new directory.
+    let made = read(&world.orbit.join("workspaces.tsv"));
+    let made_at = made.trim_end().split('\t').nth(1).unwrap();
+    assert_eq!(
+        Path::new(made_at).canonicalize().unwrap(),
+        hub.canonicalize().unwrap()
+    );
+
+    let before = tree(&hub);
+    let id = first["id"].clone();
+    let second = world.ok(&["hub", "init", "workshop", "--description", "Tools"]);
+    assert_eq!(second["id"], id);
+    assert_eq!(tree(&hub), before, "a second run rewrote a file");
+    assert_eq!(
+        world.calls("workspace init").len(),
+        1,
+        "Orbit was asked twice"
+    );
+}
+
+#[test]
+fn a_failed_orbit_step_leaves_the_hub_pending_and_a_rerun_finishes_it() {
+    let world = World::new();
+    fs::write(world.orbit.join("fail-init"), "").unwrap();
+    assert_eq!(world.fails(&["hub", "init", "workshop"]), "orbit_failed");
+    let listed = world.ok(&["hub", "list"]);
+    let hub = &listed["hubs"][0];
+    assert_eq!(hub["state"], "pending");
+    let id = hub["id"].as_str().unwrap().to_owned();
+    assert!(read(&world.path("workshop/constellation.toml")).contains(&id));
+
+    fs::remove_file(world.orbit.join("fail-init")).unwrap();
+    let done = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(done["state"], "ready");
+    assert_eq!(done["id"], id.as_str());
+}
+
+#[test]
+fn without_orbit_identifies_now_and_a_later_run_binds() {
+    let world = World::new();
+    let first = world.ok(&["hub", "init", "solo", "--without-orbit"]);
+    assert_eq!(first["state"], "pending");
+    assert!(world.calls("workspace init").is_empty());
+    let second = world.ok(&["hub", "init", "solo"]);
+    assert_eq!(second["state"], "ready");
+    assert_eq!(second["id"], first["id"]);
+    assert_eq!(world.calls("workspace init").len(), 1);
+}
+
+#[test]
+fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
+    let world = World::new();
+    let hub = world.ok(&["hub", "init", "workshop"]);
+    let node = world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    world.ok(&[
+        "node",
+        "init",
+        "lantern",
+        "--hub",
+        "workshop",
+        "--dependency",
+        "toolkit",
+    ]);
+    let manifest = read(&world.path("workshop/constellation.toml"));
+    assert!(manifest.contains("path = \"codebases/toolkit\""));
+    assert!(manifest.contains("depends_on = [{ id = "));
+    assert!(read(&world.path("workshop/INDEX.md")).contains("| toolkit |"));
+
+    let other = world.fx.elsewhere("homes/other");
+    let other = other.to_str().unwrap();
+    let path = world.path("workshop");
+    let again = world.ok(&["--root", other, "hub", "register", path.to_str().unwrap()]);
+    assert_eq!(again["id"], hub["id"]);
+    let nodes = world.ok(&["--root", other, "node", "list", "--hub", "workshop"]);
+    let toolkit = nodes["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "toolkit")
+        .expect("toolkit restored");
+    assert_eq!(toolkit["id"], node["id"]);
+    let lantern = world.ok(&["--root", other, "node", "show", "lantern"]);
+    assert_eq!(lantern["depends_on"][0]["name"], "toolkit");
+    assert_eq!(
+        world.calls("workspace init").len(),
+        3,
+        "registering adopted, never made"
+    );
+}
+
+#[test]
+fn a_copied_directory_is_refused_until_it_takes_an_id_of_its_own() {
+    let world = World::new();
+    let hub = world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let copy = world.path("copy");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(
+        world.path("workshop/codebases/toolkit/constellation.toml"),
+        copy.join("constellation.toml"),
+    )
+    .unwrap();
+    let copy_text = copy.to_str().unwrap();
+    assert_eq!(
+        world.fails(&[
+            "node", "register", copy_text, "--hub", "workshop", "--name", "copy"
+        ]),
+        "id_duplicate"
+    );
+    let fresh = world.ok(&[
+        "node", "register", copy_text, "--hub", "workshop", "--name", "copy", "--new-id",
+    ]);
+    assert_ne!(fresh["id"], hub["id"]);
+    assert!(read(&copy.join("constellation.toml")).contains(fresh["id"].as_str().unwrap()));
+}
+
+#[test]
+fn dependency_and_hub_cycles_are_refused() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["hub", "init", "portfolio"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    world.ok(&[
+        "node",
+        "init",
+        "lantern",
+        "--hub",
+        "workshop",
+        "--dependency",
+        "toolkit",
+    ]);
+    assert_eq!(
+        world.fails(&["node", "update", "toolkit", "--dependency", "lantern"]),
+        "dependency_cycle"
+    );
+    let workshop = world.path("workshop");
+    world.ok(&[
+        "node",
+        "register",
+        workshop.to_str().unwrap(),
+        "--hub",
+        "portfolio",
+    ]);
+    let portfolio = world.path("portfolio");
+    assert_eq!(
+        world.fails(&[
+            "node",
+            "register",
+            portfolio.to_str().unwrap(),
+            "--hub",
+            "workshop"
+        ]),
+        "hub_cycle"
+    );
+}
+
+#[test]
+fn a_flag_that_disagrees_with_the_workspace_file_is_refused() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop", "--description", "Tools"]);
+    let other = world.fx.elsewhere("homes/other");
+    let path = world.path("workshop");
+    assert_eq!(
+        world.fails(&[
+            "--root",
+            other.to_str().unwrap(),
+            "hub",
+            "register",
+            path.to_str().unwrap(),
+            "--description",
+            "Something else",
+        ]),
+        "manifest_differs"
+    );
+}
+
+#[test]
+fn init_refuses_a_directory_with_content() {
+    let world = World::new();
+    fs::create_dir_all(world.path("busy")).unwrap();
+    fs::write(world.path("busy/notes.txt"), "mine\n").unwrap();
+    assert_eq!(world.fails(&["hub", "init", "busy"]), "target_not_empty");
+    assert_eq!(read(&world.path("busy/notes.txt")), "mine\n");
+}
+
+/// A template directory with a script, excluded directories, and the
+/// manifest naming what it makes.
+fn template_dir(world: &World) -> PathBuf {
+    let dir = world.path("templates/studio");
+    fs::create_dir_all(dir.join(".orbit")).unwrap();
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    fs::write(dir.join(".orbit/state"), "x").unwrap();
+    fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        dir.join("constellation-template.toml"),
+        "schema = 1\nkind = \"hub\"\nsummary = \"Studio\"\nsubstitute = [\"README.md\"]\nnext = [\"sh scripts/setup.sh {{name}}\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("README.md"), "# {{name}}\n").unwrap();
+    let script = dir.join("scripts/setup.sh");
+    fs::write(&script, "#!/bin/sh\ntouch RAN\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+#[test]
+fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    let source = dir.to_str().unwrap();
+    let registered = world.ok(&["template", "register", "studio", source]);
+    let excluded: Vec<_> = registered["excluded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(excluded, [".git", ".orbit"]);
+    let snapshot = PathBuf::from(registered["snapshot"].as_str().unwrap());
+    assert!(!snapshot.join(".git").exists() && !snapshot.join(".orbit").exists());
+
+    let made = world.ok(&["hub", "init", "gallery", "--template", "studio"]);
+    assert_eq!(made["state"], "ready");
+    let gallery = world.path("gallery");
+    assert_eq!(read(&gallery.join("README.md")), "# gallery\n");
+    assert!(gallery.join("scripts/setup.sh").exists());
+    assert!(!gallery.join("RAN").exists(), "a template script ran");
+    let next: Vec<_> = made["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["command"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(next.contains(&String::from("sh scripts/setup.sh gallery")));
+
+    let readme = snapshot.join("README.md");
+    fs::set_permissions(&readme, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&readme, "# edited\n").unwrap();
+    assert_eq!(
+        world.fails(&["hub", "init", "other", "--template", "studio"]),
+        "template_corrupt"
+    );
+    assert!(!world.path("other").exists());
+    let refreshed = world.ok(&["template", "register", "studio", source, "--refresh"]);
+    assert_eq!(refreshed["digest"], registered["digest"]);
+    world.ok(&["hub", "init", "other", "--template", "studio"]);
+}
+
+#[test]
+fn a_template_holding_identity_or_an_escaping_link_is_refused() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    std::os::unix::fs::symlink("/etc/hosts", dir.join("hosts")).unwrap();
+    assert_eq!(
+        world.fails(&["template", "register", "studio", dir.to_str().unwrap()]),
+        "template_link_escapes"
+    );
+    fs::remove_file(dir.join("hosts")).unwrap();
+    fs::write(dir.join("constellation.toml"), "schema = 1\n").unwrap();
+    assert_eq!(
+        world.fails(&["template", "register", "studio", dir.to_str().unwrap()]),
+        "template_has_identity"
+    );
+    assert_eq!(
+        world.fails(&[
+            "template",
+            "register",
+            "constellation-mine",
+            dir.to_str().unwrap()
+        ]),
+        "template_name_reserved"
+    );
+}
+
+#[test]
+fn reads_write_nothing() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let root = world.fx.root();
+    let hub = world.path("workshop");
+    let before = (support::state_of(&root), tree(&hub));
+    for args in [
+        &["hub", "list"][..],
+        &["hub", "show", "workshop"],
+        &["node", "list"],
+        &["node", "show", "toolkit"],
+        &["template", "list"],
+        &["template", "show", "constellation-hub", "--files"],
+        &["status"],
+        &["hub", "init", "lab", "--dry-run"],
+    ] {
+        world.ok(args);
+    }
+    assert_eq!((support::state_of(&root), tree(&hub)), before);
+    assert!(!world.path("lab").exists());
+}
+
+#[test]
+fn remove_forgets_the_records_and_register_restores_the_id() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let node = world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    assert_eq!(
+        world.fails(&["node", "remove", "toolkit"]),
+        "confirm_required"
+    );
+    world.ok(&["node", "remove", "toolkit", "--confirm"]);
+    assert!(!read(&world.path("workshop/constellation.toml")).contains("toolkit"));
+    let path = world.path("workshop/codebases/toolkit");
+    assert!(path.join("constellation.toml").exists());
+    let back = world.ok(&[
+        "node",
+        "register",
+        path.to_str().unwrap(),
+        "--hub",
+        "workshop",
+    ]);
+    assert_eq!(back["id"], node["id"]);
+}
+
+#[test]
+fn the_built_in_templates_are_the_trees_in_the_repository() {
+    let world = World::new();
+    let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    for name in ["constellation-hub", "constellation-node"] {
+        let dir = templates.join(name);
+        let mut on_disk: Vec<String> = tree(&dir)
+            .into_iter()
+            .map(|(path, _)| {
+                path.strip_prefix(&dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|path| path != "constellation-template.toml")
+            .collect();
+        on_disk.sort();
+        let shown = world.ok(&["template", "show", name, "--files"]);
+        let mut compiled: Vec<String> = shown["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["path"].as_str().unwrap().to_owned())
+            .collect();
+        compiled.sort();
+        // The manifest describes the tree; it is not copied.
+        assert_eq!(compiled, on_disk, "{name} drifted from templates/{name}");
+    }
+    world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(
+        fs::read(world.path("workshop/CLAUDE.md")).unwrap(),
+        fs::read(templates.join("constellation-hub/CLAUDE.md")).unwrap()
+    );
+}
