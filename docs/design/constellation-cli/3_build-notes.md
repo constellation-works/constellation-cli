@@ -1,0 +1,70 @@
+---
+title: "Constellation CLI build notes"
+owner: claude
+created_date: 2026-12-12
+updated_date: 2026-12-12
+status: Draft
+feature: constellation-cli
+type: design
+doc_role: build-notes
+summary: "Where the parts of the Constellation CLI go in this repository, how to add a command or a status subject, the error-code style, goldens, and how the design's open points were read for the first stage."
+---
+
+# Constellation CLI build notes
+
+How the [design](2_design.md) maps onto this repository, for whoever builds the next stage. The layer rules themselves are in [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+
+## Where things go
+
+| Part | Place |
+|---|---|
+| An app (one subject: `home`, `tool`, `status`, later `hub`, `node`, `template`, `catalog`, `plugin`) | `crates/constellation-core/src/app/<subject>/`: `mod.rs` with `Command`, `Outcome`, `Error`, the `App` impl and `exec`; one file per flow; pure rules in `rule/` |
+| A table | `crates/constellation-store/src/driver/sqlite/schema/<table>.rs`, listed in `schema/mod.rs`. Every table of the design is already created; a later stage adds a step only for a change |
+| A record's queries | `crates/constellation-store/src/repository/<record>.rs`, reached as `snapshot.<record>()` and `tx.<record>()` |
+| A record shape | `crates/constellation-store/src/contract/` |
+| Files under the home directory or a workspace | the store's `tree` module, through the core's `FileTree` port |
+| Another program, Git, random bits, a release key | `crates/constellation-system`, through the core's `Runner`, `Repository`, `Entropy` and `Verifier` ports |
+| A command's flags, help and handler | `crates/constellation/src/command/<noun>.rs` (a directory once it outgrows one file) |
+| Its payload and human view | `crates/constellation/src/output/<noun>.rs` |
+| Its MCP tool | one line in `crates/constellation/src/mcp/mod.rs` |
+
+## Adding a command
+
+1. Add the variant to the app's `Command`, its arm in `App::run`, and its audit rule in `Command::audit`: a command that writes is audited unless it is a dry run.
+2. Write the flow against `ctx.state()` (the `Host`): `host.store()` for the registry, the ports for everything else, `host.mint_id(now)` for a new workspace id.
+3. Add the `Args` struct (derive `Args`, `Deserialize`, `JsonSchema`; every flag's help ends in `[default: …]`), the variant on the noun's enum, and the mapping to the app's command.
+4. Add the payload, its `From` impl and its view, then one `tool::<Args>` line in `mcp::tools`.
+5. Run `make goldens UPDATE=1` and review the diff of `crates/constellation/tests/goldens/`.
+
+Tests run flows against `constellation_core::fake` (the `test-support` feature) and a real registry in a temporary directory; the binary's tests use a stand-in `curl` and releases signed with the test key in `crates/constellation-system/testdata/`.
+
+## Error codes
+
+Each unit keeps a typed `Error` with a `code()` in `snake_case` (`tool_external`, `checksum_mismatch`) and a `kind()`, translated once into `cw_base::Error`. A message names the path, the version and the command that fixes it, so most codes need no hint. A hint the message cannot carry goes in `HINTS` in `crates/constellation/src/error.rs`. The guide's `references/recovery.md` lists every code an agent meets; a new code adds a row there.
+
+## Extending `status`
+
+`status` holds no rule of its own subjects. Each app exports an `inspect(ctx)` returning its part of the report and a list of `Next` steps, each with a `Rank`. `app/status/show.rs` merges the steps and `next::ordered` sorts them by rank, so what unblocks the most comes first. A new subject (Hubs, for example):
+
+1. adds a `Rank` variant in `crates/constellation-core/src/next.rs` at its place in the order;
+2. exports `inspect` from its app;
+3. adds its field to `status::Report` and one call in `show.rs`;
+4. adds its part to `StatusPayload` and the status view.
+
+## Tree digest
+
+`constellation_store::digest::tree(root, exclude)` is the design's digest. It returns the digest and the top-level names it left out; `digest::TOOL_OWNED` (`.git`, `.orbit`) is the exclusion a template snapshot uses. The bytes hashed are a header line `constellation tree 1\n`, then each entry sorted by its path's bytes:
+
+- `dir <path>\0`;
+- `file x <path>\0` or `file - <path>\0` (executable or not), then the 32 raw bytes of the file's SHA-256;
+- `link <path>\0<target>\0`.
+
+Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, a name that is not UTF-8) is refused. The module's tests pin one golden digest.
+
+## How the first stage read the design
+
+- **Scope (STD-01 R28).** Under `--root` or `CONSTELLATION_ROOT` every write stays in the home directory, plus `--skill-dir` when given; no provider link is made without it. Reads outside the home are only what the environment names: `PATH`, `HOME`, each tool's root variable and each provider's folder (`host::MACHINE_VARS`).
+- **Tools not yet manageable.** Only Orbit publishes a signed checksum list, so only Orbit installs. Canon, Scribe and Formation are refused with `tool_not_manageable` and their own npm command, and are reported as external once installed that way.
+- **The test release key.** The binary trusts a test key only when built with `constellation-system`'s `test-release-key` feature, which only the binary's dev-dependency turns on.
+- **The registry in tests.** The registry stays the concrete `Store` (STD-02 R42); tests open a real one in a temporary directory instead of a fake.
+- **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. A file dropped from a later version of the skill is not removed from an existing home.

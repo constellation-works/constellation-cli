@@ -2,7 +2,7 @@
 type: architecture
 summary: The crates, their allowed and forbidden edges, the shared layering rules, dependency table, and links to component architecture.
 created_date: 2026-09-26
-updated_date: 2026-11-27
+updated_date: 2026-12-12
 ---
 
 # Architecture
@@ -19,13 +19,15 @@ path written in code formatting exists (`scripts/check-architecture-map.sh`, STD
 constellation  ->  constellation-core  ->  constellation-store
    |            |   |              |   |    |
    |            |   +--> cw-base <-+   |    +--> cw-fs -> cw-base
-   |            |                      +--> cw-sqlite -> cw-fs, cw-base
+   |            |   |                  +--> cw-sqlite -> cw-fs, cw-base
+   |            |   +--> constellation-system
+   |            |          +--> cw-supervise, cw-git, cw-base
    |            +--> cw-app -> cw-fs, cw-base
    +--> cw-cli -> cw-app, cw-base
    +--> cw-mcp -> cw-app, cw-base
 ```
 
-`cw-base`, `cw-fs`, `cw-sqlite`, `cw-app`, `cw-cli` and `cw-mcp` are the cw-kit, with `cw-testkit` (test isolation, a
+`cw-base`, `cw-fs`, `cw-sqlite`, `cw-supervise`, `cw-git`, `cw-app`, `cw-cli` and `cw-mcp` are the cw-kit, with `cw-testkit` (test isolation, a
 dev-dependency only), all from
 [constellation-works/satellites](https://github.com/constellation-works/satellites),
 a git dependency pinned in the root `Cargo.toml` to commit
@@ -34,9 +36,10 @@ pin is a change of its own). Every kit crate is pinned to that one rev.
 
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
 |-------|------|------|-------------------------------|--------|
-| `constellation` | binary | CLI and MCP surfaces | `constellation-core`, `cw-cli`, `cw-mcp`; `cw-testkit`, `cw-mcp`, `constellation-store` (dev only) | `constellation-store` (normal), other kit crates, `rusqlite`, `tracing-subscriber`, terminal crates, `rustix` |
-| `constellation-core` | library | apps and composition | `constellation-store`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
-| `constellation-store` | library | storage and record shapes | `cw-base`, `cw-fs`, `cw-sqlite`; `cw-testkit` (dev only) | `cw-cli`, `cw-mcp`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix`, `rusqlite` |
+| `constellation` | binary | CLI and MCP surfaces | `constellation-core`, `cw-cli`, `cw-mcp`; `cw-testkit`, `cw-mcp`, `constellation-store`, `constellation-system` (dev only) | `constellation-store` (normal), other kit crates, `rusqlite`, `tracing-subscriber`, terminal crates, `rustix` |
+| `constellation-core` | library | apps, the host and its ports, composition | `constellation-store`, `constellation-system`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
+| `constellation-store` | library | the registry, record shapes, the home directory's files, digests | `cw-base`, `cw-fs`, `cw-sqlite`; `cw-testkit` (dev only) | `cw-cli`, `cw-mcp`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix`, `rusqlite` |
+| `constellation-system` | library | other programs, Git, random bits, release keys | `cw-base`, `cw-supervise`, `cw-git`; `cw-testkit` (dev only) | `cw-fs`, `cw-sqlite`, `cw-app`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `rustix` |
 
 `scripts/check-dependency-direction.sh` checks these edges against Cargo metadata.
 
@@ -48,6 +51,7 @@ crate table above. Submodule imports are also subject to the module rules below.
 - [constellation](docs/architecture/constellation.md)
 - [constellation-core](docs/architecture/constellation-core.md)
 - [constellation-store](docs/architecture/constellation-store.md)
+- [constellation-system](docs/architecture/constellation-system.md)
 
 ## The cw-kit (`cw-base`, `cw-fs`, `cw-sqlite`, `cw-app`)
 
@@ -110,7 +114,8 @@ By clippy, in every crate:
 
 - By default, no `std::fs` function, no `std::path::Path` I/O method and no
   `std::fs` file, directory, metadata or permission type: the store owns the
-  data directory and reaches it through `cw-fs`. Under STD-02 §R47, a
+  home directory and reaches it through `cw-fs`, and through its one `tree`
+  module for links, executable bits, walks and archives. Under STD-02 §R47, a
   non-store library unit whose subject is other files may keep that access
   in one module of its unit. It uses root-relative paths, refuses absolute
   paths, `..` and links, takes its root from composition without discovering
@@ -122,8 +127,9 @@ By clippy, in every crate:
   is read once, in the core's `environment.rs`, and the arguments once, in the
   binary's `main.rs`; those are the two exemptions in production code.
 - No `Command::output`, `status` or `spawn`, no `CommandExt::exec`, no
-  `std::process::Child`, `exit` or `abort`: the template spawns no process
-  (a project that must spawn one uses the kit's `cw_supervise`).
+  `std::process::Child`, `exit` or `abort`: every child process is
+  `constellation-system`'s, through the kit's `cw_supervise` (a deadline, a
+  cleared environment, capped output) and `cw_git`.
 - Tests: an integration test file that sets up fixtures or runs the built
   binary expects the file and process bans for its whole module. A unit-test
   module keeps its file set-up in a `fixture` submodule that carries the

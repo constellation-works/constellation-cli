@@ -1,8 +1,8 @@
 ---
 type: architecture
-summary: "The constellation-core library as it is: the apps, their flows and rules, composition and the environment capture."
+summary: "The constellation-core library as it is: the apps, their flows and rules, the host and its ports, composition and the environment capture."
 created_date: 2026-11-25
-updated_date: 2026-11-25
+updated_date: 2026-12-12
 ---
 
 # constellation-core
@@ -16,9 +16,16 @@ Why it is shaped this way is in the feature design docs listed on the
 - The apps: one per subject a user names on the command line, each a
   `cw_app::App` with its `Command`, `Outcome`, typed `Error`, flows and
   pure rules.
-- Composition: the runtime every command runs against (the data
-  directory, the store, the clock and the audit log), built from the
-  captured environment.
+- The host every command runs against: the registry, the machine (the home
+  directory, `PATH`, each tool's and provider's directory, the platform)
+  and the ports to everything outside the registry.
+- The ports: traits for the file tree, other programs, the release
+  signature check, random bits and Git, with the local implementations and,
+  behind the `test-support` feature, fakes of each.
+- The `next` list: one step type and the order that puts what unblocks the
+  most first.
+- Composition: the runtime every command runs against (the host, the
+  clock and the audit log), built from the captured environment.
 - The one read of the process environment (`capture_env`).
 - The re-exports a surface needs, so a surface names only this crate: the
   store's record shapes, the kit's error type, and the `cw-app` types.
@@ -26,16 +33,27 @@ Why it is shaped this way is in the feature design docs listed on the
 ## Main modules
 
 - [app/](../../crates/constellation-core/src/app/): one directory per app;
-  `status` reports the data directory and the store format.
+  `home` (`init` and the home directory's state), `tool` (the four tools)
+  and `status`, which merges each app's part and steps.
+- [host.rs](../../crates/constellation-core/src/host.rs): `Host`, `Machine`,
+  `Ports` and the machine's environment variables (`MACHINE_VARS`).
+- [port/](../../crates/constellation-core/src/port/): the port traits and
+  their local implementations.
+- [fake/](../../crates/constellation-core/src/fake/): fakes of every port, for
+  this crate's tests and other crates' (`test-support`).
+- [next.rs](../../crates/constellation-core/src/next.rs): `Next`, `Rank` and
+  `ordered`.
 - [composition.rs](../../crates/constellation-core/src/composition.rs): `start`,
-  the `Runtime`, and the data-directory resolution.
+  the `Runtime`, and the home-directory resolution.
 - [environment.rs](../../crates/constellation-core/src/environment.rs):
   `capture_env`.
 
 ## Dependencies
 
-`constellation-store`, and the kit's `cw-base` (the one error type) and `cw-app`
-(the chokepoint, the environment and the audit log). It parses no argument
+`constellation-store` (the registry, the file tree and the record shapes),
+`constellation-system` (other programs, Git, random bits, release keys),
+and the kit's `cw-base` (the one error type) and `cw-app` (the chokepoint,
+the environment and the audit log). It parses no argument
 and touches no terminal; the full list is the table in
 [ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
 
@@ -49,13 +67,31 @@ and touches no terminal; the full list is the table in
 ## `constellation-core`
 
 ```
-lib.rs               Exports the apps, runtime, environment and contracts; imports app, composition and environment.
-app/                 Defines one app per subject; imports composition.
+lib.rs               Exports the apps, host, ports and runtime; imports composition and environment.
+app/                 Defines one app per subject; imports composition, host and next.
+  home/
+    mod.rs           Command::Init, Outcome, Error, exec; HomeApp (init audited unless a dry run)
+    init.rs          init: directories, registry, config, the guide skill and its links; each step reported
+    inspect.rs       the home directory's state and its next steps, for status
+    skill.rs         the guide skill's files, compiled in
+  tool/
+    mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status
+    probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
+    install.rs       resolve, download, verify, unpack, run once, receipt, link, record
+    upgrade.rs       one tool or --all, a plan unless confirmed
+    uninstall.rs     link, tools/<tool>, row; never a tool's own data
+    rule/            recipes (compiled in), owners of external programs, version parsing
   status/
-    mod.rs           Command, Outcome, Error, exec (forwards to cw_app::exec); StatusApp: cw_app::App (nothing audited)
-    show.rs          one flow per command: the data directory and the store format, read-only
+    mod.rs           Command, Outcome, Report, Error, exec; StatusApp (nothing audited)
+    show.rs          each app's part and steps, merged into one ordered next list
+host.rs              Holds what every command runs against: the registry, the machine and the ports; imports port.
+port/                Declares what the apps need from outside the registry; imports no sibling modules.
+  mod.rs             FileTree, Runner, Verifier, Entropy, Repository
+  local.rs           the real ports, over the store's tree and constellation-system
+fake/                Provides fakes of every port for tests; imports host and port.
+next.rs              Defines one step of the `next` list and its order; imports no sibling modules.
 environment.rs       Captures the process environment once; imports no sibling modules.
-composition.rs       Builds the runtime from the captured environment; imports no sibling modules.
+composition.rs       Builds the runtime from the captured environment; imports host.
 ```
 
 - An app's public surface is `Command`, `Outcome`, its typed `Error` and
@@ -65,11 +101,20 @@ composition.rs       Builds the runtime from the captured environment; imports n
   translates its error once and returns the result with
   the pending record. The surface renders the result, then settles the
   record. The app supplies what differs by implementing `cw_app::App` on a
-  crate-private marker: its state (the `Store`), whether a command is
+  crate-private marker: its state (the `Host`), whether a command is
   audited, its dispatch (`run`), and its outcome's record id for the audit
   line. Nothing calls `run` but the chokepoint
   (`scripts/check-dependency-direction.sh`). A flow receives the kit's
-  `Ctx` over the store, and reads the clock and the actor from it.
+  `Ctx` over the host, and reads the clock and the actor from it.
+- A flow reaches anything outside the registry only through the host's
+  ports (`host.tree()`, `host.runner()`, `host.verifier()`,
+  `host.repository()`, `host.mint_id(now)`), so every flow runs against the
+  fakes in tests. The registry stays the concrete `Store` (STD-02 R42):
+  tests open a real one in a temporary directory.
+- `status` holds no rule of its own subjects: each app exports what it
+  reports and the `Next` steps it suggests, and `status` orders the merged
+  list by `Rank`. A new subject adds its part to `Report` and one call in
+  `show.rs`.
 - A flow loads from one `store.read()`, decides with the app's pure `rule`,
   and commits in one `store.write(|tx| …)`, re-checking inside the closure
   anything that must be atomic with the write.
@@ -84,10 +129,11 @@ composition.rs       Builds the runtime from the captured environment; imports n
   conversion. What crosses a crate boundary is `cw_base::Error`: every public
   store operation returns it, translated at the store's edge, and a caller
   that needs the store's variant gets it back with `downcast_ref`.
-- `composition.rs` builds the runtime from the captured `Env`: the data
+- `composition.rs` builds the runtime from the captured `Env`: the home
   directory is the kit's pure function of it (`--root` > `CONSTELLATION_ROOT` >
-  `$HOME/.constellation`). Nothing in the core reads the process environment or
-  discovers a root. By default, the core leaves file access to the store for
+  `$HOME/.constellation`), and the machine reads only the variables
+  `host::MACHINE_VARS` declares. Nothing in the core reads the process
+  environment or discovers a root. By default, the core leaves file access to the store for
   its data directory and to the kit for the audit log. Under STD-02 §R47, a
   non-store unit whose subject is other files may keep that access in one
   module of its unit; the module uses root-relative paths, refuses absolute

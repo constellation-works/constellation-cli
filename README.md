@@ -1,12 +1,12 @@
 <div align="center">
   <h1>constellation</h1>
-  <p>A Rust command-line app starter.</p>
+  <p>Set up a machine for Orbit, Canon, Scribe and Formation, guided by an agent.</p>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence"></a>
 </div>
 
-A Rust command-line app for [what it helps you do].
-This project is pre-1.0.
+`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, and says what to run next, for a person or an agent through its guide skill and MCP server.
+This project is pre-1.0; Hubs, nodes, templates and plugins are designed and not built yet.
 
 ## Quick start
 
@@ -16,9 +16,10 @@ Prerequisites: a Rust toolchain with Cargo and a checkout of this repository.
 cargo install --path crates/constellation --locked
 ```
 
-See where it keeps its data, and the store's format once one exists.
+Create the home directory, then ask what is missing.
 
 ```sh
+constellation init
 constellation status
 ```
 

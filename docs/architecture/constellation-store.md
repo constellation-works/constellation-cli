@@ -1,8 +1,8 @@
 ---
 type: architecture
-summary: "The constellation-store library as it is: the data directory, the SQLite database and its schema steps, one repository per record, and the record shapes."
+summary: "The constellation-store library as it is: the home directory's registry and its schema steps, one repository per record, the record shapes, the file tree, digests, config and receipts."
 created_date: 2026-11-25
-updated_date: 2026-11-25
+updated_date: 2026-12-12
 ---
 
 # constellation-store
@@ -14,7 +14,11 @@ this way is in the feature design docs listed on the
 
 ## What it owns
 
-- The data directory's database file and its owner-only check.
+- The home directory's registry (`registry.db`) and its owner-only check.
+- Every other file the CLI reads or writes under the home directory and
+  in a tool's install: the file tree (`tree`), the tree and byte digests
+  (`digest`), and the text of config.toml (`config`) and receipt.json
+  (`receipt`).
 - The schema: one module per table and the one ordered list of steps.
 - One repository per record: its SQL and its row mapping.
 - The record shapes (`contract`) and the invariants each type keeps on
@@ -34,11 +38,22 @@ this way is in the feature design docs listed on the
   shapes.
 - [error.rs](../../crates/constellation-store/src/error.rs): the store's error
   codes and bad-record reports.
+- [tree/](../../crates/constellation-store/src/tree/): entries, private
+  directories, owner-only files, links swapped by rename, removal, program
+  lookup on a search path, the release-archive unpack and the tree walk.
+- [digest.rs](../../crates/constellation-store/src/digest.rs): the SHA-256 of
+  bytes and of a directory tree, with `.git` and `.orbit` left out and
+  reported. The encoding is written in the module's documentation.
+- [config.rs](../../crates/constellation-store/src/config.rs) and
+  [receipt.rs](../../crates/constellation-store/src/receipt.rs): the text of
+  config.toml and receipt.json.
 
 ## Dependencies
 
-The kit's `cw-base`, `cw-fs` (every file access) and `cw-sqlite` (the
-database, and `rusqlite` only through its re-export). It holds no rule of
+The kit's `cw-base`, `cw-fs` (bounded reads and atomic writes) and
+`cw-sqlite` (the database, and `rusqlite` only through its re-export);
+`sha2`, `flate2`, `tar` and `toml` for digests, archives and the two TOML
+and JSON files. It holds no rule of
 any app; the full list is the table in
 [ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
 
@@ -51,11 +66,11 @@ any app; the full list is the table in
 ## `constellation-store`
 
 ```
-lib.rs               Exports store types; imports contract, driver, error, repository and store.
+lib.rs               Exports the store and its public modules; imports driver, error, repository and store.
 store.rs             Opens the store and coordinates reads and writes; imports driver, error and repository.
 driver/              Sets up each storage mechanism; imports no sibling modules.
   mod.rs             one module per storage mechanism
-  sqlite/mod.rs      the database: STORE_FILE (store.db), open() -> cw_sqlite::Db; no record query, no schema statement
+  sqlite/mod.rs      the database: STORE_FILE (registry.db), open() -> cw_sqlite::Db; no record query, no schema statement
   sqlite/damage.rs   the one probe: is a main file without its -wal and -shm a damaged database (immutable, read-only)
   sqlite/schema/
     mod.rs           MIGRATIONS: the one append-only ordered list of every table's steps, each named
@@ -63,6 +78,13 @@ repository/          Holds record queries and row mappings; imports contract and
   mod.rs             Snapshot (one reader; path() and format()), Tx (one write transaction)
 contract/            Defines persisted record shapes; imports no sibling modules.
 error.rs             Defines store errors and bad-record reports; imports contract.
+config.rs            Reads the text of config.toml; imports contract and error.
+receipt.rs           Reads and writes the text of receipt.json; imports contract and error.
+digest.rs            Computes the SHA-256 of bytes and of a directory tree; imports contract and tree.
+tree/                Reads and changes the home directory's files outside the database; imports contract and error.
+  mod.rs             entry, ensure_dir, read_file, write_file, create_file, link, swap_link, remove_*, list, programs
+  unpack.rs          a gzip tar into <dest>.partial, then renamed; refuses links, escapes and oversize
+  walk.rs            every entry under a root, sorted, with top-level names left out
 test_support.rs      Provides raw SQL for tests behind a feature; imports driver, error and store.
 ```
 
@@ -107,3 +129,9 @@ test_support.rs      Provides raw SQL for tests behind a feature; imports driver
   before records are added beside it; checks a flow wants before the data
   directory or the database exists run on its own read first.
 - `Store` is one concrete type.
+- **Files outside the database.** `tree/` is the store's one module with
+  direct `std::fs` access (a module-level `#![expect]`), for what `cw-fs`
+  does not do: links, executable bits, directory walks and unpacking. It
+  refuses to follow a link where it reads or writes, writes files
+  owner-only, and replaces a link by renaming a new one over it. Nothing
+  else in the store names `std::fs`.

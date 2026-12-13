@@ -1,8 +1,8 @@
 ---
 type: guide
-summary: "How to run constellation: its commands, output modes, data directory, environment variables and exit status."
+summary: "How to run constellation: setting up the home directory, status, the four tools, output modes, environment variables and exit status."
 created_date: 2026-11-22
-updated_date: 2026-11-27
+updated_date: 2026-12-12
 ---
 
 # Using constellation
@@ -11,15 +11,69 @@ Run `constellation --help` for command groups and global flags, or add `--help`
 after a command for its arguments and examples.
 
 ```sh
+constellation init
+constellation status --json
+```
+
+## The home directory
+
+`init` creates the home directory (`--root`, else `CONSTELLATION_ROOT`, else
+`~/.constellation`): `registry.db`, `config.toml`, `bin/`, `tools/`,
+`templates/`, `catalogs/`, `staging/` and the guide skill in
+`skills/constellation-guide/`. Each step reports `created`, `unchanged`,
+`replaced` (the guide, when it differs from this binary's copy), `kept`
+(a file that is yours, such as an edited `config.toml`) or `skipped`. A
+second run changes nothing. `--dry-run` reports the steps and writes nothing.
+`init` never edits a shell profile: it prints the `export PATH=...` line that
+puts `bin/` on `PATH`.
+
+The guide is linked into each agent's skills folder that exists:
+`~/.claude/skills/` (`CLAUDE_CONFIG_DIR`) and, when `~/.codex` exists
+(`CODEX_HOME`), `~/.agents/skills/`. A folder entry that is not this CLI's
+link is left alone and reported. Under `--root` or `CONSTELLATION_ROOT` no
+link is made outside the home unless `--skill-dir <DIR>` names where, and
+`config.toml`'s `[skill] link = false` turns linking off.
+
+## Status
+
+`status` writes nothing and works before `init`. It reports the home
+directory, the four tools, and `next`: the commands to run, what unblocks
+the most first.
+
+```sh
 constellation status
 constellation status --json
 ```
 
-`status` shows the data directory and the store's format (`-` in a pipe and
-`null` with `--json` until a command has created the database). It reads
-only: it creates no file and changes no file or record. When the database
-exists but its `store.db-wal` or `store.db-shm` is missing, it fails with
-`store_wal_unavailable` (see [Configuration](#configuration)).
+## Tools
+
+```sh
+constellation tool list
+constellation tool show orbit
+constellation tool install orbit
+constellation tool upgrade --all
+constellation tool uninstall orbit --confirm
+```
+
+A tool is `absent`, `installed` (its program runs) or `ready` (its own
+first-run setup is done). `SOURCE` is `managed` for a binary this CLI
+installed under `tools/<tool>/<version>/` whose `receipt.json` matches it,
+or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
+`PATH`. The CLI never changes an external install: `install`, `upgrade` and
+`uninstall` refuse with `tool_external` and the owner's own command.
+
+`tool install` downloads the release archive, its checksum list and the
+list's signature with `curl`, verifies the signature with the release key
+compiled into the binary and the archive against the list, unpacks it, runs
+the new binary once with `--version`, writes its receipt and only then points
+`bin/<tool>` at it. A failure at any step leaves the version in use as it
+was. Only Orbit's releases are signed today; Canon, Scribe and Formation are
+`not yet manageable` and are refused with `tool_not_manageable` and their
+own install command. `install --version <previous>` links a kept earlier
+version again. `upgrade` keeps the previous version and prints the tool's
+follow-up commands without running them; `upgrade --all` prints its plan
+and applies it only with `--confirm`. `uninstall` needs `--confirm` and
+never deletes a tool's own data directory.
 
 The command line's behaviour is the cw-kit's (`cw-cli`), shared by every
 Constellation CLI. A command displays a table on a terminal and
@@ -43,7 +97,7 @@ constellation --root <DIR> mcp
 ```
 
 Each tool is named after its command, with `_` between the words
-(`status`), takes the command's arguments as JSON fields, and returns what
+(`status`, `tool_install`), takes the command's arguments as JSON fields, and returns what
 the command prints with `--json`. When a successful call has warnings (an
 audit line that could not be written, or unreadable store records skipped on
 a read), the tool result carries them in a `warnings` field. A failure is a
@@ -69,6 +123,13 @@ kit's, then the CLI's own); `make goldens UPDATE=1` rewrites it:
 | `HOME` | The home directory; the default data directory is under it. | — | — |
 | `USER` | The user the environment claims, recorded as the self-reported actor; a claim, not an identity. | — | — |
 | `USERNAME` | The claimed user when the one above is unset, empty or not UTF-8, on every platform. | — | — |
+| `PATH` | Where tools are looked up; every program the CLI runs gets it. | — | — |
+| `ORBIT_ROOT` | Orbit's home directory, read to tell whether Orbit is set up. | ~/.orbit | — |
+| `CANON_ROOT` | Canon's home directory, read to tell whether Canon is set up. | ~/.canon | — |
+| `SCRIBE_ROOT` | Scribe's home directory, read to tell whether Scribe is set up. | ~/.scribe | — |
+| `FORMATION_HOME` | Formation's home directory, read to tell whether Formation is set up. | ~/.formation | — |
+| `CLAUDE_CONFIG_DIR` | Claude Code's folder; init links the guide skill into its skills/. | ~/.claude | — |
+| `CODEX_HOME` | Codex's folder; when it exists, init links the guide into ~/.agents/skills/. | ~/.codex | — |
 <!-- end generated -->
 
 Unset, the output format is `auto` (`--format auto|table|json`, `--json`),
@@ -80,17 +141,17 @@ reported once as a warning and logging stays at `warn`.
 The environment is read once at start. An empty variable counts as unset
 (`CONSTELLATION_LOG=` logs at `warn`).
 
-Records live in a SQLite database, `store.db`, under the data directory,
-with SQLite's `store.db-wal` and `store.db-shm` beside it. A mutating
+Records live in a SQLite database, `registry.db`, under the home directory,
+with SQLite's `registry.db-wal` and `registry.db-shm` beside it. A mutating
 command appends a start and outcome to the audit log,
 `audit.jsonl`; `.audit.lock` is its lock file. Every file is `0600` and the
-directory `0700` on Unix. Reading commands (`status`, and the example's
-list and show, and their MCP tools) create, rebuild and change no file
-(STD-01 R31): not the audit log, not `store.db-wal` or `store.db-shm`, and
+directory `0700` on Unix. Reading commands (`status`, `tool list` and
+`tool show`, and their MCP tools) create, rebuild and change no file
+(STD-01 R31): not the audit log, not `registry.db-wal` or `registry.db-shm`, and
 not their contents or modification times, in a directory you can write and
-in one you cannot. A write keeps `store.db-wal` and `store.db-shm` after it
+in one you cannot. A write keeps `registry.db-wal` and `registry.db-shm` after it
 ends, so a store this CLI wrote is readable. When the database exists but
-either file is missing (a copy of `store.db` alone, or a tool that removed
+either file is missing (a copy of `registry.db` alone, or a tool that removed
 them), a read is refused with `store_wal_unavailable` and the hint that the
 next write creates them, because a writer may exist and the main file alone
 may lack committed records; it does not read around them and does not create
@@ -112,9 +173,10 @@ reports a warning on stderr.
 
 Exit status is 0 on success, 1 when a command fails and 2 on a usage error;
 the kit maps each kind of failure to its code.
-If a file cannot be found, check the resolved data directory (`constellation
-status`) and use `--root <DIR>` to select a different one. If the CLI
+If a file cannot be found, check the resolved home directory (`status`
+prints it) and use `--root <DIR>` to select a different one. The guide's
+`references/recovery.md` lists each error code with its fix. If the CLI
 refuses a file's permissions, follow the remedy in the error. The store
 creates its own directories and files with owner-only modes on Unix. A read
-that fails with `store_wal_unavailable` found `store.db` without its
-`store.db-wal` or `store.db-shm`; a write creates them.
+that fails with `store_wal_unavailable` found `registry.db` without its
+`registry.db-wal` or `registry.db-shm`; a write creates them.
