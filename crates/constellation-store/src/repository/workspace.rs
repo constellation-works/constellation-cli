@@ -245,22 +245,6 @@ impl<'a> WorkspacesMut<'a> {
         Ok(())
     }
 
-    /// Forget every tool `id` uses.
-    ///
-    /// # Errors
-    ///
-    /// The store's typed `Error` when the statement fails.
-    pub fn clear_tools(&mut self, id: &WorkspaceId) -> std::result::Result<(), cw_base::Error> {
-        row::execute(
-            self.conn,
-            self.path,
-            "forget workspace tools in",
-            "DELETE FROM workspace_tool WHERE workspace_id = ?1",
-            params![id.as_str()],
-        )?;
-        Ok(())
-    }
-
     /// Record that `id` uses `tool.tool`, in `tool.state`.
     ///
     /// # Errors
