@@ -1,0 +1,5 @@
+schema = 1
+kind = "hub"
+summary = "An empty Hub with docs and a manifest"
+substitute = ["AGENTS.md", "README.md", "INDEX.md", "docs/README.md", "docs/domain/glossary.md"]
+next = []

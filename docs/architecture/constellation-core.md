@@ -99,6 +99,27 @@ app/                 Defines one app per subject; imports composition, host and 
     list.rs          the recorded plugins beside what the tool holds
     orbit.rs         orbit plugin list, add, upgrade and remove; never enable, grant or build
     rule/            version choice and compatibility, requested permissions, manifest comparison
+  hub/
+    mod.rs           Command, Outcome, the reports, Error, exec; HubApp; the engine node shares; inspect() for status
+    book.rs          every workspace, Hub, membership, dependency and binding, read once, with lookups
+    setup.rs         init and register: the seven converging steps, a dry run, a Hub's nodes restored
+    identity.rs      a workspace's id: its own file, the Hub's manifest, the registry, else minted
+    orbit.rs         orbit workspace list and init, run in the workspace; Orbit absent or not set up
+    file.rs          constellation.toml, the Hub's manifest entries and INDEX.md block, the Formation house file
+    update.rs        changed fields, a move, a rename, dependencies and tools, in the registry and the files
+    remove.rs        forget the rows and the Hub's manifest entry; files stay
+    report.rs        list, show and each workspace's checks and next steps, for status
+    rule.rs          cycles, the INDEX.md block, tool steps and their done markers
+  node/
+    mod.rs           Command, Outcome, exec; NodeApp over the hub engine with the node role
+  template/
+    mod.rs           Command, Outcome, the reports, Error, exec; TemplateApp; resolve() for setup
+    builtin.rs       constellation-hub and constellation-node, compiled in from templates/
+    register.rs      read a directory or a pinned Git commit into a read-only snapshot named by its digest
+    resolve.rs       a template by name, its snapshot re-hashed at every use; template_corrupt
+    report.rs        list and show; whether a source moved on
+    remove.rs        forget a registered template and its snapshot when nothing else names it
+    rule.rs          sources, reserved names, link escapes, placeholders, what could run later
   status/
     mod.rs           Command, Outcome, Report, Error, exec; StatusApp (nothing audited)
     show.rs          each app's part and steps, merged into one ordered next list
@@ -108,7 +129,7 @@ port/                Declares what the apps need from outside the registry; impo
   local.rs           the real ports, over the store's tree and constellation-system
 fake/                Provides fakes of every port for tests; imports host and port.
 next.rs              Defines one step of the `next` list and its order; imports no sibling modules.
-environment.rs       Captures the process environment once; imports no sibling modules.
+environment.rs       Captures the process environment once; imports host.
 composition.rs       Builds the runtime from the captured environment; imports host.
 ```
 

@@ -1,0 +1,144 @@
+//! The Orbit binding: which Orbit workspace sits at a path, found by
+//! asking Orbit (`orbit workspace list --json`), and `orbit workspace init`
+//! when it has none. Orbit's is the only tool command the CLI runs in a
+//! workspace; its id is kept only in the registry.
+
+use constellation_store::contract::{OrbitWorkspace, Tool};
+use constellation_system::Call;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::Error;
+use crate::app::tool::{self, ToolState};
+use crate::host::Host;
+
+/// How long an Orbit command may take.
+const DEADLINE: Duration = Duration::from_secs(30);
+
+/// The most bytes Orbit's workspace list may print.
+const LIST_LIMIT: usize = 4 * 1024 * 1024;
+
+/// Orbit as one command found it.
+#[derive(Clone, Debug)]
+pub(super) struct Orbit {
+    /// The program that runs, when one does.
+    pub(super) program: Option<PathBuf>,
+    /// How far it is set up.
+    pub(super) state: ToolState,
+    /// The command that moves it on.
+    pub(super) hint: Option<String>,
+}
+
+impl Orbit {
+    /// Orbit on this machine.
+    pub(super) fn find(host: &Host) -> Result<Self, cw_base::Error> {
+        let status = tool::status(host, Tool::Orbit).map_err(cw_base::Error::from)?;
+        Ok(Self {
+            program: (status.state != ToolState::Absent)
+                .then_some(status.path)
+                .flatten(),
+            state: status.state,
+            hint: status.next,
+        })
+    }
+
+    /// Refuse when Orbit cannot be used: not installed, or never set up.
+    pub(super) fn require(&self, role: &'static str) -> Result<&Path, Error> {
+        match (&self.program, self.state) {
+            (Some(program), ToolState::Ready) => Ok(program),
+            (Some(_), ToolState::Installed) => Err(Error::OrbitNotReady { role }),
+            (None, _) | (Some(_), ToolState::Absent) => Err(Error::OrbitAbsent {
+                role,
+                hint: self
+                    .hint
+                    .clone()
+                    .unwrap_or_else(|| String::from("constellation tool install orbit")),
+            }),
+        }
+    }
+
+    /// Every workspace Orbit knows; `Err` with a reason when it cannot say.
+    pub(super) fn list(&self, host: &Host) -> Result<Vec<OrbitWorkspace>, Error> {
+        let Some(program) = &self.program else {
+            return Err(Error::OrbitAbsent {
+                role: "workspace",
+                hint: String::from("constellation tool install orbit"),
+            });
+        };
+        let call = Call::new(program.as_os_str(), DEADLINE)
+            .arg("workspace")
+            .arg("list")
+            .arg("--json")
+            .stdout_limit(LIST_LIMIT);
+        let call = tool::orbit_env(host, call);
+        let reply = host.runner().run(&call)?;
+        if !reply.success() {
+            return Err(Error::OrbitFailed {
+                action: String::from("orbit workspace list --json"),
+                detail: reply.first_error_line().to_owned(),
+            });
+        }
+        Ok(constellation_store::orbit::parse_workspace_list(
+            &reply.stdout,
+        )?)
+    }
+
+    /// `orbit workspace init --name <name> --base-branch <branch>` in `dir`.
+    pub(super) fn init(
+        &self,
+        host: &Host,
+        dir: &Path,
+        name: &str,
+        branch: &str,
+    ) -> Result<(), Error> {
+        let program = self.require("workspace")?;
+        let call = Call::new(program.as_os_str(), DEADLINE)
+            .arg("workspace")
+            .arg("init")
+            .arg("--name")
+            .arg(name)
+            .arg("--base-branch")
+            .arg(branch)
+            .in_dir(dir);
+        let call = tool::orbit_env(host, call);
+        let reply = host.runner().run(&call)?;
+        if reply.success() {
+            Ok(())
+        } else {
+            let mut detail = reply.first_error_line().to_owned();
+            if detail.is_empty() {
+                detail = format!("exited {}", reply.code.unwrap_or(-1));
+            }
+            Err(Error::OrbitFailed {
+                action: format!("orbit workspace init --name {name} --base-branch {branch}"),
+                detail,
+            })
+        }
+    }
+}
+
+/// The Orbit workspace at `path` among `known`, comparing real paths.
+pub(super) fn at_path<'a>(
+    host: &Host,
+    known: &'a [OrbitWorkspace],
+    path: &Path,
+) -> Result<Option<&'a OrbitWorkspace>, cw_base::Error> {
+    let here = host
+        .tree()
+        .canonical(path)?
+        .unwrap_or_else(|| path.to_path_buf());
+    for found in known {
+        let Some(root) = &found.repo_root else {
+            continue;
+        };
+        let root = Path::new(root);
+        let real = host
+            .tree()
+            .canonical(root)?
+            .unwrap_or_else(|| root.to_path_buf());
+        if real == here {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}

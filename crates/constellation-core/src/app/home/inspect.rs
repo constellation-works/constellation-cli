@@ -9,7 +9,7 @@ use crate::composition::Ctx;
 use crate::next::{Next, Rank};
 
 /// The most bytes `config.toml` may hold.
-const CONFIG_LIMIT: u64 = 64 * 1024;
+pub(super) const CONFIG_LIMIT: u64 = 64 * 1024;
 
 /// The home directory's state, and the steps that would complete it.
 ///

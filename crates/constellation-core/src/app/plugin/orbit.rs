@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use super::Error;
 use crate::app::tool::{self, ToolState, ToolStatus};
-use crate::composition::APP;
-use crate::host::{Host, ORBIT_ROOT};
+use crate::host::Host;
 
 /// How long a question to Orbit may take.
 const QUESTION_DEADLINE: Duration = Duration::from_secs(30);
@@ -132,18 +131,11 @@ pub(super) fn remove(host: &Host, orbit: &Orbit, namespace: &PluginName) -> Resu
 /// A call to Orbit with the user's home and Orbit's root, which Orbit reads
 /// its own state from.
 fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Call {
-    let machine = host.machine();
     let mut call = Call::new(orbit.program.as_os_str(), deadline);
     for arg in args {
         call = call.arg(arg);
     }
-    if let Some(home) = machine.user_home() {
-        call = call.env("HOME", home.as_os_str());
-    }
-    if let Some(root) = machine.dir(&ORBIT_ROOT) {
-        call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
-    }
-    call
+    tool::orbit_env(host, call)
 }
 
 /// Run `call`, refusing a non-zero exit with Orbit's first line of error.

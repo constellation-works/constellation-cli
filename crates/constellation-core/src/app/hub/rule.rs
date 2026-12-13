@@ -1,0 +1,208 @@
+//! The workspace rules, pure: cycles of Hubs and of dependencies, places
+//! inside a Hub, the generated block of `INDEX.md`, and the commands the
+//! next steps print.
+
+use constellation_store::contract::{Dependency, ManifestNode, Membership, Tool, WorkspaceId};
+use std::path::{Component, Path, PathBuf};
+
+/// The line that opens `INDEX.md`'s generated block.
+pub(super) const INDEX_BEGIN: &str = "<!-- constellation:nodes:begin -->";
+
+/// The line that closes it.
+pub(super) const INDEX_END: &str = "<!-- constellation:nodes:end -->";
+
+/// The Formation house file, relative to a workspace.
+pub(super) const FORMATION_HOUSE: &str = "docs/domain/formation-house.md";
+
+/// What the Formation house file holds when the CLI writes it.
+pub(super) const FORMATION_HOUSE_TEXT: &str = "# Formation house file\n\nThis workspace's own \
+     choices for Formation shifts: who staffs them, how seats are named, the lessons kept. \
+     Empty until the first one is recorded.\n";
+
+/// The ids from `hub` up through its parents, `hub` first, stopping at a
+/// repeat.
+fn ancestors(memberships: &[Membership], hub: &WorkspaceId) -> Vec<WorkspaceId> {
+    let mut chain = vec![hub.clone()];
+    let mut current = hub.clone();
+    while let Some(parent) = memberships
+        .iter()
+        .find(|membership| membership.node_id == current)
+        .map(|membership| membership.hub_id.clone())
+    {
+        if chain.contains(&parent) {
+            break;
+        }
+        chain.push(parent.clone());
+        current = parent;
+    }
+    chain
+}
+
+/// When `node` joining `hub` would make a Hub its own ancestor: the chain
+/// from `node` round to itself.
+pub(super) fn hub_cycle(
+    memberships: &[Membership],
+    node: &WorkspaceId,
+    hub: &WorkspaceId,
+) -> Option<Vec<WorkspaceId>> {
+    let up = ancestors(memberships, hub);
+    let at = up.iter().position(|id| id == node)?;
+    let mut chain = vec![node.clone()];
+    chain.extend(up[..=at].iter().cloned());
+    Some(chain)
+}
+
+/// When `from` needing `to` would close a cycle: the chain from `from`
+/// round to itself.
+pub(super) fn dependency_cycle(
+    dependencies: &[Dependency],
+    from: &WorkspaceId,
+    to: &WorkspaceId,
+) -> Option<Vec<WorkspaceId>> {
+    if from == to {
+        return Some(vec![from.clone(), to.clone()]);
+    }
+    let mut stack: Vec<Vec<WorkspaceId>> = vec![vec![to.clone()]];
+    let mut seen: Vec<WorkspaceId> = Vec::new();
+    while let Some(path) = stack.pop() {
+        let Some(last) = path.last() else { continue };
+        if last == from {
+            let mut chain = vec![from.clone()];
+            chain.extend(path);
+            return Some(chain);
+        }
+        if seen.contains(last) {
+            continue;
+        }
+        seen.push(last.clone());
+        for next in dependencies
+            .iter()
+            .filter(|dependency| &dependency.workspace_id == last)
+        {
+            let mut longer = path.clone();
+            longer.push(next.depends_on.clone());
+            stack.push(longer);
+        }
+    }
+    None
+}
+
+/// `path` relative to `hub`, `/`-separated, when it sits inside it.
+pub(super) fn inside(hub: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(hub).ok()?;
+    if relative.as_os_str().is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = relative
+        .components()
+        .map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(parts.join("/"))
+}
+
+/// Where a manifest entry's relative `path` sits under `hub`, when it stays
+/// inside it.
+pub(super) fn under(hub: &Path, relative: &str) -> Option<PathBuf> {
+    let path = Path::new(relative);
+    path.components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+        .then(|| hub.join(path))
+}
+
+/// The generated block of `INDEX.md` for `nodes`, markers included.
+pub(super) fn index_block(nodes: &[ManifestNode]) -> String {
+    let mut block = format!("{INDEX_BEGIN}\n");
+    if nodes.is_empty() {
+        block.push_str("No nodes yet.\n");
+    } else {
+        block.push_str("| Node | Where | Remote |\n|---|---|---|\n");
+        for node in nodes {
+            let place = node.path.as_ref().map_or_else(
+                || String::from("elsewhere"),
+                |path| format!("[{path}]({path})"),
+            );
+            let remote = node.remote.as_deref().unwrap_or("-");
+            block.push_str(&format!("| {} | {place} | {remote} |\n", node.name));
+        }
+    }
+    block.push_str(INDEX_END);
+    block
+}
+
+/// `text` with its generated block replaced by `block`; `None` when it has
+/// no complete pair of markers.
+pub(super) fn splice_index(text: &str, block: &str) -> Option<String> {
+    let begin = text.find(INDEX_BEGIN)?;
+    let end_at = text[begin..].find(INDEX_END)? + begin;
+    let end = end_at + INDEX_END.len();
+    Some(format!("{}{block}{}", &text[..begin], &text[end..]))
+}
+
+/// A new `INDEX.md` for the Hub `name`, holding `block`.
+pub(super) fn new_index(name: &str, block: &str) -> String {
+    format!(
+        "# {name} index\n\nThe nodes of this Hub. The list between the markers is written by the \
+         `constellation` command.\n\n{block}\n"
+    )
+}
+
+/// `AGENTS.md` with a line naming the Formation house file added, or
+/// `None` when it names it already.
+pub(super) fn name_house_file(agents: &str) -> Option<String> {
+    if agents.contains(FORMATION_HOUSE) {
+        return None;
+    }
+    let mut text = agents.to_owned();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!(
+        "\n## Formation\n\nThis workspace's Formation house file is [{FORMATION_HOUSE}]({FORMATION_HOUSE}).\n"
+    ));
+    Some(text)
+}
+
+/// The files that count a tool's workspace step done, any one of them.
+pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
+    match tool {
+        Tool::Orbit => &[],
+        Tool::Scribe => &[".claude/scribe-init.json", ".codex/scribe-init.json"],
+        Tool::Canon => &["canon.toml"],
+        Tool::Formation => &[FORMATION_HOUSE],
+    }
+}
+
+/// The command that does a tool's workspace step, for the user.
+pub(super) fn tool_command(tool: Tool, path: &Path, update: &str) -> String {
+    match tool {
+        Tool::Orbit => format!("orbit workspace init --mcp    # in {}", path.display()),
+        Tool::Scribe => format!(
+            "scribe init --provider <claude-code|codex> --target {}",
+            path.display()
+        ),
+        Tool::Canon => format!(
+            "canon adopt <ids> --canon-url <url>    # in {}, then canon sync and canon check",
+            path.display()
+        ),
+        Tool::Formation => update.to_owned(),
+    }
+}
+
+/// `tools` without Orbit, which every workspace uses and none lists, in
+/// order and without repeats.
+pub(super) fn listed_tools(tools: impl IntoIterator<Item = Tool>) -> Vec<Tool> {
+    let mut out: Vec<Tool> = Vec::new();
+    for tool in tools {
+        if tool != Tool::Orbit && !out.contains(&tool) {
+            out.push(tool);
+        }
+    }
+    out.sort_by_key(|tool| Tool::ALL.iter().position(|known| known == tool));
+    out
+}

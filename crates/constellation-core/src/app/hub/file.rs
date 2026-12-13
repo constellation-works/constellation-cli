@@ -1,0 +1,203 @@
+//! The files a workspace carries that the CLI writes: its own
+//! `constellation.toml`, a Hub's `[[node]]` entries and the generated block
+//! of its `INDEX.md`, and the Formation house file.
+
+use constellation_store::contract::{Manifest, ManifestNode, ManifestTemplate, WorkspaceId};
+use constellation_store::manifest::{self, MANIFEST_FILE, MANIFEST_LIMIT};
+use constellation_store::tree::Change;
+use std::path::Path;
+
+use super::rule;
+use super::{FileChange, FileReport};
+use crate::host::Host;
+
+/// The most bytes `INDEX.md` or `AGENTS.md` may hold for the CLI to edit.
+const TEXT_LIMIT: u64 = 1024 * 1024;
+
+/// What [`sync_index`] does when the Hub has no `INDEX.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum IndexMissing {
+    /// Write a new one: the Hub is being made.
+    Create,
+    /// Leave it missing: the user removed it.
+    Leave,
+}
+
+/// The manifest in `dir`, or `None` when it has none.
+///
+/// # Errors
+///
+/// `manifest_invalid` when the file does not parse; the tree's errors.
+pub(super) fn read(host: &Host, dir: &Path) -> Result<Option<Manifest>, cw_base::Error> {
+    let path = dir.join(MANIFEST_FILE);
+    match host.tree().read_shared(&path, MANIFEST_LIMIT)? {
+        Some(text) => Ok(Some(manifest::parse_manifest(&path, &text)?)),
+        None => Ok(None),
+    }
+}
+
+/// What writing `bytes` at `path` would do, without writing.
+pub(super) fn planned(
+    host: &Host,
+    path: &Path,
+    bytes: &[u8],
+) -> Result<FileChange, cw_base::Error> {
+    Ok(match host.tree().read_shared(path, TEXT_LIMIT)? {
+        None => FileChange::WouldCreate,
+        Some(held) if held == bytes => FileChange::Unchanged,
+        Some(_) => FileChange::WouldKeep,
+    })
+}
+
+/// Write `found` as the manifest in `dir`: the CLI's own file, so it is
+/// rewritten when it differs.
+pub(super) fn write(
+    host: &Host,
+    dir: &Path,
+    found: &Manifest,
+    dry_run: bool,
+) -> Result<FileReport, cw_base::Error> {
+    let path = dir.join(MANIFEST_FILE);
+    let text = manifest::render_manifest(found);
+    let change = if dry_run {
+        match host.tree().read_shared(&path, MANIFEST_LIMIT)? {
+            None => FileChange::WouldCreate,
+            Some(held) if held == text.as_bytes() => FileChange::Unchanged,
+            Some(_) => FileChange::Replaced,
+        }
+    } else {
+        file_change(host.tree().write_shared(&path, text.as_bytes())?)
+    };
+    Ok(FileReport { path, change })
+}
+
+/// `change` as a file report's change.
+pub(super) fn file_change(change: Change) -> FileChange {
+    match change {
+        Change::Created => FileChange::Created,
+        Change::Replaced => FileChange::Replaced,
+        Change::Kept => FileChange::Kept,
+        Change::Unchanged | Change::Removed => FileChange::Unchanged,
+    }
+}
+
+/// `nodes` with `entry` in place of the entry of the same id, or added.
+pub(super) fn put_node(nodes: &mut Vec<ManifestNode>, entry: ManifestNode) {
+    match nodes.iter_mut().find(|node| node.id == entry.id) {
+        Some(slot) => *slot = entry,
+        None => nodes.push(entry),
+    }
+}
+
+/// `nodes` without the entry of `id`.
+pub(super) fn drop_node(nodes: &mut Vec<ManifestNode>, id: &WorkspaceId) {
+    nodes.retain(|node| &node.id != id);
+}
+
+/// `templates` with `entry` in place of the entry of the same name, or
+/// added.
+pub(super) fn put_template(templates: &mut Vec<ManifestTemplate>, entry: ManifestTemplate) {
+    match templates.iter_mut().find(|found| found.name == entry.name) {
+        Some(slot) => *slot = entry,
+        None => templates.push(entry),
+    }
+}
+
+/// Rewrite the generated block of the Hub's `INDEX.md` from its manifest.
+/// A missing file is created only for [`IndexMissing::Create`]; one
+/// without the markers is left alone.
+pub(super) fn sync_index(
+    host: &Host,
+    hub_dir: &Path,
+    found: &Manifest,
+    missing: IndexMissing,
+    dry_run: bool,
+) -> Result<Option<FileReport>, cw_base::Error> {
+    let path = hub_dir.join("INDEX.md");
+    let block = rule::index_block(&found.nodes);
+    let text = match host.tree().read_shared(&path, TEXT_LIMIT)? {
+        Some(held) => {
+            let held = String::from_utf8_lossy(&held).into_owned();
+            match rule::splice_index(&held, &block) {
+                Some(text) => text,
+                None => return Ok(None),
+            }
+        }
+        None if missing == IndexMissing::Create => {
+            rule::new_index(found.workspace.name.as_str(), &block)
+        }
+        None => return Ok(None),
+    };
+    let change = if dry_run {
+        match host.tree().read_shared(&path, TEXT_LIMIT)? {
+            None => FileChange::WouldCreate,
+            Some(held) if held == text.as_bytes() => FileChange::Unchanged,
+            Some(_) => FileChange::Replaced,
+        }
+    } else {
+        file_change(host.tree().write_shared(&path, text.as_bytes())?)
+    };
+    Ok(Some(FileReport { path, change }))
+}
+
+/// Write the Formation house file when it is missing, and name it in
+/// `AGENTS.md` when that file is there and does not name it.
+pub(super) fn formation_house(
+    host: &Host,
+    dir: &Path,
+    dry_run: bool,
+) -> Result<Vec<FileReport>, cw_base::Error> {
+    let mut out = Vec::new();
+    let house = dir.join(rule::FORMATION_HOUSE);
+    let change = if dry_run {
+        planned(host, &house, rule::FORMATION_HOUSE_TEXT.as_bytes())?
+    } else {
+        if let Some(parent) = house.parent() {
+            host.tree().ensure_shared_dir(parent)?;
+        }
+        file_change(host.tree().create_shared(
+            &house,
+            rule::FORMATION_HOUSE_TEXT.as_bytes(),
+            false,
+        )?)
+    };
+    out.push(FileReport {
+        path: house,
+        change,
+    });
+    let agents = dir.join("AGENTS.md");
+    // A link (AGENTS.md is often one to CLAUDE.md) is left alone.
+    let regular = matches!(
+        host.tree().entry(&agents)?,
+        constellation_store::tree::Entry::File { .. }
+    );
+    if regular
+        && let Some(held) = host.tree().read_shared(&agents, TEXT_LIMIT)?
+        && let Some(text) = rule::name_house_file(&String::from_utf8_lossy(&held))
+    {
+        let change = if dry_run {
+            FileChange::Replaced
+        } else {
+            file_change(host.tree().write_shared(&agents, text.as_bytes())?)
+        };
+        out.push(FileReport {
+            path: agents,
+            change,
+        });
+    }
+    Ok(out)
+}
+
+/// Whether any of `markers` is in `dir`.
+pub(super) fn any_present(
+    host: &Host,
+    dir: &Path,
+    markers: &[&str],
+) -> Result<bool, cw_base::Error> {
+    for marker in markers {
+        if host.tree().entry(&dir.join(marker))? != constellation_store::tree::Entry::Missing {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}

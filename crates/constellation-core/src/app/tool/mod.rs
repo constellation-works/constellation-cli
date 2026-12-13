@@ -15,12 +15,13 @@ mod uninstall;
 mod upgrade;
 
 use constellation_store::contract::{Tool, Version};
+use constellation_system::Call;
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::PathBuf;
 
-use crate::composition::{Ctx, Runtime};
-use crate::host::Host;
+use crate::composition::{APP, Ctx, Runtime};
+use crate::host::{Host, ORBIT_ROOT};
 use crate::next::{Next, Rank};
 use install::Mode;
 use rule::Owner;
@@ -584,7 +585,8 @@ pub fn exec(runtime: &Runtime, origin: &Origin, command: Command) -> Finished<Ou
 }
 
 /// One tool as found on this machine, for another app: the `plugin` app
-/// reads Orbit's version and program from it. Runs only `<tool> --version`.
+/// reads Orbit's version and program from it, the `hub` app whether a tool
+/// is installed. Runs only `<tool> --version`.
 ///
 /// # Errors
 ///
@@ -623,6 +625,19 @@ pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(Vec<ToolStatus>, Vec<Next>), Err
         next.push(Next::new(rank, command.clone(), why));
     }
     Ok((tools, next))
+}
+
+/// `call` with the user's home and Orbit's root, which Orbit reads its own
+/// state from: every call to Orbit's own commands carries them.
+pub(crate) fn orbit_env(host: &Host, mut call: Call) -> Call {
+    let machine = host.machine();
+    if let Some(home) = machine.user_home() {
+        call = call.env("HOME", home.as_os_str());
+    }
+    if let Some(root) = machine.dir(&ORBIT_ROOT) {
+        call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
+    }
+    call
 }
 
 /// Every tool, in order.

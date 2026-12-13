@@ -1,0 +1,5 @@
+schema = 1
+kind = "node"
+summary = "A repository with agent guide and docs"
+substitute = ["AGENTS.md", "README.md", "docs/README.md"]
+next = []

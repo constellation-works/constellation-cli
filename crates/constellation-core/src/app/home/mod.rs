@@ -238,3 +238,20 @@ fn bin_on_path(host: &Host) -> bool {
     let bin = host.machine().bin_dir();
     host.machine().search_path().contains(&bin)
 }
+
+/// The user's choices in `config.toml`, or the defaults when there is none:
+/// what new workspaces get unless a flag says otherwise.
+///
+/// # Errors
+///
+/// `config_invalid` when the file is there and is not a config.
+pub(crate) fn config(host: &Host) -> Result<constellation_store::contract::Config, cw_base::Error> {
+    let path = host
+        .machine()
+        .home()
+        .join(constellation_store::config::CONFIG_FILE);
+    match host.tree().read_file(&path, inspect::CONFIG_LIMIT)? {
+        Some(text) => constellation_store::config::parse_config(&path, &text),
+        None => Ok(constellation_store::contract::Config::default()),
+    }
+}

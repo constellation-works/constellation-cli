@@ -13,6 +13,7 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 
 use crate::app::home::HomeStatus;
+use crate::app::hub::WorkspaceDetail;
 use crate::app::plugin::PluginsStatus;
 use crate::app::tool::ToolStatus;
 use crate::composition::{Ctx, Runtime};
@@ -22,7 +23,8 @@ use crate::next::Next;
 /// What the `status` app can be asked to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Report the home directory, the tools and the next steps.
+    /// Report the home directory, the tools, the Hubs and nodes, and the
+    /// next steps.
     Show,
 }
 
@@ -53,6 +55,10 @@ pub struct Report {
     pub tools: Vec<ToolStatus>,
     /// The plugin catalogs and the plugins this CLI installed.
     pub plugins: PluginsStatus,
+    /// Every Hub, with its nodes and their checks.
+    pub hubs: Vec<WorkspaceDetail>,
+    /// Every workspace in no Hub.
+    pub unattached: Vec<WorkspaceDetail>,
     /// What to run next, what unblocks the most first.
     pub next: Vec<Next>,
 }

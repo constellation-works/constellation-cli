@@ -1,0 +1,367 @@
+//! `template register`: read a source once, check it, and keep it as a
+//! read-only snapshot named by its digest. A Git source is pinned to a full
+//! commit. The source is read again only with `--refresh`.
+
+use constellation_store::contract::{
+    Digest, MANIFEST_SCHEMA, Registration, SnapshotRecord, Template, TemplateKind, TemplateManifest,
+};
+use constellation_store::digest::TOOL_OWNED;
+use constellation_store::manifest::{self, MANIFEST_FILE, MANIFEST_LIMIT};
+use constellation_store::tree::{Entry as TreeEntry, WalkedKind};
+use std::path::{Path, PathBuf};
+
+use super::resolve::{record_path, snapshot_dir};
+use super::rule::{self, Source};
+use super::{Error, RegisterReport, RegisterRequest, RegisterResult};
+use crate::composition::Ctx;
+use crate::host::Host;
+
+/// The tree read from a source, checked and hashed.
+struct Read {
+    /// Where the tree is now: the source directory, or a staged clone.
+    root: PathBuf,
+    /// The reference a Git source was resolved from.
+    reference: Option<String>,
+    /// The commit a Git source was pinned to.
+    revision: Option<String>,
+    /// What it makes.
+    kind: TemplateKind,
+    /// What it is for.
+    summary: Option<String>,
+    /// Its digest.
+    digest: Digest,
+    /// The top-level directories left out.
+    excluded: Vec<String>,
+}
+
+/// Register `request.name` from `request.source`.
+pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<RegisterReport, Error> {
+    let host = ctx.state();
+    if rule::reserved(request.name.as_str()) {
+        return Err(Error::NameReserved { name: request.name });
+    }
+    if let Some(subdir) = &request.subdir
+        && !rule::subdir_ok(subdir)
+    {
+        return Err(Error::BadSubdir {
+            subdir: subdir.clone(),
+        });
+    }
+    if let Some(revision) = &request.revision
+        && !rule::is_commit(revision)
+    {
+        return Err(Error::BadRevision {
+            revision: revision.clone(),
+        });
+    }
+    let machine = host.machine();
+    let source = rule::parse_source(&request.source, machine.cwd(), machine.user_home())
+        .ok_or_else(|| Error::RelativeSource {
+            source_text: request.source.clone(),
+        })?;
+    let recorded = source.recorded();
+    let existing = host.store().read()?.templates().get(&request.name)?;
+    if let Some(row) = &existing {
+        if row.source != recorded || row.subdir != request.subdir {
+            let mut existing = row.source.clone();
+            if let Some(subdir) = &row.subdir {
+                existing.push_str(&format!(" (--subdir {subdir})"));
+            }
+            return Err(Error::SourceDiffers {
+                name: request.name,
+                existing,
+            });
+        }
+        if !request.refresh {
+            return unchanged(host, row, &source);
+        }
+    }
+
+    let staging = host
+        .machine()
+        .staging_dir()
+        .join("templates")
+        .join(host.mint_id(ctx.now())?.as_str());
+    let outcome = read_source(host, &source, &request, &staging)
+        .and_then(|read| store(ctx, &request, existing.as_ref(), &recorded, read));
+    if matches!(host.tree().entry(&staging)?, TreeEntry::Dir) {
+        host.tree().remove_tree(&staging)?;
+    }
+    outcome
+}
+
+/// The report for a name already registered from this source: a directory
+/// source is hashed to say whether it has moved on.
+fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterReport, Error> {
+    let source_changed = match source {
+        Source::Dir(dir) => {
+            let root = row
+                .subdir
+                .as_ref()
+                .map_or_else(|| dir.clone(), |sub| dir.join(sub));
+            match host.tree().entry(&root)? {
+                TreeEntry::Dir => {
+                    Some(host.tree().tree_digest(&root, TOOL_OWNED)?.digest != row.digest)
+                }
+                TreeEntry::Missing
+                | TreeEntry::File { .. }
+                | TreeEntry::Link { .. }
+                | TreeEntry::Other => None,
+            }
+        }
+        Source::Git { .. } => None,
+    };
+    Ok(RegisterReport {
+        name: row.name.clone(),
+        kind: row.kind,
+        source: row.source.clone(),
+        subdir: row.subdir.clone(),
+        reference: row.reference.clone(),
+        revision: row.revision.clone(),
+        digest: row.digest.clone(),
+        snapshot: snapshot_dir(host, &row.digest),
+        result: RegisterResult::Unchanged,
+        source_changed,
+        excluded: Vec::new(),
+    })
+}
+
+/// Read the source into a checked tree: a directory as it is, a Git
+/// source cloned into `staging` at its pinned commit.
+fn read_source(
+    host: &Host,
+    source: &Source,
+    request: &RegisterRequest,
+    staging: &Path,
+) -> Result<Read, Error> {
+    let (base, reference, revision) = match source {
+        Source::Dir(dir) => (dir.clone(), None, None),
+        Source::Git { url, reference } => {
+            host.tree()
+                .ensure_dir(staging.parent().unwrap_or(staging))?;
+            let pinned = request
+                .revision
+                .clone()
+                .or_else(|| reference.clone().filter(|named| rule::is_commit(named)));
+            let commit = match &pinned {
+                Some(commit) => {
+                    host.repository().fetch_commit(url, staging, commit)?;
+                    commit.clone()
+                }
+                None => host
+                    .repository()
+                    .clone_at(url, staging, reference.as_deref())?,
+            };
+            let reference = reference
+                .clone()
+                .filter(|named| Some(named) != pinned.as_ref());
+            (staging.to_path_buf(), reference, Some(commit))
+        }
+    };
+    let root = match &request.subdir {
+        Some(subdir) => base.join(subdir),
+        None => base,
+    };
+    if !matches!(host.tree().entry(&root)?, TreeEntry::Dir) {
+        return Err(Error::SourceMissing { path: root });
+    }
+    let walk = host.tree().walk(&root, TOOL_OWNED)?;
+    let mut declared: Option<TemplateManifest> = None;
+    for entry in &walk.entries {
+        if entry.path == MANIFEST_FILE {
+            return Err(Error::HoldsIdentity {
+                source_text: source.recorded(),
+            });
+        }
+        match &entry.kind {
+            WalkedKind::Link { target } if rule::link_escapes(&entry.path, target) => {
+                return Err(Error::LinkEscapes {
+                    entry: entry.path.clone(),
+                    target: target.clone(),
+                });
+            }
+            WalkedKind::File { .. } if entry.path == manifest::TEMPLATE_MANIFEST_FILE => {
+                let path = root.join(&entry.path);
+                let text = host
+                    .tree()
+                    .read_shared(&path, MANIFEST_LIMIT)?
+                    .unwrap_or_default();
+                declared = Some(manifest::parse_template_manifest(&path, &text)?);
+            }
+            WalkedKind::Dir | WalkedKind::File { .. } | WalkedKind::Link { .. } => {}
+        }
+    }
+    let kind = match (request.kind, declared.as_ref().and_then(|found| found.kind)) {
+        (Some(given), Some(declared)) if given != declared => {
+            return Err(Error::KindConflict { given, declared });
+        }
+        (Some(kind), _) | (None, Some(kind)) => kind,
+        (None, None) => return Err(Error::KindMissing),
+    };
+    let summary = request
+        .summary
+        .clone()
+        .or_else(|| declared.and_then(|found| found.summary));
+    let hashed = host.tree().tree_digest(&root, TOOL_OWNED)?;
+    if let Some(expected) = &request.digest
+        && expected != &hashed.digest
+    {
+        return Err(Error::DigestMismatch {
+            expected: expected.clone(),
+            actual: hashed.digest,
+        });
+    }
+    Ok(Read {
+        root,
+        reference,
+        revision,
+        kind,
+        summary,
+        digest: hashed.digest,
+        excluded: hashed.excluded,
+    })
+}
+
+/// Keep the checked tree as a snapshot, record it beside the snapshot and
+/// in the registry, and delete a snapshot the refresh orphaned.
+fn store(
+    ctx: &Ctx<'_>,
+    request: &RegisterRequest,
+    existing: Option<&Template>,
+    recorded: &str,
+    read: Read,
+) -> Result<RegisterReport, Error> {
+    let host = ctx.state();
+    let dir = snapshot_dir(host, &read.digest);
+    let refresh = existing.is_some();
+    let report = RegisterReport {
+        name: request.name.clone(),
+        kind: read.kind,
+        source: recorded.to_owned(),
+        subdir: request.subdir.clone(),
+        reference: read.reference.clone(),
+        revision: read.revision.clone(),
+        digest: read.digest.clone(),
+        snapshot: dir.clone(),
+        result: match (refresh, request.dry_run) {
+            (false, false) => RegisterResult::Registered,
+            (true, false) => RegisterResult::Refreshed,
+            (false, true) => RegisterResult::WouldRegister,
+            (true, true) => RegisterResult::WouldRefresh,
+        },
+        source_changed: existing.map(|row| row.digest != read.digest),
+        excluded: read.excluded.clone(),
+    };
+    if request.dry_run {
+        return Ok(report);
+    }
+
+    host.tree().ensure_dir(&host.machine().templates_dir())?;
+    // A snapshot of this digest that no longer hashes to it is damaged:
+    // this read replaces it.
+    if matches!(host.tree().entry(&dir)?, TreeEntry::Dir)
+        && host.tree().tree_digest(&dir, TOOL_OWNED)?.digest != read.digest
+    {
+        host.tree().remove_tree(&dir)?;
+    }
+    host.tree().store_snapshot(&read.root, &dir, TOOL_OWNED)?;
+    let stored = host.tree().tree_digest(&dir, TOOL_OWNED)?.digest;
+    if stored != read.digest {
+        host.tree().remove_tree(&dir)?;
+        return Err(Error::Corrupt {
+            name: request.name.to_string(),
+            expected: read.digest,
+            actual: stored,
+        });
+    }
+    let now = ctx.now();
+    let row = Template {
+        name: request.name.clone(),
+        kind: read.kind,
+        source: recorded.to_owned(),
+        subdir: request.subdir.clone(),
+        reference: read.reference,
+        revision: read.revision,
+        digest: read.digest,
+        summary: read.summary,
+        registered_at: now,
+    };
+    write_record(host, &row)?;
+    host.store().write(|tx| tx.templates().put(&row))?;
+    if let Some(old) = existing
+        && old.digest != row.digest
+    {
+        forget(host, old)?;
+    }
+    Ok(report)
+}
+
+/// Add `row`'s name to the record beside its snapshot.
+fn write_record(host: &Host, row: &Template) -> Result<(), Error> {
+    let path = record_path(host, &row.digest);
+    let mut record = read_record(host, &row.digest)?.unwrap_or(SnapshotRecord {
+        schema: MANIFEST_SCHEMA,
+        digest: row.digest.clone(),
+        registrations: Vec::new(),
+    });
+    record.registrations.retain(|entry| entry.name != row.name);
+    record.registrations.push(Registration {
+        name: row.name.clone(),
+        kind: row.kind,
+        source: row.source.clone(),
+        subdir: row.subdir.clone(),
+        reference: row.reference.clone(),
+        revision: row.revision.clone(),
+        summary: row.summary.clone(),
+        registered_at: row.registered_at,
+    });
+    record
+        .registrations
+        .sort_by(|left, right| left.name.cmp(&right.name));
+    let text = manifest::render_snapshot_record(&record)?;
+    host.tree().write_file(&path, text.as_bytes())?;
+    Ok(())
+}
+
+/// The record beside the snapshot of `digest`, if one is there.
+pub(super) fn read_record(host: &Host, digest: &Digest) -> Result<Option<SnapshotRecord>, Error> {
+    let path = record_path(host, digest);
+    match host.tree().read_file(&path, MANIFEST_LIMIT)? {
+        Some(text) => Ok(Some(manifest::parse_snapshot_record(&path, &text)?)),
+        None => Ok(None),
+    }
+}
+
+/// Take `old`'s name off the record beside its snapshot, and delete the
+/// snapshot and its record when no name points at it any more. Returns
+/// whether the snapshot was deleted.
+pub(super) fn forget(host: &Host, old: &Template) -> Result<bool, Error> {
+    let path = record_path(host, &old.digest);
+    let others: Vec<Registration> = read_record(host, &old.digest)?
+        .map(|record| record.registrations)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| entry.name != old.name)
+        .collect();
+    let still_named = !others.is_empty()
+        || host
+            .store()
+            .read()?
+            .templates()
+            .all()?
+            .iter()
+            .any(|row| row.digest == old.digest && row.name != old.name);
+    if still_named {
+        let record = SnapshotRecord {
+            schema: MANIFEST_SCHEMA,
+            digest: old.digest.clone(),
+            registrations: others,
+        };
+        let text = manifest::render_snapshot_record(&record)?;
+        host.tree().write_file(&path, text.as_bytes())?;
+        return Ok(false);
+    }
+    host.tree().remove_tree(&snapshot_dir(host, &old.digest))?;
+    host.tree().remove_file(&path)?;
+    Ok(true)
+}

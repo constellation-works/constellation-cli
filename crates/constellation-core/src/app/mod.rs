@@ -10,11 +10,17 @@
 //! one store write. There is no `app/common`, `app/shared` or `app/util`:
 //! code two apps need goes to the lower app.
 //!
-//! From lowest: `home` (the home directory), `tool` (the four tools), and
-//! `status`, which asks each of the others for its part.
+//! From lowest: `home` (the home directory), `tool` (the four tools),
+//! `template` (the trees `init` copies), `hub` (Hubs, and the workspace
+//! engine nodes share: identity, manifests, the Orbit binding and the setup
+//! steps), `node` (workspaces in a Hub), and `status`, which asks each of
+//! the others for its part.
 
 pub mod catalog;
 pub mod home;
+pub mod hub;
+pub mod node;
 pub mod plugin;
 pub mod status;
+pub mod template;
 pub mod tool;
