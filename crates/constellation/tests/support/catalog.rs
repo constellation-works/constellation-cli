@@ -25,13 +25,18 @@ pub const ACME_URL: &str = "https://example.com/acme/plugins.git";
 pub const WRONG_DIGEST: &str =
     "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
-/// The stand-in `git`: the real Git, with the two addresses rewritten.
+/// The template repository's address the help and the docs use.
+pub const TEMPLATES_URL: &str = "https://example.com/acme/templates.git";
+
+/// The stand-in `git`: the real Git, with the documented addresses
+/// rewritten.
 const GIT: &str = r#"#!/bin/sh
 for dir in /usr/bin /bin /usr/local/bin /opt/homebrew/bin; do
   if [ -x "$dir/git" ]; then
     exec "$dir/git" \
       -c "url.file://@CATALOGS@/official.insteadOf=@OFFICIAL@" \
-      -c "url.file://@CATALOGS@/acme.insteadOf=@ACME@" "$@"
+      -c "url.file://@CATALOGS@/acme.insteadOf=@ACME@" \
+      -c "url.file://@CATALOGS@/templates.insteadOf=@TEMPLATES@" "$@"
   fi
 done
 echo "git: not found" >&2
@@ -39,7 +44,9 @@ exit 127
 "#;
 
 /// The stand-in `orbit`: reports its version, keeps the plugins it holds
-/// in `plugins.json` beside its log, and records every call in `calls.log`.
+/// in `plugins.json` and the workspaces it made in `workspaces.tsv` beside
+/// its log, fails `workspace init` while a `fail-init` file is there, and
+/// records every call in `calls.log`.
 const ORBIT: &str = r#"#!/bin/sh
 state='@STATE@'
 printf '%s\n' "$*" >> "$state/calls.log"
@@ -57,6 +64,20 @@ case "$1 $2" in
     version=$(sed -n 's/^  version: *//p' "$4/.orbit-plugin/plugin.yaml" | head -n 1)
     printf '[{"name":"%s","version":"%s","source":"%s"}]\n' "$3" "$version" "$4" > "$state/plugins.json" ;;
   "plugin remove") rm -f "$state/plugins.json" ;;
+  "workspace list")
+    printf '['; sep=''
+    if [ -f "$state/workspaces.tsv" ]; then
+      while IFS='	' read -r name root; do
+        printf '%s{"id":"ws_%s","name":"%s","repo_root":"%s"}' "$sep" "$name" "$name" "$root"
+        sep=','
+      done < "$state/workspaces.tsv"
+    fi
+    echo ']' ;;
+  "workspace init")
+    if [ -f "$state/fail-init" ]; then echo "error: base branch main does not exist" >&2; exit 1; fi
+    name=''
+    while [ $# -gt 0 ]; do [ "$1" = '--name' ] && name="$2"; shift; done
+    printf '%s\t%s\n' "$name" "$PWD" >> "$state/workspaces.tsv" ;;
   *) echo "orbit: unexpected $*" >&2; exit 2 ;;
 esac
 "#;
@@ -168,10 +189,21 @@ impl Fixture {
 
     /// The documented catalogs: the official one (listing acme, and offering
     /// `release-notes` 2.0.1) and acme (offering `release-notes` 1.2.0),
-    /// served at their addresses by the stand-in `git`. Returns the
-    /// official plugin's digest.
+    /// and the documented template repository, served at their addresses
+    /// by the stand-in `git`. Returns the official plugin's digest.
     pub fn publish_catalogs(&self) -> String {
         let catalogs = self.elsewhere("catalogs/x").with_file_name("");
+        self.repository(
+            &catalogs.join("templates"),
+            &[
+                (
+                    "constellation-template.toml",
+                    "schema = 1\nkind = \"node\"\nsummary = \"A service\"\nsubstitute = [\"README.md\"]\n",
+                    false,
+                ),
+                ("README.md", "# {{name}}\n", false),
+            ],
+        );
         let (official_source, official_rev) =
             self.plugin_source("official-notes", "release-notes", "2.0.1");
         let official_digest = self.digest_of(&official_source, &official_rev);
@@ -230,7 +262,8 @@ impl Fixture {
             &git,
             GIT.replace("@CATALOGS@", catalogs.to_str().unwrap())
                 .replace("@OFFICIAL@", OFFICIAL_URL)
-                .replace("@ACME@", ACME_URL),
+                .replace("@ACME@", ACME_URL)
+                .replace("@TEMPLATES@", TEMPLATES_URL),
         )
         .unwrap();
         fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();

@@ -1,0 +1,19 @@
+Show one node, what it needs, what needs it and its checks
+
+Usage: constellation node show [OPTIONS] <NODE>
+
+Arguments:
+  <NODE>  The node's name or id
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation node show toolkit
+  constellation node show toolkit --json

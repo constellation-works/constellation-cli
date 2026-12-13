@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use super::error::report;
 use super::payload::{Output, Payload};
 use crate::error;
-use crate::output::{catalog, init, plugin, status, tool};
+use crate::output::{catalog, init, plugin, status, template, tool, workspace};
 
 /// Render a command's outcome and return the process exit code: 0, or the
 /// code the failure's kind calls for, from the kit (STD-01 R20).
@@ -62,6 +62,18 @@ fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, output: &Output) -> Result<()
             sink.emit_text(&json, |_| plugin::uninstall_text(uninstall))
         }
         Payload::PluginList(list) => sink.emit_text(&json, |_| plugin::list_text(list)),
+        Payload::Setup(setup) => sink.emit_text(&json, |_| workspace::setup_text(setup)),
+        Payload::Hubs(hubs) => sink.emit(&json, |_| workspace::hub_table(hubs)),
+        Payload::Nodes(nodes) => sink.emit(&json, |_| workspace::node_table(nodes)),
+        Payload::Workspace(detail) => sink.emit_text(&json, |_| workspace::detail_text(detail)),
+        Payload::Update(update) => sink.emit_text(&json, |_| workspace::update_text(update)),
+        Payload::Remove(remove) => sink.emit_text(&json, |_| workspace::remove_text(remove)),
+        Payload::Templates(templates) => sink.emit(&json, |_| template::list_table(templates)),
+        Payload::Template(detail) => sink.emit_text(&json, |_| template::detail_text(detail)),
+        Payload::TemplateRegister(report) => {
+            sink.emit_text(&json, |_| template::register_text(report))
+        }
+        Payload::TemplateRemove(report) => sink.emit_text(&json, |_| template::remove_text(report)),
     };
 
     emitted

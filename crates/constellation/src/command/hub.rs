@@ -1,0 +1,422 @@
+//! The `hub` noun: its subcommands, their flags and help, and their
+//! handlers. A handler maps the parsed arguments to the `hub` app's
+//! `Command`, calls `app::hub::exec`, and turns the `Outcome` into a
+//! payload (STD-02 R2); rendering happens later, in `output`.
+
+use clap::{Args, Subcommand};
+use constellation_core::app::hub::{self, Outcome, SetupRequest, UpdateRequest};
+use constellation_core::contract::{DivisionName, Label, Tool, WorkspaceName};
+use constellation_core::{AuditWarning, Error, Origin, Runtime};
+use cw_mcp::schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::command::common::{input, workspace};
+use crate::command::tool::{ToolName, tool_parser};
+use crate::output::{HubRowPayload, Output, Payload};
+
+pub(super) const HUB_EXAMPLES: &str = "\
+Examples:
+  constellation hub init workshop
+  constellation hub register ~/workshop
+  constellation hub list
+  constellation hub show workshop
+  constellation hub update workshop --description \"Tools and their docs\"";
+
+const INIT_EXAMPLES: &str = "\
+Examples:
+  constellation hub init workshop
+  constellation hub init fieldnotes --division research --description \"Field notes\"
+  constellation hub init sandbox --without-orbit
+  constellation hub init gallery --template constellation-hub --dry-run
+
+Makes the directory, runs git init, copies the template, writes
+constellation.toml and binds Orbit. Nothing is committed. Run again to finish
+a Hub that stopped part-way.";
+
+const REGISTER_EXAMPLES: &str = "\
+Examples:
+  constellation hub register ~/fieldnotes --dry-run
+  constellation hub register ~/workshop
+
+Writes only constellation.toml, when none is there, and adopts Orbit's
+workspace at the path. The nodes its manifest lists are registered too. A
+copied directory takes --new-id.";
+
+const LIST_EXAMPLES: &str = "\
+Examples:
+  constellation hub list
+  constellation hub list --division research --json";
+
+const SHOW_EXAMPLES: &str = "\
+Examples:
+  constellation hub show workshop
+  constellation hub show fieldnotes --json";
+
+const UPDATE_EXAMPLES: &str = "\
+Examples:
+  constellation hub update workshop --description \"Tools and their docs\"
+  constellation hub update fieldnotes --division field --dry-run
+  constellation hub update fieldnotes --label season=spring";
+
+const REMOVE_EXAMPLES: &str = "\
+Examples:
+  constellation hub remove sandbox --dry-run
+  constellation hub remove sandbox --confirm
+
+Forgets the registry rows; files, constellation.toml and Orbit's workspace
+stay, so hub register restores the same id.";
+
+/// Verbs on the `hub` noun.
+#[derive(Debug, Subcommand)]
+pub(crate) enum HubCommand {
+    /// Make a new Hub from a template, or finish one that stopped part-way
+    #[command(after_help = INIT_EXAMPLES)]
+    Init(Box<HubInitArgs>),
+    /// Adopt an existing directory as a Hub
+    #[command(after_help = REGISTER_EXAMPLES)]
+    Register(Box<HubRegisterArgs>),
+    /// List the Hubs
+    #[command(after_help = LIST_EXAMPLES)]
+    List(HubListArgs),
+    /// Show one Hub, its nodes and its checks
+    #[command(after_help = SHOW_EXAMPLES)]
+    Show(HubShowArgs),
+    /// Change a Hub's fields or add tools
+    #[command(after_help = UPDATE_EXAMPLES)]
+    Update(Box<HubUpdateArgs>),
+    /// Forget a Hub; its files stay
+    #[command(after_help = REMOVE_EXAMPLES)]
+    Remove(HubRemoveArgs),
+}
+
+/// Arguments to `hub init`, and the `hub_init` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubInitArgs {
+    /// The Hub's name: lowercase letters, digits and hyphens
+    #[arg(value_name = "NAME")]
+    #[serde(deserialize_with = "input::parsed")]
+    #[schemars(with = "String")]
+    pub(crate) name: WorkspaceName,
+
+    /// Where to make it [default: ./<NAME>]
+    #[arg(long, value_name = "DIR")]
+    #[serde(default)]
+    pub(crate) path: Option<String>,
+
+    /// The template to copy [default: defaults.hub_template, constellation-hub]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default)]
+    pub(crate) template: Option<String>,
+
+    /// A tool the Hub uses besides Orbit; repeat for more [default: defaults.tools]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<ToolName>")]
+    pub(crate) tool: Vec<Tool>,
+
+    /// The Hub's division; an unknown one is created [default: none]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) division: Option<DivisionName>,
+
+    /// Identify the Hub now and bind Orbit later [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) without_orbit: bool,
+
+    /// What the Hub is for [default: empty]
+    #[arg(long, value_name = "TEXT")]
+    #[serde(default)]
+    pub(crate) description: Option<String>,
+
+    /// Its Git remote [default: empty]
+    #[arg(long, value_name = "URL")]
+    #[serde(default)]
+    pub(crate) remote: Option<String>,
+
+    /// Its base branch [default: defaults.branch, main]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default)]
+    pub(crate) branch: Option<String>,
+
+    /// A key=value label; repeat for more [default: none]
+    #[arg(long, value_name = "KEY=VALUE")]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<String>")]
+    pub(crate) label: Vec<Label>,
+
+    /// List every file and step and write nothing [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) dry_run: bool,
+}
+
+impl From<HubInitArgs> for hub::Command {
+    fn from(args: HubInitArgs) -> Self {
+        Self::Init(Box::new(SetupRequest {
+            name: Some(args.name),
+            path: args.path,
+            template: args.template,
+            division: args.division,
+            description: args.description,
+            remote: args.remote,
+            branch: args.branch,
+            labels: args.label,
+            tools: args.tool,
+            without_orbit: args.without_orbit,
+            dry_run: args.dry_run,
+            ..SetupRequest::default()
+        }))
+    }
+}
+
+/// Arguments to `hub register`, and the `hub_register` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubRegisterArgs {
+    /// The directory to adopt
+    #[arg(value_name = "PATH")]
+    pub(crate) path: String,
+
+    /// The Hub's name [default: its constellation.toml's, else the directory's]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) name: Option<WorkspaceName>,
+
+    /// The Hub's division [default: its constellation.toml's]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) division: Option<DivisionName>,
+
+    /// A tool the Hub uses besides Orbit; repeat for more [default: its constellation.toml's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<ToolName>")]
+    pub(crate) tool: Vec<Tool>,
+
+    /// What the Hub is for [default: its constellation.toml's]
+    #[arg(long, value_name = "TEXT")]
+    #[serde(default)]
+    pub(crate) description: Option<String>,
+
+    /// A key=value label; repeat for more [default: none]
+    #[arg(long, value_name = "KEY=VALUE")]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<String>")]
+    pub(crate) label: Vec<Label>,
+
+    /// Give a copied directory an id of its own [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) new_id: bool,
+
+    /// Identify the Hub now and bind Orbit later [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) without_orbit: bool,
+
+    /// Report what would be written and write nothing [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) dry_run: bool,
+}
+
+impl From<HubRegisterArgs> for hub::Command {
+    fn from(args: HubRegisterArgs) -> Self {
+        Self::Register(Box::new(SetupRequest {
+            name: args.name,
+            path: Some(args.path),
+            division: args.division,
+            description: args.description,
+            labels: args.label,
+            tools: args.tool,
+            new_id: args.new_id,
+            without_orbit: args.without_orbit,
+            dry_run: args.dry_run,
+            ..SetupRequest::default()
+        }))
+    }
+}
+
+/// Arguments to `hub list`, and the `hub_list` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubListArgs {
+    /// Only the Hubs in this division [default: every Hub]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) division: Option<DivisionName>,
+}
+
+impl From<HubListArgs> for hub::Command {
+    fn from(args: HubListArgs) -> Self {
+        Self::List {
+            division: args.division,
+        }
+    }
+}
+
+/// Arguments to `hub show`, and the `hub_show` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubShowArgs {
+    /// The Hub's name or id
+    #[arg(value_name = "HUB")]
+    pub(crate) hub: String,
+}
+
+impl From<HubShowArgs> for hub::Command {
+    fn from(args: HubShowArgs) -> Self {
+        Self::Show { hub: args.hub }
+    }
+}
+
+/// Arguments to `hub update`, and the `hub_update` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubUpdateArgs {
+    /// The Hub's name or id
+    #[arg(value_name = "HUB")]
+    pub(crate) hub: String,
+
+    /// A new name; the id is unchanged [default: unchanged]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) name: Option<WorkspaceName>,
+
+    /// Where the Hub now sits [default: unchanged]
+    #[arg(long, value_name = "DIR")]
+    #[serde(default)]
+    pub(crate) path: Option<String>,
+
+    /// A new description [default: unchanged]
+    #[arg(long, value_name = "TEXT")]
+    #[serde(default)]
+    pub(crate) description: Option<String>,
+
+    /// A new remote [default: unchanged]
+    #[arg(long, value_name = "URL")]
+    #[serde(default)]
+    pub(crate) remote: Option<String>,
+
+    /// A new base branch [default: unchanged]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default)]
+    pub(crate) branch: Option<String>,
+
+    /// A new division [default: unchanged]
+    #[arg(long, value_name = "NAME")]
+    #[serde(default, deserialize_with = "input::parsed_option")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) division: Option<DivisionName>,
+
+    /// A key=value label to set; repeat for more [default: none]
+    #[arg(long, value_name = "KEY=VALUE")]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<String>")]
+    pub(crate) label: Vec<Label>,
+
+    /// A tool to add; repeat for more [default: none]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    #[serde(default, deserialize_with = "input::parsed_list")]
+    #[schemars(with = "Vec<ToolName>")]
+    pub(crate) tool: Vec<Tool>,
+
+    /// Report what would change and write nothing [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) dry_run: bool,
+}
+
+impl From<HubUpdateArgs> for hub::Command {
+    fn from(args: HubUpdateArgs) -> Self {
+        Self::Update(Box::new(UpdateRequest {
+            workspace: args.hub,
+            name: args.name,
+            path: args.path,
+            description: args.description,
+            remote: args.remote,
+            branch: args.branch,
+            division: args.division,
+            labels: args.label,
+            tools: args.tool,
+            dry_run: args.dry_run,
+            ..UpdateRequest::default()
+        }))
+    }
+}
+
+/// Arguments to `hub remove`, and the `hub_remove` tool's input.
+#[derive(Debug, Args, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(crate = "cw_mcp::schemars")]
+pub(crate) struct HubRemoveArgs {
+    /// The Hub's name or id
+    #[arg(value_name = "HUB")]
+    pub(crate) hub: String,
+
+    /// Forget the records; required [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) confirm: bool,
+
+    /// Report what would be forgotten and write nothing [default: false]
+    #[arg(long)]
+    #[serde(default)]
+    pub(crate) dry_run: bool,
+}
+
+impl From<HubRemoveArgs> for hub::Command {
+    fn from(args: HubRemoveArgs) -> Self {
+        Self::Remove {
+            hub: args.hub,
+            confirm: args.confirm,
+            dry_run: args.dry_run,
+        }
+    }
+}
+
+/// Run one `hub` verb through the `hub` app, pass the payload to `finish`,
+/// then settle the audit record.
+pub(super) fn run<R>(
+    command: HubCommand,
+    runtime: &Runtime,
+    origin: &Origin,
+    finish: impl FnOnce(Result<Output, Error>) -> R,
+) -> (R, Option<AuditWarning>) {
+    let command = match command {
+        HubCommand::Init(args) => hub::Command::from(*args),
+        HubCommand::Register(args) => hub::Command::from(*args),
+        HubCommand::List(args) => hub::Command::from(args),
+        HubCommand::Show(args) => hub::Command::from(args),
+        HubCommand::Update(args) => hub::Command::from(*args),
+        HubCommand::Remove(args) => hub::Command::from(args),
+    };
+    let (outcome, audit) = hub::exec(runtime, origin, command).into_parts();
+    let rendered = finish(outcome.map(output));
+    (rendered, audit.settle())
+}
+
+/// The app's outcome as the payload every output mode renders.
+fn output(outcome: Outcome) -> Output {
+    match outcome {
+        Outcome::Set(report) => workspace::setup(&report),
+        Outcome::Listed(hubs) => Output::new(Payload::Hubs(
+            hubs.iter().map(HubRowPayload::from).collect(),
+        )),
+        Outcome::Shown(detail) => workspace::detail(&detail),
+        Outcome::Updated(report) => workspace::update(&report),
+        Outcome::Removed(report) => workspace::remove(&report),
+    }
+}

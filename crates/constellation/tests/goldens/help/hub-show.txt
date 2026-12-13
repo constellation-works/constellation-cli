@@ -1,0 +1,19 @@
+Show one Hub, its nodes and its checks
+
+Usage: constellation hub show [OPTIONS] <HUB>
+
+Arguments:
+  <HUB>  The Hub's name or id
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation hub show workshop
+  constellation hub show fieldnotes --json

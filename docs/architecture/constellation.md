@@ -74,6 +74,7 @@ output/              Renders payloads and command views through the kit; imports
     render.rs        finish, emit and audit warnings through the sink
     error.rs         error and usage-error rendering
   status.rs          the status payload and its table
+  next.rs            the next-step payload status and the workspace reports share
 error.rs             Defines surface failures and remedies; imports no sibling modules.
 ```
 

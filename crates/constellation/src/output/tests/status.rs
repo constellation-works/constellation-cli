@@ -1,6 +1,7 @@
 use cw_cli::Format;
 
-use crate::output::status::{HomePayload, NextPayload};
+use crate::output::next::NextPayload;
+use crate::output::status::HomePayload;
 use crate::output::tests::support;
 use crate::output::{Payload, StatusPayload};
 
@@ -15,6 +16,8 @@ fn status(next: Vec<NextPayload>) -> Payload {
         tools: Vec::new(),
         catalogs: Vec::new(),
         plugins: Vec::new(),
+        hubs: Vec::new(),
+        unattached: Vec::new(),
         next,
     })
 }

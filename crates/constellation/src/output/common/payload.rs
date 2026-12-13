@@ -18,8 +18,14 @@ use crate::output::plugin::{
     PluginUninstallPayload,
 };
 use crate::output::status::StatusPayload;
+use crate::output::template::{
+    TemplateDetailPayload, TemplateRegisterPayload, TemplateRemovePayload, TemplateRowPayload,
+};
 use crate::output::tool::{
     InstallPayload, ToolDetailPayload, ToolRowPayload, UninstallPayload, UpgradePayload,
+};
+use crate::output::workspace::{
+    HubRowPayload, NodeRowPayload, RemovePayload, SetupPayload, UpdatePayload, WorkspacePayload,
 };
 
 /// What a command produced, before rendering: the payload for stdout and
@@ -87,6 +93,26 @@ pub(crate) enum Payload {
     PluginUninstall(PluginUninstallPayload),
     /// Every plugin installed.
     PluginList(PluginListPayload),
+    /// What `hub` or `node` `init` or `register` did.
+    Setup(SetupPayload),
+    /// Every Hub.
+    Hubs(Vec<HubRowPayload>),
+    /// Every node.
+    Nodes(Vec<NodeRowPayload>),
+    /// One Hub or node in full.
+    Workspace(WorkspacePayload),
+    /// What `hub` or `node` `update` did.
+    Update(UpdatePayload),
+    /// What `hub` or `node` `remove` did.
+    Remove(RemovePayload),
+    /// Every template.
+    Templates(Vec<TemplateRowPayload>),
+    /// One template in full.
+    Template(TemplateDetailPayload),
+    /// What `template register` did.
+    TemplateRegister(TemplateRegisterPayload),
+    /// What `template remove` did.
+    TemplateRemove(TemplateRemovePayload),
 }
 
 impl Payload {
@@ -112,6 +138,16 @@ impl Payload {
             Self::PluginChange(change) => Json::PluginChange(change),
             Self::PluginUninstall(uninstall) => Json::PluginUninstall(uninstall),
             Self::PluginList(list) => Json::PluginList(list),
+            Self::Setup(setup) => Json::Setup(setup),
+            Self::Hubs(hubs) => Json::Hubs { hubs },
+            Self::Nodes(nodes) => Json::Nodes { nodes },
+            Self::Workspace(workspace) => Json::Workspace(workspace),
+            Self::Update(update) => Json::Update(update),
+            Self::Remove(remove) => Json::Remove(remove),
+            Self::Templates(templates) => Json::Templates { templates },
+            Self::Template(template) => Json::Template(template),
+            Self::TemplateRegister(report) => Json::TemplateRegister(report),
+            Self::TemplateRemove(report) => Json::TemplateRemove(report),
         }
     }
 }
@@ -165,4 +201,33 @@ pub(crate) enum Json<'a> {
     PluginUninstall(&'a PluginUninstallPayload),
     /// The `plugin list` report.
     PluginList(&'a PluginListPayload),
+    /// The `init` or `register` report of a Hub or node.
+    Setup(&'a SetupPayload),
+    /// The Hub list, under `hubs`.
+    Hubs {
+        /// Every Hub.
+        hubs: &'a [HubRowPayload],
+    },
+    /// The node list, under `nodes`.
+    Nodes {
+        /// Every node.
+        nodes: &'a [NodeRowPayload],
+    },
+    /// One Hub or node.
+    Workspace(&'a WorkspacePayload),
+    /// The `update` report.
+    Update(&'a UpdatePayload),
+    /// The `remove` report.
+    Remove(&'a RemovePayload),
+    /// The template list, under `templates`.
+    Templates {
+        /// Every template.
+        templates: &'a [TemplateRowPayload],
+    },
+    /// One template.
+    Template(&'a TemplateDetailPayload),
+    /// The `template register` report.
+    TemplateRegister(&'a TemplateRegisterPayload),
+    /// The `template remove` report.
+    TemplateRemove(&'a TemplateRemovePayload),
 }

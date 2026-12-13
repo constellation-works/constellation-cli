@@ -1,0 +1,33 @@
+Keep a directory or Git repository as a template snapshot
+
+Usage: constellation template register [OPTIONS] <NAME> <SOURCE>
+
+Arguments:
+  <NAME>    The name to register it under; constellation- is reserved
+  <SOURCE>  A directory, or git+<url>[#<reference>]
+
+Options:
+      --kind <KIND>        What it makes, when its manifest does not say [default: its manifest's] [possible values: hub, node]
+      --summary <TEXT>     What it is for [default: its manifest's]
+      --subdir <DIR>       The directory inside the source that is the template [default: the source's root]
+      --revision <COMMIT>  The full commit to pin a Git source to [default: the reference's commit]
+      --refresh            Read the source again and take a new snapshot [default: false]
+      --digest <DIGEST>    The digest the tree must have, sha256:<hex> [default: any]
+      --dry-run            Report what would be registered and write nothing [default: false]
+  -h, --help               Print help
+  -V, --version            Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation template register studio-hub ~/templates/studio-hub --kind hub
+  constellation template register service git+https://example.com/acme/templates.git#main --kind node
+  constellation template register studio-hub ~/templates/studio-hub --refresh
+
+Reads the source once and keeps a read-only snapshot named by its digest; a
+Git reference is pinned to a full commit, and --digest sha256:<hex> refuses
+any other tree. Nothing in it runs. .git/ and .orbit/ are left out; a
+constellation.toml or a link leaving the tree is refused.

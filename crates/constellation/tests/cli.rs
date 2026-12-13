@@ -41,10 +41,10 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
     assert!(rendered.contains(
-        "Setup:\n  init     Create the home directory, its registry and the guide skill\n"
+        "Setup:\n  init      Create the home directory, its registry and the guide skill\n"
     ));
-    assert!(rendered.contains("  status   Show what exists and what to do next\n"));
-    assert!(rendered.contains("Help:\n  help     Print this message"));
+    assert!(rendered.contains("  status    Show what exists and what to do next\n"));
+    assert!(rendered.contains("Help:\n  help      Print this message"));
 }
 
 #[test]
@@ -386,6 +386,20 @@ fn documented_examples_run_through_the_binary() {
     // The catalog examples fetch the official and the acme catalog from
     // local repositories, never the network.
     fx.publish_catalogs();
+    // The workspace examples run in the home: Orbit's own setup is done,
+    // and the documented template directory is there.
+    let home = fx.home();
+    std::fs::create_dir_all(home.join(".orbit")).unwrap();
+    std::fs::write(home.join(".orbit/config.toml"), "").unwrap();
+    let studio = home.join("templates/studio-hub");
+    std::fs::create_dir_all(&studio).unwrap();
+    std::fs::write(
+        studio.join("constellation-template.toml"),
+        "schema = 1\nkind = \"hub\"\nsummary = \"Our Hub layout\"\n",
+    )
+    .unwrap();
+    std::fs::write(studio.join("README.md"), "# Studio\n").unwrap();
+    let home_prefix = format!("{}/", home.display());
     let mut sources = Vec::new();
     for (path, _) in constellation::every_command() {
         let mut args: Vec<_> = path.split_whitespace().skip(1).collect();
@@ -410,9 +424,13 @@ fn documented_examples_run_through_the_binary() {
             };
             let command = command.split(" | ").next().unwrap_or(command);
             let command = command.split("  #").next().unwrap_or(command);
-            let words = shell_words(&command.replace("<id>", "1"));
+            let words = shell_words(&command.replace("<id>", "1").replace("~/", &home_prefix));
             let args: Vec<_> = words.iter().map(String::as_str).collect();
-            let output = fx.run(&args);
+            let output = fx
+                .cmd(&args)
+                .current_dir(&home)
+                .output_with_deadline()
+                .expect("run binary");
             assert!(
                 output.status.success(),
                 "{source}: `{}` failed: {}",

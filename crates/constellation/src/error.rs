@@ -19,10 +19,38 @@ pub(crate) const TOOL_PANICKED: &str = "tool_panicked";
 /// R10). A remedy is spelled in this surface's commands, so it lives here,
 /// and must be runnable as written (STD-02 R26): each keeps the reader on
 /// the same data directory.
-const HINTS: &[(&str, &str)] = &[(
-    "store_wal_unavailable",
-    "the next write creates the missing files: run a command that writes to this store, with the same --root, then read again",
-)];
+const HINTS: &[(&str, &str)] = &[
+    (
+        "store_wal_unavailable",
+        "the next write creates the missing files: run a command that writes to this store, with the same --root, then read again",
+    ),
+    ("orbit_absent", "constellation tool install orbit"),
+    (
+        "orbit_not_ready",
+        "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
+    ),
+    (
+        "tool_absent",
+        "constellation tool install <tool>, or the tool's own install command",
+    ),
+    (
+        "target_not_empty",
+        "adopt the directory with `constellation hub register <path>` or `constellation node register <path>`",
+    ),
+    (
+        "template_corrupt",
+        "constellation template register <name> <source> --refresh",
+    ),
+    ("template_kind_missing", "pass --kind hub or --kind node"),
+    (
+        "id_duplicate",
+        "pass --new-id to give the copy an id of its own",
+    ),
+    (
+        "confirm_required",
+        "run with --dry-run first, then add --confirm",
+    ),
+];
 
 /// The surface's own failures.
 #[derive(Debug, thiserror::Error)]

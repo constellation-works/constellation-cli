@@ -1,0 +1,29 @@
+Change a Hub's fields or add tools
+
+Usage: constellation hub update [OPTIONS] <HUB>
+
+Arguments:
+  <HUB>  The Hub's name or id
+
+Options:
+      --name <NAME>         A new name; the id is unchanged [default: unchanged]
+      --path <DIR>          Where the Hub now sits [default: unchanged]
+      --description <TEXT>  A new description [default: unchanged]
+      --remote <URL>        A new remote [default: unchanged]
+      --branch <NAME>       A new base branch [default: unchanged]
+      --division <NAME>     A new division [default: unchanged]
+      --label <KEY=VALUE>   A key=value label to set; repeat for more [default: none]
+      --tool <TOOL>         A tool to add; repeat for more [default: none] [possible values: orbit, canon, scribe, formation]
+      --dry-run             Report what would change and write nothing [default: false]
+  -h, --help                Print help
+  -V, --version             Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation hub update workshop --description "Tools and their docs"
+  constellation hub update fieldnotes --division field --dry-run
+  constellation hub update fieldnotes --label season=spring

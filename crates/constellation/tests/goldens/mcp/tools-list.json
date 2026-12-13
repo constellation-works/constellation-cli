@@ -40,6 +40,946 @@
   },
   {
     "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Make a new Hub from a template, or finish one that stopped part-way",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "default": null,
+          "description": "Its base branch [default: defaults.branch, main]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "description": "What the Hub is for [default: empty]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "division": {
+          "default": null,
+          "description": "The Hub's division; an unknown one is created [default: none]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "List every file and step and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "A key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The Hub's name: lowercase letters, digits and hyphens",
+          "type": "string"
+        },
+        "path": {
+          "default": null,
+          "description": "Where to make it [default: ./<NAME>]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "default": null,
+          "description": "Its Git remote [default: empty]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "template": {
+          "default": null,
+          "description": "The template to copy [default: defaults.hub_template, constellation-hub]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool the Hub uses besides Orbit; repeat for more [default: defaults.tools]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the Hub now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "hub_init"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Adopt an existing directory as a Hub",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": null,
+          "description": "What the Hub is for [default: its constellation.toml's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "division": {
+          "default": null,
+          "description": "The Hub's division [default: its constellation.toml's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be written and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "A key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "The Hub's name [default: its constellation.toml's, else the directory's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_id": {
+          "default": false,
+          "description": "Give a copied directory an id of its own [default: false]",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The directory to adopt",
+          "type": "string"
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool the Hub uses besides Orbit; repeat for more [default: its constellation.toml's]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the Hub now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "hub_register"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the Hubs",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "division": {
+          "default": null,
+          "description": "Only the Hubs in this division [default: every Hub]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "hub_list"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show one Hub, its nodes and its checks",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "hub": {
+          "description": "The Hub's name or id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hub"
+      ],
+      "type": "object"
+    },
+    "name": "hub_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Change a Hub's fields or add tools",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "default": null,
+          "description": "A new base branch [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "description": "A new description [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "division": {
+          "default": null,
+          "description": "A new division [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would change and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "description": "The Hub's name or id",
+          "type": "string"
+        },
+        "label": {
+          "description": "A key=value label to set; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "A new name; the id is unchanged [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "default": null,
+          "description": "Where the Hub now sits [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "default": null,
+          "description": "A new remote [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool to add; repeat for more [default: none]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hub"
+      ],
+      "type": "object"
+    },
+    "name": "hub_update"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Forget a Hub; its files stay",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Forget the records; required [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be forgotten and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "description": "The Hub's name or id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hub"
+      ],
+      "type": "object"
+    },
+    "name": "hub_remove"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Make a new node in a Hub from a template, or finish one",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "default": null,
+          "description": "Its base branch [default: the Hub's branch]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependency": {
+          "default": [],
+          "description": "A workspace it needs, by name or id; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "description": "What the node is for [default: empty]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "List every file and step and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "default": null,
+          "description": "The Hub, by name or id [default: the Hub holding the current directory]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "A key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The node's name: lowercase letters, digits and hyphens",
+          "type": "string"
+        },
+        "path": {
+          "default": null,
+          "description": "Where to make it [default: <hub>/codebases/<NAME>]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "default": null,
+          "description": "Its Git remote [default: empty]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "template": {
+          "default": null,
+          "description": "The template to copy [default: defaults.node_template, constellation-node]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the node now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "node_init"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Adopt an existing repository as a node of a Hub",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dependency": {
+          "default": [],
+          "description": "A workspace it needs, by name or id; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "description": "What the node is for [default: its constellation.toml's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be written and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "default": null,
+          "description": "The Hub, by name or id [default: the Hub holding the current directory or PATH]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "A key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "The node's name [default: its constellation.toml's, else the directory's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_id": {
+          "default": false,
+          "description": "Give a copied directory an id of its own [default: false]",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The repository to adopt",
+          "type": "string"
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the node now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "node_register"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the nodes",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "hub": {
+          "default": null,
+          "description": "Only the nodes of this Hub, by name or id [default: every node]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "node_list"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show one node, what it needs, what needs it and its checks",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "description": "The node's name or id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "name": "node_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Change a node's fields, add dependencies or tools, or move it",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "default": null,
+          "description": "A new base branch [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependency": {
+          "default": [],
+          "description": "A workspace to add as a dependency; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "description": "A new description [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would change and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "default": null,
+          "description": "Move it to this Hub, by name or id [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "A key=value label to set; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "A new name; the id is unchanged [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "description": "The node's name or id",
+          "type": "string"
+        },
+        "path": {
+          "default": null,
+          "description": "Where the node now sits [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "default": null,
+          "description": "A new remote [default: unchanged]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "default": [],
+          "description": "A tool to add; repeat for more [default: none]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "name": "node_update"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Take a node out of the registry and its Hub; its files stay",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Forget the records; required [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be forgotten and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "node": {
+          "description": "The node's name or id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "name": "node_remove"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Keep a directory or Git repository as a template snapshot",
+    "inputSchema": {
+      "$defs": {
+        "TemplateKind": {
+          "enum": [
+            "hub",
+            "node"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "default": null,
+          "description": "The digest the tree must have, sha256:<hex> [default: any]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be registered and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What it makes, when its manifest does not say [default: its manifest's]"
+        },
+        "name": {
+          "description": "The name to register it under; constellation- is reserved",
+          "type": "string"
+        },
+        "refresh": {
+          "default": false,
+          "description": "Read the source again and take a new snapshot [default: false]",
+          "type": "boolean"
+        },
+        "revision": {
+          "default": null,
+          "description": "The full commit to pin a Git source to [default: the reference's commit]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "A directory, or git+<url>[#<reference>]",
+          "type": "string"
+        },
+        "subdir": {
+          "default": null,
+          "description": "The directory inside the source that is the template [default: the source's root]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "default": null,
+          "description": "What it is for [default: its manifest's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source"
+      ],
+      "type": "object"
+    },
+    "name": "template_register"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the templates, built in and registered",
+    "inputSchema": {
+      "$defs": {
+        "TemplateKind": {
+          "enum": [
+            "hub",
+            "node"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only templates of this kind [default: both]"
+        }
+      },
+      "type": "object"
+    },
+    "name": "template_list"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show one template: source, digest and what could run later",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "check_source": {
+          "default": false,
+          "description": "Read the source again, a Git one over the network, to see if it moved [default: false]",
+          "type": "boolean"
+        },
+        "files": {
+          "default": false,
+          "description": "List every file [default: false]",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The template's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "template_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Forget a registered template and delete its snapshot",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Delete the snapshot; required [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be removed and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The template's name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "template_remove"
+  },
+  {
+    "annotations": {
       "readOnlyHint": true
     },
     "description": "List the four tools: state, version and where each came from",

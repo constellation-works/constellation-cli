@@ -86,6 +86,62 @@ object on stderr: `{"error": ..., "code": ..., "hint": ...}`, with `hint`
 stored text is shown as an escape (`\u{1b}`), never sent to the terminal
 raw.
 
+## Hubs, nodes and templates
+
+A Hub is a Git repository that coordinates others: its `constellation.toml`
+lists its nodes, and its `INDEX.md` shows them. A node is a repository in a
+Hub, by default under `<hub>/codebases/<name>`. Both need Orbit installed and
+set up (`orbit init`), unless `--without-orbit` is given.
+
+```sh
+constellation tool install orbit
+constellation hub init workshop
+constellation node init toolkit --hub workshop
+constellation node init lantern --hub workshop --dependency toolkit
+constellation hub show workshop
+constellation node register ~/workshop/codebases/toolkit --hub workshop
+constellation template register studio-hub ~/templates/studio-hub --kind hub
+constellation hub init studio --template studio-hub
+```
+
+`init` and `register` run the same seven steps: check, reserve the id in
+the registry, create the tree (`init` only: `git init` and the template's
+files, never over an existing file), write `constellation.toml` and the
+Hub's manifest and `INDEX.md`, bind Orbit (`orbit workspace init`, or adopt
+Orbit's workspace at the path), record the tools, and mark it `ready`.
+Nothing is committed. A step that fails leaves the workspace `pending` with
+its id; running the same command again finishes it, and running it twice
+changes nothing. `--dry-run` lists every file and step and writes nothing.
+
+Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
+`register` reads it from there, then from the Hub's manifest, then from the
+registry, and mints one only when none is found, so a fresh clone or a new
+home keeps the same id. `hub register` also registers the nodes its
+manifest lists. A copied directory with the same id is refused until
+`--new-id` gives it one of its own. The workspace's own file wins over
+flags: `register` refuses a flag that disagrees with it.
+
+A node's dependencies and a Hub registered as a node of another Hub
+(a parent Hub) are checked for cycles. `remove --confirm` forgets the
+registry rows and the Hub's manifest entry; the files, `constellation.toml`
+and Orbit's workspace stay, so `register` restores the same id.
+
+A template is a tree `init` copies. `constellation-hub` and
+`constellation-node` are built in. `template register <name> <dir>` or
+`git+<url>[#<reference>]` reads the source once into a read-only snapshot
+under `templates/sha256-<hex>/`, named by its digest; a Git reference is
+pinned to a full commit. `.git/` and `.orbit/` are left out and reported;
+a `constellation.toml` or a link leaving the tree is refused. Nothing in a
+template runs: its `constellation-template.toml` may list `next` commands,
+which `init` prints. Every use re-hashes the snapshot, and one that no longer
+matches its digest is refused with `template_corrupt`; `--refresh` takes a
+new snapshot.
+
+`status` lists every Hub with its nodes and their checks: the path exists,
+the id in `constellation.toml` matches, the template snapshot is intact,
+Orbit's workspace is bound at the path, each tool's step is done, and each
+dependency is known.
+
 ## Plugins and catalogs
 
 ```sh
@@ -165,6 +221,7 @@ kit's, then the CLI's own); `make goldens UPDATE=1` rewrites it:
 | `USER` | The user the environment claims, recorded as the self-reported actor; a claim, not an identity. | — | — |
 | `USERNAME` | The claimed user when the one above is unset, empty or not UTF-8, on every platform. | — | — |
 | `PATH` | Where tools are looked up; every program the CLI runs gets it. | — | — |
+| `PWD` | The directory relative paths are read against; set from the process at start. | — | — |
 | `ORBIT_ROOT` | Orbit's home directory, read to tell whether Orbit is set up. | ~/.orbit | — |
 | `CANON_ROOT` | Canon's home directory, read to tell whether Canon is set up. | ~/.canon | — |
 | `SCRIBE_ROOT` | Scribe's home directory, read to tell whether Scribe is set up. | ~/.scribe | — |

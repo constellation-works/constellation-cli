@@ -14,9 +14,12 @@
 
 mod catalog;
 mod common;
+mod hub;
 mod init;
+mod node;
 mod plugin;
 mod status;
+mod template;
 mod tool;
 
 use clap::Subcommand;
@@ -28,12 +31,23 @@ pub(crate) use catalog::{
     CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
     CatalogRemoveArgs,
 };
+pub(crate) use hub::{
+    HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs, HubRemoveArgs, HubShowArgs,
+    HubUpdateArgs,
+};
 pub(crate) use init::InitArgs;
+pub(crate) use node::{
+    NodeCommand, NodeInitArgs, NodeListArgs, NodeRegisterArgs, NodeRemoveArgs, NodeShowArgs,
+    NodeUpdateArgs,
+};
 pub(crate) use plugin::{
     PluginChangeArgs, PluginCommand, PluginListArgs, PluginSearchArgs, PluginShowArgs,
     PluginUninstallArgs,
 };
 pub(crate) use status::StatusArgs;
+pub(crate) use template::{
+    TemplateCommand, TemplateListArgs, TemplateRegisterArgs, TemplateRemoveArgs, TemplateShowArgs,
+};
 pub(crate) use tool::{
     InstallArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
@@ -47,6 +61,15 @@ pub(crate) enum Command {
     /// Show what exists and what to do next
     #[command(after_help = status::STATUS_EXAMPLES)]
     Status(StatusArgs),
+    /// Make, adopt and inspect Hubs: workspaces that coordinate others
+    #[command(subcommand, after_help = hub::HUB_EXAMPLES)]
+    Hub(HubCommand),
+    /// Make, adopt and inspect nodes: workspaces in a Hub
+    #[command(subcommand, after_help = node::NODE_EXAMPLES)]
+    Node(NodeCommand),
+    /// Register and inspect the trees init copies
+    #[command(subcommand, after_help = template::TEMPLATE_EXAMPLES)]
+    Template(TemplateCommand),
     /// Install, inspect and remove Orbit, Canon, Scribe and Formation
     #[command(subcommand, after_help = tool::TOOL_EXAMPLES)]
     Tool(ToolCommand),
@@ -70,6 +93,9 @@ pub(crate) fn run<R>(
     match command {
         Command::Init(args) => init::run(args, runtime, origin, finish),
         Command::Status(args) => status::run(args, runtime, origin, finish),
+        Command::Hub(command) => hub::run(command, runtime, origin, finish),
+        Command::Node(command) => node::run(command, runtime, origin, finish),
+        Command::Template(command) => template::run(command, runtime, origin, finish),
         Command::Tool(command) => tool::run(command, runtime, origin, finish),
         Command::Catalog(command) => catalog::run(command, runtime, origin, finish),
         Command::Plugin(command) => plugin::run(command, runtime, origin, finish),

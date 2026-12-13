@@ -31,3 +31,17 @@ where
         .map(|text| text.parse().map_err(serde::de::Error::custom))
         .transpose()
 }
+
+/// A repeated field: absent is empty, else each JSON string as [`parsed`].
+pub(crate) fn parsed_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: FromStr,
+    T::Err: Display,
+{
+    Option::<Vec<String>>::deserialize(deserializer)?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|text| text.parse().map_err(serde::de::Error::custom))
+        .collect()
+}

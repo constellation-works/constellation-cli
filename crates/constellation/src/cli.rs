@@ -25,6 +25,8 @@ const ROOT_EXAMPLES: &str = concat!(
     "  constellation init\n",
     "  constellation status\n",
     "  constellation tool install orbit\n",
+    "  constellation hub init workshop\n",
+    "  constellation node init toolkit --hub workshop\n",
     "\n",
     "Exit status: 0 on success, 1 when a command fails, 2 on a usage error.",
 );
@@ -35,6 +37,10 @@ const GROUPS: &[Group<'_>] = &[
     Group {
         heading: "Setup",
         commands: &["init", "status"],
+    },
+    Group {
+        heading: "Workspaces",
+        commands: &["hub", "node", "template"],
     },
     Group {
         heading: "Tools",

@@ -1,0 +1,17 @@
+List the templates, built in and registered
+
+Usage: constellation template list [OPTIONS]
+
+Options:
+      --kind <KIND>  Only templates of this kind [default: both] [possible values: hub, node]
+  -h, --help         Print help
+  -V, --version      Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation template list
+  constellation template list --kind node --json

@@ -1,0 +1,32 @@
+Adopt an existing repository as a node of a Hub
+
+Usage: constellation node register [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  The repository to adopt
+
+Options:
+      --hub <HUB>               The Hub, by name or id [default: the Hub holding the current directory or PATH]
+      --name <NAME>             The node's name [default: its constellation.toml's, else the directory's]
+      --dependency <WORKSPACE>  A workspace it needs, by name or id; repeat for more [default: none]
+      --tool <TOOL>             A tool the node uses besides Orbit; repeat for more [default: the Hub's tools] [possible values: orbit, canon, scribe, formation]
+      --description <TEXT>      What the node is for [default: its constellation.toml's]
+      --label <KEY=VALUE>       A key=value label; repeat for more [default: none]
+      --new-id                  Give a copied directory an id of its own [default: false]
+      --without-orbit           Identify the node now and bind Orbit later [default: false]
+      --dry-run                 Report what would be written and write nothing [default: false]
+  -h, --help                    Print help
+  -V, --version                 Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation node register ~/workshop/codebases/toolkit --hub workshop
+  constellation node register ~/fieldnotes --hub workshop --dry-run
+  constellation node register ~/fieldnotes --hub workshop
+
+Writes only constellation.toml in the repository, when none is there. A Hub
+registered as a node makes a parent Hub. A copied directory takes --new-id.

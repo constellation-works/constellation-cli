@@ -1,0 +1,24 @@
+Take a node out of the registry and its Hub; its files stay
+
+Usage: constellation node remove [OPTIONS] <NODE>
+
+Arguments:
+  <NODE>  The node's name or id
+
+Options:
+      --confirm  Forget the records; required [default: false]
+      --dry-run  Report what would be forgotten and write nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation node remove fieldnotes --dry-run
+  constellation node remove fieldnotes --confirm
+
+Takes the node out of the registry and its Hub's manifest; its files and its
+constellation.toml stay. A Hub removed as a node stays a Hub.

@@ -1,0 +1,31 @@
+Adopt an existing directory as a Hub
+
+Usage: constellation hub register [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  The directory to adopt
+
+Options:
+      --name <NAME>         The Hub's name [default: its constellation.toml's, else the directory's]
+      --division <NAME>     The Hub's division [default: its constellation.toml's]
+      --tool <TOOL>         A tool the Hub uses besides Orbit; repeat for more [default: its constellation.toml's] [possible values: orbit, canon, scribe, formation]
+      --description <TEXT>  What the Hub is for [default: its constellation.toml's]
+      --label <KEY=VALUE>   A key=value label; repeat for more [default: none]
+      --new-id              Give a copied directory an id of its own [default: false]
+      --without-orbit       Identify the Hub now and bind Orbit later [default: false]
+      --dry-run             Report what would be written and write nothing [default: false]
+  -h, --help                Print help
+  -V, --version             Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation hub register ~/fieldnotes --dry-run
+  constellation hub register ~/workshop
+
+Writes only constellation.toml, when none is there, and adopts Orbit's
+workspace at the path. The nodes its manifest lists are registered too. A
+copied directory takes --new-id.

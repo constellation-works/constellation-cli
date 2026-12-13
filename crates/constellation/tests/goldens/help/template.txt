@@ -1,0 +1,26 @@
+Register and inspect the trees init copies
+
+Usage: constellation template [OPTIONS] <COMMAND>
+
+Commands:
+  register  Keep a directory or Git repository as a template snapshot
+  list      List the templates, built in and registered
+  show      Show one template: source, digest and what could run later
+  remove    Forget a registered template and delete its snapshot
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation template list
+  constellation template show constellation-node
+  constellation template register studio-hub ~/templates/studio-hub
+  constellation template register service git+https://example.com/acme/templates.git#main --kind node
+  constellation template remove service --confirm

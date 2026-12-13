@@ -1,0 +1,24 @@
+Forget a Hub; its files stay
+
+Usage: constellation hub remove [OPTIONS] <HUB>
+
+Arguments:
+  <HUB>  The Hub's name or id
+
+Options:
+      --confirm  Forget the records; required [default: false]
+      --dry-run  Report what would be forgotten and write nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation hub remove sandbox --dry-run
+  constellation hub remove sandbox --confirm
+
+Forgets the registry rows; files, constellation.toml and Orbit's workspace
+stay, so hub register restores the same id.

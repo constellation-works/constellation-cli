@@ -228,7 +228,7 @@ pub(super) fn run<R>(
 
 /// The tool names come from the domain type, so help and parsing cannot
 /// drift from it (STD-01 R25).
-fn tool_parser() -> impl TypedValueParser<Value = Tool> {
+pub(super) fn tool_parser() -> impl TypedValueParser<Value = Tool> {
     PossibleValuesParser::new(Tool::NAMES).try_map(|value| value.parse::<Tool>())
 }
 

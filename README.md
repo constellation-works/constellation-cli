@@ -10,8 +10,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence"></a>
 </div>
 
-`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, finds and installs Orbit plugins from catalogs verified by digest, and says what to run next, for a person or an agent through its guide skill and MCP server.
-This project is pre-1.0; Hubs, nodes and templates are designed and not built yet.
+`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, makes and adopts Hubs and their nodes from templates kept as verified snapshots, finds and installs Orbit plugins from catalogs verified by digest, and says what to run next, for a person or an agent through its guide skill and MCP server.
+This project is pre-1.0.
 
 ## Quick start
 
@@ -26,6 +26,14 @@ Create the home directory, then ask what is missing.
 ```sh
 constellation init
 constellation status
+```
+
+Install Orbit and run its own setup (`orbit init`), then make a Hub and a node in it.
+
+```sh
+constellation tool install orbit
+constellation hub init workshop
+constellation node init toolkit --hub workshop
 ```
 
 ## Starting point

@@ -50,16 +50,43 @@ else
 fi
 "#;
 
+/// The released stand-in `orbit`: its version, no plugin, and the
+/// workspaces it was asked to make, kept under `$ORBIT_ROOT`.
+const ORBIT: &str = r#"#!/bin/sh
+state="${ORBIT_ROOT:-$HOME/.orbit}"
+case "$*" in
+  'plugin list --json') echo '[]'; exit 0 ;;
+  'workspace list --json')
+    printf '['; sep=''
+    if [ -f "$state/workspaces.tsv" ]; then
+      while IFS='	' read -r name root; do
+        printf '%s{"id":"ws_%s","name":"%s","repo_root":"%s"}' "$sep" "$name" "$name" "$root"
+        sep=','
+      done < "$state/workspaces.tsv"
+    fi
+    echo ']'; exit 0 ;;
+esac
+if [ "$1 $2" = 'workspace init' ]; then
+  name=''
+  while [ $# -gt 0 ]; do [ "$1" = '--name' ] && name="$2"; shift; done
+  mkdir -p "$state"
+  printf '%s\t%s\n' "$name" "$PWD" >> "$state/workspaces.tsv"
+  exit 0
+fi
+echo 'orbit @VERSION@'
+echo 'commit test'
+"#;
+
 impl Fixture {
     /// Serve Orbit `version` as its latest release, signed, from now on.
     pub fn publish_orbit(&self, version: &str) {
         let releases = self.releases();
         let dir = releases.join("orbit").join(format!("v{version}"));
         fs::create_dir_all(&dir).expect("create the release folder");
-        // It answers `plugin list --json` as a real Orbit does: no plugin.
-        let program = format!(
-            "#!/bin/sh\nif [ \"$*\" = 'plugin list --json' ]; then echo '[]'; exit 0; fi\necho 'orbit {version}'\necho 'commit test'\n"
-        );
+        // It answers `plugin list --json` as a real Orbit does: no plugin;
+        // and keeps the workspaces `workspace init` makes, for `workspace
+        // list --json`, under its root.
+        let program = ORBIT.replace("@VERSION@", version);
         let archive = archive(&[
             ("orbit", program.as_bytes(), 0o755),
             ("LICENSE", b"MIT\n", 0o644),

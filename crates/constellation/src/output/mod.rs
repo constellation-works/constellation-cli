@@ -16,10 +16,13 @@
 mod catalog;
 mod common;
 mod init;
+mod next;
 mod plugin;
 mod status;
+mod template;
 mod text;
 mod tool;
+mod workspace;
 
 pub(crate) use catalog::{
     CatalogAddPayload, CatalogDetailPayload, CatalogFetchPayload, CatalogRemovePayload,
@@ -35,8 +38,14 @@ pub(crate) use plugin::{
     PluginUninstallPayload,
 };
 pub(crate) use status::StatusPayload;
+pub(crate) use template::{
+    TemplateDetailPayload, TemplateRegisterPayload, TemplateRemovePayload, TemplateRowPayload,
+};
 pub(crate) use tool::{
     InstallPayload, ToolDetailPayload, ToolRowPayload, UninstallPayload, UpgradePayload,
+};
+pub(crate) use workspace::{
+    HubRowPayload, NodeRowPayload, RemovePayload, SetupPayload, UpdatePayload, WorkspacePayload,
 };
 
 #[cfg(test)]

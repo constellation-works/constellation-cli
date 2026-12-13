@@ -1,0 +1,28 @@
+Make, adopt and inspect Hubs: workspaces that coordinate others
+
+Usage: constellation hub [OPTIONS] <COMMAND>
+
+Commands:
+  init      Make a new Hub from a template, or finish one that stopped part-way
+  register  Adopt an existing directory as a Hub
+  list      List the Hubs
+  show      Show one Hub, its nodes and its checks
+  update    Change a Hub's fields or add tools
+  remove    Forget a Hub; its files stay
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation hub init workshop
+  constellation hub register ~/workshop
+  constellation hub list
+  constellation hub show workshop
+  constellation hub update workshop --description "Tools and their docs"

@@ -3,13 +3,14 @@
 
 use constellation_core::app::home::HomeStatus;
 use constellation_core::app::status::Report;
-use constellation_core::next::Next;
 use serde::Serialize;
 
 use crate::output::catalog::CatalogRowPayload;
+use crate::output::next::NextPayload;
 use crate::output::plugin::InstalledPayload;
 use crate::output::text::{aligned, or_dash};
 use crate::output::tool::ToolRowPayload;
+use crate::output::workspace::{WorkspacePayload, failing, nodes_text};
 
 /// What exists and what to do next, as every output mode sees it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,6 +23,10 @@ pub(crate) struct StatusPayload {
     pub(crate) catalogs: Vec<CatalogRowPayload>,
     /// The plugins this CLI installed.
     pub(crate) plugins: Vec<InstalledPayload>,
+    /// Every Hub, with its nodes and their checks.
+    pub(crate) hubs: Vec<WorkspacePayload>,
+    /// Every workspace in no Hub.
+    pub(crate) unattached: Vec<WorkspacePayload>,
     /// What to run next, what unblocks the most first.
     pub(crate) next: Vec<NextPayload>,
 }
@@ -42,6 +47,12 @@ impl From<&Report> for StatusPayload {
                 .installed
                 .iter()
                 .map(InstalledPayload::from)
+                .collect(),
+            hubs: report.hubs.iter().map(WorkspacePayload::from).collect(),
+            unattached: report
+                .unattached
+                .iter()
+                .map(WorkspacePayload::from)
                 .collect(),
             next: report.next.iter().map(NextPayload::from).collect(),
         }
@@ -68,24 +79,6 @@ impl From<&HomeStatus> for HomePayload {
             state: home.state.as_str(),
             bin_on_path: home.bin_on_path,
             missing: home.missing.clone(),
-        }
-    }
-}
-
-/// One step to run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct NextPayload {
-    /// The command, as it is run.
-    pub(crate) command: String,
-    /// Why it is next.
-    pub(crate) why: String,
-}
-
-impl From<&Next> for NextPayload {
-    fn from(next: &Next) -> Self {
-        Self {
-            command: next.command.clone(),
-            why: next.why.clone(),
         }
     }
 }
@@ -146,6 +139,34 @@ pub(super) fn to_text(status: &StatusPayload) -> String {
             ]);
         }
         text.push_str(&aligned(&rows));
+        text.push('\n');
+    }
+    if !status.hubs.is_empty() {
+        let mut rows = vec![
+            ["HUB", "STATE", "DIVISION", "PATH", "CHECKS"]
+                .map(String::from)
+                .to_vec(),
+        ];
+        for hub in &status.hubs {
+            rows.push(vec![
+                hub.name.clone(),
+                or_dash(hub.state),
+                or_dash(hub.division.as_deref()),
+                or_dash(hub.path.as_deref()),
+                failing(&hub.checks),
+            ]);
+        }
+        text.push_str(&aligned(&rows));
+        text.push('\n');
+        for hub in status.hubs.iter().filter(|hub| !hub.nodes.is_empty()) {
+            text.push_str(&format!("{}:\n", hub.name));
+            text.push_str(&nodes_text(&hub.nodes));
+            text.push('\n');
+        }
+    }
+    if !status.unattached.is_empty() {
+        text.push_str("In no Hub:\n");
+        text.push_str(&nodes_text(&status.unattached));
         text.push('\n');
     }
     if status.next.is_empty() {

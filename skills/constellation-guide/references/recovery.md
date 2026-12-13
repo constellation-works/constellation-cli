@@ -4,10 +4,12 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 
 ## Contents
 
-- Home directory and registry
-- Tool installs
-- Catalogs and plugins
-- Programs the CLI runs
+- [Home directory and registry](#home-directory-and-registry)
+- [Tool installs](#tool-installs)
+- [Catalogs and plugins](#catalogs-and-plugins)
+- [Hubs and nodes](#hubs-and-nodes)
+- [Templates](#templates)
+- [Programs the CLI runs](#programs-the-cli-runs)
 
 ## Home directory and registry
 
@@ -63,7 +65,36 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
 | `plugin_installed` | Another version is installed | Use `plugin upgrade` |
 | `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |
-| `orbit_failed` | Orbit refused or failed a plugin command | Show the user Orbit's error |
+| `orbit_failed` | Orbit refused or failed a command; a Hub or node stays `pending` with its id | Show the user Orbit's error; once what it names is fixed (often the base branch), re-run the same command |
+## Hubs and nodes
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `orbit_absent` | Orbit is not installed, and a Hub or node needs it to operate | `constellation tool install orbit` with the user's yes, or re-run with `--without-orbit` and bind later |
+| `orbit_not_ready` | Orbit is installed but its first run has not happened | Ask the user for a machine name and a task prefix (permanent), then `orbit init --non-interactive --machine-name <name> --task-prefix <ABC>` |
+| `orbit_name_taken` | Orbit uses the name at another path | Run `orbit workspace init --name <other>` in the workspace, then re-run; the CLI adopts it |
+| `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
+| `name_taken`, `path_registered` | Another workspace holds the name or the path | Pick another name, or `update --name` the other one |
+| `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |
+| `id_conflict` | A Hub's manifest and the directory's own `constellation.toml` disagree | Show the user both ids; nothing is rewritten until they choose |
+| `manifest_differs` | A flag disagrees with the workspace's own `constellation.toml` | Drop the flag, or change the file with `update` |
+| `target_not_empty` | `init` was pointed at a directory with content | Use `register` for an existing directory |
+| `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
+| `dependency_unknown`, `dependency_cycle`, `hub_cycle` | A dependency or a parent Hub would be unknown or circular | Show the user the chain the error names |
+| `manifest_invalid` | A `constellation.toml` does not parse | Show the user the file and line; it is committed with the workspace |
+
+## Templates
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `template_corrupt` | A snapshot no longer matches its digest | `constellation template register <name> <source> --refresh` |
+| `template_unknown`, `template_kind_mismatch` | No template of the needed kind has the name | Use one `constellation template list --kind <kind>` shows |
+| `template_name_reserved` | Names starting `constellation-` belong to the built-in templates | Pick another name |
+| `template_source_differs` | The name is registered from another source | Pick another name, or `template remove` the old one with the user's yes |
+| `template_has_identity` | The source holds a `constellation.toml`: it is a copied workspace | Register a directory that is a template, not a workspace |
+| `template_link_escapes` | A link in the source points outside it | Show the user the link; it is refused |
+| `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
+| `template_digest_mismatch` | The tree's digest is not the one `--digest` named | Do not register it; the source is not what was shared |
 
 ## Programs the CLI runs
 

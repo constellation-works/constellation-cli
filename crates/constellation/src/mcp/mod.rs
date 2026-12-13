@@ -35,9 +35,12 @@ use serde_json::Value;
 use crate::cli::Cli;
 use crate::command::{
     self, CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
-    CatalogRemoveArgs, Command, InitArgs, InstallArgs, PluginChangeArgs, PluginCommand,
-    PluginListArgs, PluginSearchArgs, PluginShowArgs, PluginUninstallArgs, StatusArgs, ToolCommand,
-    ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
+    CatalogRemoveArgs, Command, HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs,
+    HubRemoveArgs, HubShowArgs, HubUpdateArgs, InitArgs, InstallArgs, NodeCommand, NodeInitArgs,
+    NodeListArgs, NodeRegisterArgs, NodeRemoveArgs, NodeShowArgs, NodeUpdateArgs, PluginChangeArgs,
+    PluginCommand, PluginListArgs, PluginSearchArgs, PluginShowArgs, PluginUninstallArgs,
+    StatusArgs, TemplateCommand, TemplateListArgs, TemplateRegisterArgs, TemplateRemoveArgs,
+    TemplateShowArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
 use crate::error::{self, TOOL_PANICKED};
 use crate::output::Payload;
@@ -63,6 +66,54 @@ fn tools() -> Vec<Tool<State>> {
     vec![
         tool::<InitArgs>(&["init"], Access::Mutating, Command::Init),
         tool::<StatusArgs>(&["status"], Access::ReadOnly, Command::Status),
+        tool::<HubInitArgs>(&["hub", "init"], Access::Mutating, |args| {
+            Command::Hub(HubCommand::Init(Box::new(args)))
+        }),
+        tool::<HubRegisterArgs>(&["hub", "register"], Access::Mutating, |args| {
+            Command::Hub(HubCommand::Register(Box::new(args)))
+        }),
+        tool::<HubListArgs>(&["hub", "list"], Access::ReadOnly, |args| {
+            Command::Hub(HubCommand::List(args))
+        }),
+        tool::<HubShowArgs>(&["hub", "show"], Access::ReadOnly, |args| {
+            Command::Hub(HubCommand::Show(args))
+        }),
+        tool::<HubUpdateArgs>(&["hub", "update"], Access::Mutating, |args| {
+            Command::Hub(HubCommand::Update(Box::new(args)))
+        }),
+        tool::<HubRemoveArgs>(&["hub", "remove"], Access::Mutating, |args| {
+            Command::Hub(HubCommand::Remove(args))
+        }),
+        tool::<NodeInitArgs>(&["node", "init"], Access::Mutating, |args| {
+            Command::Node(NodeCommand::Init(Box::new(args)))
+        }),
+        tool::<NodeRegisterArgs>(&["node", "register"], Access::Mutating, |args| {
+            Command::Node(NodeCommand::Register(Box::new(args)))
+        }),
+        tool::<NodeListArgs>(&["node", "list"], Access::ReadOnly, |args| {
+            Command::Node(NodeCommand::List(args))
+        }),
+        tool::<NodeShowArgs>(&["node", "show"], Access::ReadOnly, |args| {
+            Command::Node(NodeCommand::Show(args))
+        }),
+        tool::<NodeUpdateArgs>(&["node", "update"], Access::Mutating, |args| {
+            Command::Node(NodeCommand::Update(Box::new(args)))
+        }),
+        tool::<NodeRemoveArgs>(&["node", "remove"], Access::Mutating, |args| {
+            Command::Node(NodeCommand::Remove(args))
+        }),
+        tool::<TemplateRegisterArgs>(&["template", "register"], Access::Mutating, |args| {
+            Command::Template(TemplateCommand::Register(Box::new(args)))
+        }),
+        tool::<TemplateListArgs>(&["template", "list"], Access::ReadOnly, |args| {
+            Command::Template(TemplateCommand::List(args))
+        }),
+        tool::<TemplateShowArgs>(&["template", "show"], Access::ReadOnly, |args| {
+            Command::Template(TemplateCommand::Show(args))
+        }),
+        tool::<TemplateRemoveArgs>(&["template", "remove"], Access::Mutating, |args| {
+            Command::Template(TemplateCommand::Remove(args))
+        }),
         tool::<ToolListArgs>(&["tool", "list"], Access::ReadOnly, |args| {
             Command::Tool(ToolCommand::List(args))
         }),

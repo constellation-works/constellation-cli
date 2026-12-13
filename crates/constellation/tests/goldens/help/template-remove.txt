@@ -1,0 +1,23 @@
+Forget a registered template and delete its snapshot
+
+Usage: constellation template remove [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The template's name
+
+Options:
+      --confirm  Delete the snapshot; required [default: false]
+      --dry-run  Report what would be removed and write nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation template remove service --dry-run
+  constellation template remove service --confirm
+
+Workspaces already made from it are untouched.
