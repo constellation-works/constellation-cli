@@ -61,6 +61,8 @@ def collect(registry, designs, observed, call, room=None, waiting=None, previous
     if room and waiting:
         try:
             requests = waiting(room)
+            if not isinstance(requests, list):
+                requests = None
         except FAILURES:
             requests = None
     result = project(registry, snapshots, observed, chores, room, requests)

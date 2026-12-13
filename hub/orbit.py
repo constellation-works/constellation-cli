@@ -1,4 +1,6 @@
 """An authorized host supplies call(tool, arguments) and returns decoded payloads."""
+from copy import deepcopy
+
 from .inbox import KINDS
 
 
@@ -43,4 +45,4 @@ def attention(call, selector):
     if not any(h["machine_id"] == machine and h["reachability"] == "reachable"
                for h in data["hosts"]):
         raise Unavailable(machine)
-    return dict(complete=True, observed=data["generated_at"], items=data["items"])
+    return dict(complete=True, observed=data["generated_at"], items=deepcopy(data["items"]))
