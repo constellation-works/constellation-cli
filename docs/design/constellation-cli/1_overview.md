@@ -3,12 +3,12 @@ title: "The Constellation CLI"
 owner: claude
 created_date: 2026-12-13
 updated_date: 2026-12-13
-status: Draft
+status: Accepted
 feature: constellation-cli
 type: design
 doc_role: overview
-stage: designing
-next: "Operator reviews the revised design and decides the choices below."
+stage: shipped
+next: "—"
 summary: "One Rust command that sets up a machine, its Hubs and nodes, manages signed Orbit releases, and finds third-party plugins, built so an agent can guide the whole setup."
 ---
 
@@ -16,7 +16,7 @@ summary: "One Rust command that sets up a machine, its Hubs and nodes, manages s
 
 `constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, detects externally installed Canon, Scribe and Formation, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
 
-The integration branch implements S1 through S4. The CLI can manage signed Orbit releases and detect external Scribe, Canon and Formation installations. Each additional managed tool needs its own verified release. A user can test a private catalog locally while publication of the official catalog remains separate.
+The operator accepted the implemented defaults for S1 through S4 on 2026-12-13. All four stages shipped on the integration branch. Release signing and official catalog publication remain separate. The CLI can manage signed Orbit releases and detect external Scribe, Canon and Formation installations. Each additional managed tool needs its own verified release. A user can test a private catalog locally while publication of the official catalog remains separate.
 
 ## The first ten minutes
 
@@ -142,11 +142,11 @@ These came with the selection of this entry and are built into the design. They 
 - Plugin catalogs are Git repositories, and a plugin is verified against a digest before install.
 - Tools are verified managed binaries, and external installs are respected.
 
-## Choices awaiting the operator
+## Accepted defaults
 
-Each row has one recommendation. The last column is what the other answer costs or buys.
+These defaults apply to the four delivered stages. The last column records the alternatives considered.
 
-| Choice | Recommended | The other answer |
+| Choice | Accepted default | Alternative |
 |---|---|---|
 | How the program is invoked | One program, `constellation`, with `hub`, `node`, `template`, `tool`, `catalog` and `plugin` as nouns | A second `hub` command is shorter. It gives every Hub command two spellings and collides with GitHub's older `hub` program wherever that is installed |
 | The verb for a newer tool version | `tool upgrade`, keeping `update` for editing a record's fields | `tool update --all`, as outlined and as the tools' own `orbit update` says. One verb would then mean two things, against the CLI standard |
@@ -159,7 +159,7 @@ Each row has one recommendation. The last column is what the other answer costs 
 | Whether a template may run a setup script | Never. Its commands are printed as next steps | Running a declared script finishes setup in one command, as the Rust CLI template's own script expects. It would run third-party code during `init` |
 | How a third-party name resolves | Only with its catalog, `acme/release-notes` | Homebrew lets a bare name fall through to added taps. A same-named plugin could then be installed by accident |
 
-[Questions left open](2_design.md#questions-left-open) lists what use, or a reading of Orbit's updater, has to answer before the design can.
+[Operating boundaries](2_design.md#operating-boundaries) covers release trust, ownership and portable identity.
 
 ## Scope
 
@@ -175,5 +175,5 @@ The CLI lives in `constellation-works/constellation-cli`. The workspace manifest
 - [Repeat runs, failures and collisions](2_design.md#repeat-runs-failures-and-collisions) is the table of what happens when something is already there or goes wrong.
 - [Walkthroughs](2_design.md#walkthroughs) cover a fresh machine, existing repositories and tools, a resumed setup, a second machine, and two Hubs with a shared dependency.
 - [Rust structure and template fit](2_design.md#rust-structure-and-template-fit) and [tests](2_design.md#tests) say how it is built.
-- [Design choices](4_decisions.md) records the standing choices, proposed for review.
+- [Design choices](4_decisions.md) records the standing choices and their costs.
 - [What was checked](2_design.md#what-was-checked) separates what was read from what was assumed.
