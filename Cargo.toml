@@ -18,7 +18,7 @@ rust-version = "1.89"
 license = "MIT"
 # Nothing here is published to a registry.
 publish = false
-repository = "https://github.com/constellation-works/constellation"
+repository = "https://github.com/constellation-works/constellation-cli"
 
 [workspace.dependencies]
 # The cw-kit (https://github.com/constellation-works/satellites): the one

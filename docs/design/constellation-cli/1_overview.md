@@ -165,7 +165,7 @@ Each row has one recommendation. The last column is what the other answer costs 
 
 This design covers the CLI only. It leaves the status of the earlier Hub design to the operator, and takes nothing from it but the terms Hub and node. It authorizes no release or publication.
 
-The code belongs in the repository now named `constellation-works/constellation`, which keeps its local directory `codebases/constellation-hub`. The repository list on the integration branch records that name swap, so where the code lives is no longer an open choice.
+The CLI lives in `constellation-works/constellation-cli`. The workspace manifest checks it out at `codebases/constellation-cli`.
 
 ## Read the design
 

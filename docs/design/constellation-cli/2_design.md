@@ -11,16 +11,16 @@ doc_role: design
 delivery:
   - id: S1
     name: Home, status, tools and the guide
-    workspaces: [constellation-hub]
+    workspaces: [constellation-cli]
   - id: S2
     name: Hubs, identity and templates
-    workspaces: [constellation-hub]
+    workspaces: [constellation-cli]
   - id: S3
     name: Nodes, dependencies and parent Hubs
-    workspaces: [constellation-hub]
+    workspaces: [constellation-cli]
   - id: S4
     name: Catalogs and plugin discovery
-    workspaces: [constellation-hub]
+    workspaces: [constellation-cli]
 summary: "Commands, files, identity, registry tables, tool, template and plugin boundaries, failure behaviour, Rust structure and delivery stages for the constellation command."
 ---
 
@@ -984,7 +984,7 @@ TOOLS        orbit ready, scribe pending
 
 ## Rust structure and template fit
 
-The code lives in `constellation-works/constellation`, checked out locally as `codebases/constellation-hub`. It starts from `constellation-works/rust-cli-template` with `scripts/init.sh constellation --kind cli`, as the house rule for new CLIs requires. That gives three crates and their enforced direction, and the design adds a fourth.
+The code lives in `constellation-works/constellation-cli`, checked out locally as `codebases/constellation-cli`. It starts from `constellation-works/rust-cli-template` with `scripts/init.sh constellation --kind cli`, as the house rule for new CLIs requires. That gives three crates and their enforced direction, and the design adds a fourth.
 
 | Crate | Holds | May use |
 |---|---|---|
