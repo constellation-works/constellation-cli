@@ -31,15 +31,15 @@ repository = "https://github.com/constellation-works/constellation"
 # release is published yet, so the workspace pins one commit of the
 # satellites `agent-main` for every kit crate; moving the pin is a change of
 # its own.
-cw-app = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-mcp = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-base = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+cw-app = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-mcp = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-base = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 # Test isolation (a private temp root, an isolated child, goldens): a
 # dev-dependency only (scripts/check-dependency-direction.sh).
-cw-testkit = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+cw-testkit = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 constellation-store = { path = "crates/constellation-store" }
 constellation-core = { path = "crates/constellation-core" }
 # No `color` or `wrap_help`: both make clap query the terminal itself, and the

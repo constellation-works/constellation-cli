@@ -29,7 +29,7 @@ constellation  ->  constellation-core  ->  constellation-store
 dev-dependency only), all from
 [constellation-works/satellites](https://github.com/constellation-works/satellites),
 a git dependency pinned in the root `Cargo.toml` to commit
-`e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d` (no release is published yet; moving the
+`21c9cf354e0ce96378b5277f4f0947361e64b7a5` (no release is published yet; moving the
 pin is a change of its own). Every kit crate is pinned to that one rev.
 
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
