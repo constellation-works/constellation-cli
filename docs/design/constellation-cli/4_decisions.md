@@ -3,16 +3,16 @@ title: "Constellation CLI design choices"
 owner: claude
 created_date: 2026-12-13
 updated_date: 2026-12-13
-status: Draft
+status: Accepted
 feature: constellation-cli
 type: design
 doc_role: decisions
-summary: "Standing choices for the Constellation CLI, proposed for the operator's review: identity, the two stores, computed status, digest checks, tool ownership and plugin trust."
+summary: "Standing choices for the Constellation CLI: identity, the two stores, computed status, digest checks, tool ownership and plugin trust."
 ---
 
 # Constellation CLI design choices
 
-These entries are proposed and this document is a draft. The first six follow direction that came with the choice of this design on 2026-12-13, relayed by the shift's chief. The last two are this design's own recommendations and are also listed as [open choices](1_overview.md#choices-awaiting-the-operator). None is approved until the operator has reviewed the draft.
+The operator accepted the implemented defaults for the four CLI stages on 2026-12-13. The [overview](1_overview.md#accepted-defaults) compares them with the alternatives.
 
 Each is written to decide cases nobody has seen yet.
 

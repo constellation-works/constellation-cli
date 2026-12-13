@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-13
 updated_date: 2026-12-13
 last_validated: 2026-12-13
-status: Draft
+status: Accepted
 feature: constellation-cli
 type: design
 doc_role: design
@@ -49,7 +49,7 @@ The examples use an invented user, Ada, with a Hub called `workshop`. Command ou
 - [Tests](#tests)
 - [Delivery stages](#delivery-stages)
 - [What waits](#what-waits)
-- [Questions left open](#questions-left-open)
+- [Operating boundaries](#operating-boundaries)
 - [What was checked](#what-was-checked)
 
 ## Four rules the rest follows
@@ -63,7 +63,7 @@ One more rule covers everything fetched from elsewhere. **Whatever the CLI bring
 
 ## Invocation
 
-One program, `constellation`, with nouns for the things it manages. This is the form [STD-01](../../standards/STD-01-cli-surface/STD-01.md) §R1 requires, and it is the form recommended over a second `hub` command (see [the choices](1_overview.md#choices-awaiting-the-operator)).
+One program, `constellation`, with nouns for the things it manages. This is the form [STD-01](../../standards/STD-01-cli-surface/STD-01.md) §R1 requires, and the CLI uses it throughout (see [the choices](1_overview.md#accepted-defaults)).
 
 ```text
 constellation init                      create the home directory
@@ -639,7 +639,7 @@ Until step 7 the version in use is untouched, so a failed install or upgrade cha
 | Formation | Binaries and SHA-256 checksums | A signature on its checksum list |
 | Canon | A release installer. Checksums not confirmed | A checksum list and a signature on it |
 
-A checksum that arrives beside the file it describes shows the download was not damaged. It does not show who made it. The design therefore requires the signature and calls nothing else verified. A tool whose releases are not yet signed is shown as `not yet manageable`, with its own install command, and counts as an external install once the user runs that ([the open choice](1_overview.md#choices-awaiting-the-operator)).
+A checksum that arrives beside the file it describes shows the download was not damaged. It does not show who made it. The design therefore requires the signature and calls nothing else verified. A tool whose releases are not yet signed is shown as `not yet manageable`, with its own install command, and counts as an external install once the user runs that ([the verification rule](1_overview.md#accepted-defaults)).
 
 ### Ownership
 
@@ -1036,7 +1036,7 @@ The fourth crate needs a row in the template's dependency table and its check sc
 
 ## Delivery stages
 
-Each stage is usable when it lands and is built to this design, not as a trial.
+S1 through S4 are complete on the integration branch. The table defines the scope of each stage. Live release verification remains a separate release check.
 
 | Stage | Commands | Done when |
 |---|---|---|
@@ -1060,16 +1060,16 @@ S1 comes first because `hub init` tells the user to run `tool install`, and a co
 | Windows | None of the four tools supports it outside WSL2 |
 | Reading or changing a tool's own configuration | That is the tool's CLI |
 
-## Questions left open
+## Operating boundaries
 
-| Question | What would settle it |
-|---|---|
-| Will Scribe, Canon and Formation sign their release checksum lists, with one Constellation key or one each? | A decision by the operator and a small release change in each tool. Until then `tool install` manages Orbit only |
-| Should Orbit's own updater and scheduler know about a binary under `~/.constellation`? Orbit's updater replaces only its own install directory, and its scheduled runs are set up for that path | Reading Orbit's updater and clock on its integration branch, then one change there or a note in the guide |
-| Can one workspace have two checkouts on one machine, as Orbit's owner and replica roles allow across hosts? The registry allows one path per id | A real case of two checkouts on one machine |
-| Must `constellation.toml` be committed in every node? Identity travels to another machine only if it is | Whether any node's owner objects to one small file at the root |
-| Should the Orbit workspace's name follow a Constellation rename? Today it is left alone | Use, once several workspaces have been renamed |
-| Should people get shorter aliases for workspace IDs? | IDs already persist as ULIDs with a `cws_` prefix. A shorter display name must preserve those IDs |
+| Subject | Accepted behavior | Operational consequence |
+|---|---|---|
+| Signed releases | Orbit’s signed checksum list authenticates its archives. Each additional tool needs a trusted release key and a signed release before managed installation. | Keep using external installations until verification succeeds. This design grants no signing or publication authority. |
+| Updates | Use `constellation tool upgrade orbit` for a managed Orbit binary. The CLI leaves native updater and scheduler settings alone. | Check the configured executable path before scheduling a managed binary. |
+| Multiple checkouts | The local registry maps one Constellation ID to one path. | Move the binding for a moved checkout. Use a new ID for an independent copy. |
+| Portable identity | Commit `constellation.toml` with the node to preserve identity across machines. The CLI leaves commits to the user. | A second machine needs the manifest to recover the node’s identity from the repository. |
+| Names | A Constellation rename keeps the Orbit binding. | Rename the Orbit workspace separately when needed. |
+| ID format | Keep the persisted `cws_` prefix and ULID. Use names in commands for readability. | Changing stored IDs requires a migration. |
 
 ## What was checked
 

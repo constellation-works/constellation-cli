@@ -3,11 +3,11 @@ title: "Constellation CLI build notes"
 owner: claude
 created_date: 2026-12-12
 updated_date: 2026-12-13
-status: Draft
+status: Accepted
 feature: constellation-cli
 type: design
 doc_role: build-notes
-summary: "Where the parts of the Constellation CLI go in this repository, how to add a command or a status subject, the error-code style, goldens, and how the design's open points were read for the first stage."
+summary: "Where the parts of the Constellation CLI go in this repository, how to add a command or a status subject, the error-code style, goldens, and how to verify setup recovery."
 ---
 
 # Constellation CLI build notes
@@ -61,7 +61,7 @@ Each unit keeps a typed `Error` with a `code()` in `snake_case` (`tool_external`
 
 Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, a name that is not UTF-8) is refused. The module's tests pin one golden digest.
 
-## How the first stage read the design
+## Runtime boundaries
 
 - **Scope (STD-01 R28).** Under `--root` or `CONSTELLATION_ROOT` every write stays in the home directory, plus `--skill-dir` when given; no provider link is made without it. Reads outside the home are only what the environment names: `PATH`, `HOME`, each tool's root variable and each provider's folder (`host::MACHINE_VARS`).
 - **Tools not yet manageable.** Only Orbit publishes a signed checksum list, so only Orbit installs. Canon, Scribe and Formation are refused with `tool_not_manageable` and their own npm command, and are reported as external once installed that way.
