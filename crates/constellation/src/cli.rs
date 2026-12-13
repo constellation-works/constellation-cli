@@ -41,6 +41,10 @@ const GROUPS: &[Group<'_>] = &[
         commands: &["tool"],
     },
     Group {
+        heading: "Plugins",
+        commands: &["catalog", "plugin"],
+    },
+    Group {
         heading: "Agents",
         commands: &["mcp"],
     },

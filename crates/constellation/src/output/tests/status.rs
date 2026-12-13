@@ -13,6 +13,8 @@ fn status(next: Vec<NextPayload>) -> Payload {
             missing: vec![String::from("registry")],
         },
         tools: Vec::new(),
+        catalogs: Vec::new(),
+        plugins: Vec::new(),
         next,
     })
 }

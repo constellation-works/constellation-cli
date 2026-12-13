@@ -220,5 +220,325 @@
       "type": "object"
     },
     "name": "tool_uninstall"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Add a third-party plugin catalog under a name you choose, and fetch it",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Check every entry and print each version's digest; record nothing [default: false]",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name here: lowercase letters, digits and hyphens; not official",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its Git address, or an absolute path to a local repository",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "catalog_add"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the known catalogs, or the official catalog's listed directory",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "listed": {
+          "default": false,
+          "description": "The official catalog's directory of third-party catalogs instead [default: false]",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "catalog_list"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show one catalog: where it comes from, its commit and its plugins",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Which catalog",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "catalog_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Fetch one catalog again, or every known one",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be fetched and fetch nothing [default: false]",
+          "type": "boolean"
+        },
+        "name": {
+          "default": null,
+          "description": "Which catalog [default: every known catalog]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "catalog_fetch"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Forget a third-party catalog and delete its fetched data",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Remove it; required, since its fetched data is deleted [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be removed and change nothing [default: false]",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Which catalog",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "catalog_remove"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Search the fetched catalogs for plugins",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "default": null,
+          "description": "Search only this catalog [default: every fetched catalog]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "default": null,
+          "description": "Text to find in a plugin's name, namespace or summary [default: every plugin]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "plugin_search"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Show what a plugin is and what it asks for, before installing it",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin, as <catalog>/<plugin>, or a bare name in the official catalog",
+          "type": "string"
+        },
+        "source": {
+          "default": false,
+          "description": "Fetch the pinned source into staging/ and compare it with the entry [default: false]",
+          "type": "boolean"
+        },
+        "version": {
+          "default": null,
+          "description": "The version to show [default: the newest that suits this machine]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "plugin_show"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Hand a plugin's verified bytes to its tool, disabled",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Do it; without it the record and the steps are printed [default: false]",
+          "type": "boolean"
+        },
+        "digest": {
+          "default": null,
+          "description": "The digest you inspected, as sha256:<hex>; required with --confirm [default: none]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plugin": {
+          "description": "The plugin, as <catalog>/<plugin>, or a bare name in the official catalog",
+          "type": "string"
+        },
+        "version": {
+          "default": null,
+          "description": "The version [default: the newest that suits this machine]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "plugin_install"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Hand a newer version of an installed plugin to its tool",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Do it; without it the record and the steps are printed [default: false]",
+          "type": "boolean"
+        },
+        "digest": {
+          "default": null,
+          "description": "The digest you inspected, as sha256:<hex>; required with --confirm [default: none]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plugin": {
+          "description": "The plugin, as <catalog>/<plugin>, or a bare name in the official catalog",
+          "type": "string"
+        },
+        "version": {
+          "default": null,
+          "description": "The version [default: the newest that suits this machine]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "plugin_upgrade"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "Remove a plugin this CLI installed, with its tool's own removal",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "Remove it; required, since the tool deletes it [default: false]",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be removed and change nothing [default: false]",
+          "type": "boolean"
+        },
+        "plugin": {
+          "description": "The plugin, as <catalog>/<plugin>, or a bare name in the official catalog",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "plugin_uninstall"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "List the plugins this CLI installed and those the tool holds",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "plugin_list"
   }
 ]

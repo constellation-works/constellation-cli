@@ -41,10 +41,10 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
     assert!(rendered.contains(
-        "Setup:\n  init    Create the home directory, its registry and the guide skill\n"
+        "Setup:\n  init     Create the home directory, its registry and the guide skill\n"
     ));
-    assert!(rendered.contains("  status  Show what exists and what to do next\n"));
-    assert!(rendered.contains("Help:\n  help    Print this message"));
+    assert!(rendered.contains("  status   Show what exists and what to do next\n"));
+    assert!(rendered.contains("Help:\n  help     Print this message"));
 }
 
 #[test]
@@ -383,6 +383,9 @@ fn documented_examples_run_through_the_binary() {
     // the network.
     let fx = Fixture::new();
     fx.publish_orbit("0.60.0");
+    // The catalog examples fetch the official and the acme catalog from
+    // local repositories, never the network.
+    fx.publish_catalogs();
     let mut sources = Vec::new();
     for (path, _) in constellation::every_command() {
         let mut args: Vec<_> = path.split_whitespace().skip(1).collect();

@@ -12,8 +12,10 @@
 //! [`Command`] and its arm in [`run`], its group in `cli::GROUPS`, its
 //! payload and view in `output/`, and one line per verb in `mcp::tools`.
 
+mod catalog;
 mod common;
 mod init;
+mod plugin;
 mod status;
 mod tool;
 
@@ -22,7 +24,15 @@ use constellation_core::{AuditWarning, Error, Origin, Runtime};
 
 use crate::output::Output;
 
+pub(crate) use catalog::{
+    CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
+    CatalogRemoveArgs,
+};
 pub(crate) use init::InitArgs;
+pub(crate) use plugin::{
+    PluginChangeArgs, PluginCommand, PluginListArgs, PluginSearchArgs, PluginShowArgs,
+    PluginUninstallArgs,
+};
 pub(crate) use status::StatusArgs;
 pub(crate) use tool::{
     InstallArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
@@ -40,6 +50,12 @@ pub(crate) enum Command {
     /// Install, inspect and remove Orbit, Canon, Scribe and Formation
     #[command(subcommand, after_help = tool::TOOL_EXAMPLES)]
     Tool(ToolCommand),
+    /// Add, fetch and remove the plugin catalogs this machine reads
+    #[command(subcommand, after_help = catalog::CATALOG_EXAMPLES)]
+    Catalog(CatalogCommand),
+    /// Find, inspect and install plugins for the tools
+    #[command(subcommand, after_help = plugin::PLUGIN_EXAMPLES)]
+    Plugin(PluginCommand),
 }
 
 /// Run one command against `runtime` for the client `origin`, render its
@@ -55,5 +71,7 @@ pub(crate) fn run<R>(
         Command::Init(args) => init::run(args, runtime, origin, finish),
         Command::Status(args) => status::run(args, runtime, origin, finish),
         Command::Tool(command) => tool::run(command, runtime, origin, finish),
+        Command::Catalog(command) => catalog::run(command, runtime, origin, finish),
+        Command::Plugin(command) => plugin::run(command, runtime, origin, finish),
     }
 }

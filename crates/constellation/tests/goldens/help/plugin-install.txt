@@ -1,0 +1,27 @@
+Hand a plugin's verified bytes to its tool, disabled
+
+Usage: constellation plugin install [OPTIONS] <PLUGIN>
+
+Arguments:
+  <PLUGIN>  The plugin, as <catalog>/<plugin>, or a bare name in the official catalog
+
+Options:
+      --version <VERSION>  The version [default: the newest that suits this machine]
+      --digest <DIGEST>    The digest you inspected, as sha256:<hex>; required with --confirm [default: none]
+      --confirm            Do it; without it the record and the steps are printed [default: false]
+  -h, --help               Print help
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation plugin show acme/release-notes
+  constellation plugin install acme/release-notes
+
+Without --confirm it prints the record and the steps and installs nothing.
+To install, pass the digest you inspected and confirm:
+plugin install acme/release-notes --digest sha256:<hex> --confirm. If the
+catalog has changed since, nothing is installed. The plugin stays disabled
+until you enable it in the tool with the grants you choose.

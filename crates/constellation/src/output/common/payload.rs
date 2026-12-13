@@ -8,7 +8,15 @@
 
 use serde::Serialize;
 
+use crate::output::catalog::{
+    CatalogAddPayload, CatalogDetailPayload, CatalogFetchPayload, CatalogRemovePayload,
+    CatalogRowPayload, ListedPayload,
+};
 use crate::output::init::InitPayload;
+use crate::output::plugin::{
+    PluginChangePayload, PluginDetailPayload, PluginListPayload, PluginSearchPayload,
+    PluginUninstallPayload,
+};
 use crate::output::status::StatusPayload;
 use crate::output::tool::{
     InstallPayload, ToolDetailPayload, ToolRowPayload, UninstallPayload, UpgradePayload,
@@ -57,6 +65,28 @@ pub(crate) enum Payload {
     Upgrade(UpgradePayload),
     /// What `tool uninstall` did.
     Uninstall(UninstallPayload),
+    /// Every known catalog.
+    Catalogs(Vec<CatalogRowPayload>),
+    /// The official catalog's listed directory.
+    Listed(Vec<ListedPayload>),
+    /// One catalog in full.
+    Catalog(CatalogDetailPayload),
+    /// What `catalog add` did.
+    CatalogAdd(CatalogAddPayload),
+    /// What `catalog fetch` did.
+    CatalogFetch(CatalogFetchPayload),
+    /// What `catalog remove` did.
+    CatalogRemove(CatalogRemovePayload),
+    /// What `plugin search` found.
+    PluginSearch(PluginSearchPayload),
+    /// One plugin in full.
+    Plugin(Box<PluginDetailPayload>),
+    /// What `plugin install` or `plugin upgrade` did.
+    PluginChange(Box<PluginChangePayload>),
+    /// What `plugin uninstall` did.
+    PluginUninstall(PluginUninstallPayload),
+    /// Every plugin installed.
+    PluginList(PluginListPayload),
 }
 
 impl Payload {
@@ -71,6 +101,17 @@ impl Payload {
             Self::Install(install) => Json::Install(install),
             Self::Upgrade(upgrade) => Json::Upgrade(upgrade),
             Self::Uninstall(uninstall) => Json::Uninstall(uninstall),
+            Self::Catalogs(catalogs) => Json::Catalogs { catalogs },
+            Self::Listed(listed) => Json::Listed { listed },
+            Self::Catalog(catalog) => Json::Catalog(catalog),
+            Self::CatalogAdd(add) => Json::CatalogAdd(add),
+            Self::CatalogFetch(fetch) => Json::CatalogFetch(fetch),
+            Self::CatalogRemove(remove) => Json::CatalogRemove(remove),
+            Self::PluginSearch(search) => Json::PluginSearch(search),
+            Self::Plugin(plugin) => Json::Plugin(plugin),
+            Self::PluginChange(change) => Json::PluginChange(change),
+            Self::PluginUninstall(uninstall) => Json::PluginUninstall(uninstall),
+            Self::PluginList(list) => Json::PluginList(list),
         }
     }
 }
@@ -96,4 +137,32 @@ pub(crate) enum Json<'a> {
     Upgrade(&'a UpgradePayload),
     /// The `tool uninstall` report.
     Uninstall(&'a UninstallPayload),
+    /// The catalog list, under `catalogs`.
+    Catalogs {
+        /// Every known catalog.
+        catalogs: &'a [CatalogRowPayload],
+    },
+    /// The listed directory, under `listed`.
+    Listed {
+        /// Every listed catalog.
+        listed: &'a [ListedPayload],
+    },
+    /// One catalog.
+    Catalog(&'a CatalogDetailPayload),
+    /// The `catalog add` report.
+    CatalogAdd(&'a CatalogAddPayload),
+    /// The `catalog fetch` report.
+    CatalogFetch(&'a CatalogFetchPayload),
+    /// The `catalog remove` report.
+    CatalogRemove(&'a CatalogRemovePayload),
+    /// The `plugin search` results.
+    PluginSearch(&'a PluginSearchPayload),
+    /// One plugin.
+    Plugin(&'a PluginDetailPayload),
+    /// The `plugin install` or `plugin upgrade` report.
+    PluginChange(&'a PluginChangePayload),
+    /// The `plugin uninstall` report.
+    PluginUninstall(&'a PluginUninstallPayload),
+    /// The `plugin list` report.
+    PluginList(&'a PluginListPayload),
 }

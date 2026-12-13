@@ -1,0 +1,32 @@
+Find, inspect and install plugins for the tools
+
+Usage: constellation plugin [OPTIONS] <COMMAND>
+
+Commands:
+  search     Search the fetched catalogs for plugins
+  show       Show what a plugin is and what it asks for, before installing it
+  install    Hand a plugin's verified bytes to its tool, disabled
+  upgrade    Hand a newer version of an installed plugin to its tool
+  uninstall  Remove a plugin this CLI installed, with its tool's own removal
+  list       List the plugins this CLI installed and those the tool holds
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation plugin search notes
+  constellation plugin show acme/release-notes
+  constellation plugin show release-notes --source
+  constellation plugin install acme/release-notes
+  constellation plugin list
+
+A plugin's full name is <catalog>/<plugin>; a bare name means the official
+catalog's. Installing hands verified bytes to the tool and stops: enabling
+the plugin and granting it anything is the tool's own step.

@@ -1,0 +1,26 @@
+Hand a newer version of an installed plugin to its tool
+
+Usage: constellation plugin upgrade [OPTIONS] <PLUGIN>
+
+Arguments:
+  <PLUGIN>  The plugin, as <catalog>/<plugin>, or a bare name in the official catalog
+
+Options:
+      --version <VERSION>  The version [default: the newest that suits this machine]
+      --digest <DIGEST>    The digest you inspected, as sha256:<hex>; required with --confirm [default: none]
+      --confirm            Do it; without it the record and the steps are printed [default: false]
+  -h, --help               Print help
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation plugin list
+  constellation catalog fetch
+
+Then, for a plugin the list shows, plugin upgrade <catalog>/<plugin> prints
+the newer version's record and steps, and with --digest sha256:<hex>
+--confirm hands it to the tool. Orbit disables a plugin whose new version
+asks for more than you granted.

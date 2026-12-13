@@ -34,8 +34,10 @@ use serde_json::Value;
 
 use crate::cli::Cli;
 use crate::command::{
-    self, Command, InitArgs, InstallArgs, StatusArgs, ToolCommand, ToolListArgs, ToolNameArgs,
-    UninstallArgs, UpgradeArgs,
+    self, CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
+    CatalogRemoveArgs, Command, InitArgs, InstallArgs, PluginChangeArgs, PluginCommand,
+    PluginListArgs, PluginSearchArgs, PluginShowArgs, PluginUninstallArgs, StatusArgs, ToolCommand,
+    ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
 use crate::error::{self, TOOL_PANICKED};
 use crate::output::Payload;
@@ -75,6 +77,39 @@ fn tools() -> Vec<Tool<State>> {
         }),
         tool::<UninstallArgs>(&["tool", "uninstall"], Access::Mutating, |args| {
             Command::Tool(ToolCommand::Uninstall(args))
+        }),
+        tool::<CatalogAddArgs>(&["catalog", "add"], Access::Mutating, |args| {
+            Command::Catalog(CatalogCommand::Add(args))
+        }),
+        tool::<CatalogListArgs>(&["catalog", "list"], Access::ReadOnly, |args| {
+            Command::Catalog(CatalogCommand::List(args))
+        }),
+        tool::<CatalogNameArgs>(&["catalog", "show"], Access::ReadOnly, |args| {
+            Command::Catalog(CatalogCommand::Show(args))
+        }),
+        tool::<CatalogFetchArgs>(&["catalog", "fetch"], Access::Mutating, |args| {
+            Command::Catalog(CatalogCommand::Fetch(args))
+        }),
+        tool::<CatalogRemoveArgs>(&["catalog", "remove"], Access::Mutating, |args| {
+            Command::Catalog(CatalogCommand::Remove(args))
+        }),
+        tool::<PluginSearchArgs>(&["plugin", "search"], Access::ReadOnly, |args| {
+            Command::Plugin(PluginCommand::Search(args))
+        }),
+        tool::<PluginShowArgs>(&["plugin", "show"], Access::ReadOnly, |args| {
+            Command::Plugin(PluginCommand::Show(args))
+        }),
+        tool::<PluginChangeArgs>(&["plugin", "install"], Access::Mutating, |args| {
+            Command::Plugin(PluginCommand::Install(args))
+        }),
+        tool::<PluginChangeArgs>(&["plugin", "upgrade"], Access::Mutating, |args| {
+            Command::Plugin(PluginCommand::Upgrade(args))
+        }),
+        tool::<PluginUninstallArgs>(&["plugin", "uninstall"], Access::Mutating, |args| {
+            Command::Plugin(PluginCommand::Uninstall(args))
+        }),
+        tool::<PluginListArgs>(&["plugin", "list"], Access::ReadOnly, |args| {
+            Command::Plugin(PluginCommand::List(args))
         }),
     ]
 }

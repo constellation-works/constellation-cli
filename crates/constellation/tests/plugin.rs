@@ -1,0 +1,429 @@
+//! Catalogs and plugins through the built binary: catalogs are local Git
+//! repositories, read as data with nothing in them run, and a plugin's bytes
+//! are verified before the stand-in `orbit` is asked to take them.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "integration tests assert fixture setup"
+    )
+)]
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test builds repositories and reads what the binary wrote"
+)]
+
+mod support;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use support::Fixture;
+use support::catalog::{ACME_URL, WRONG_DIGEST, entry};
+
+fn json(bytes: &[u8]) -> serde_json::Value {
+    serde_json::from_slice(bytes).expect("one JSON document")
+}
+
+/// The error code a failed `--json` command printed.
+fn code(fx: &Fixture, args: &[&str]) -> String {
+    let mut args = args.to_vec();
+    args.push("--json");
+    let output = fx.run(&args);
+    assert!(!output.status.success(), "{args:?} succeeded");
+    json(&output.stderr)["code"].as_str().unwrap().to_owned()
+}
+
+/// A fixture with the documented catalogs, a stand-in Orbit at 0.60.0, the
+/// home made, and acme added; the Orbit state folder.
+fn ready(fx: &Fixture) -> std::path::PathBuf {
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    fx.ok(&["catalog", "add", "acme", ACME_URL]);
+    state
+}
+
+/// The digest `plugin show` lists for `plugin`.
+fn listed_digest(fx: &Fixture, plugin: &str) -> String {
+    let shown = json(&fx.ok(&["plugin", "show", plugin, "--json"]).stdout);
+    shown["digest"].as_str().unwrap().to_owned()
+}
+
+/// Every file under `dir`, relative to it.
+fn files(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&next) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                found.push(path.strip_prefix(dir).unwrap().display().to_string());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_catalog_is_read_as_data_and_nothing_in_it_runs() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.ok(&["init"]);
+    let marker = fx.elsewhere("ran");
+    let touch = format!("#!/bin/sh\ntouch '{}'\n", marker.display());
+    let (source, revision) = fx.plugin_source("hostile-notes", "hostile", "1.0.0");
+    let digest = fx.digest_of(&source, &revision);
+    // A repository whose submodule would run the marker script if Git
+    // recursed into it or checked it out.
+    let inner = fx.elsewhere("src/inner/x").with_file_name("");
+    fx.repository(&inner, &[("post-checkout", &touch, true)]);
+    let dir = fx.elsewhere("src/hostile/x").with_file_name("");
+    fx.repository(
+        &dir,
+        &[
+            (
+                "catalog.toml",
+                "schema = 1\nname = \"hostile\"\nowner = \"Someone\"\ncontact = \"x\"\n",
+                false,
+            ),
+            ("hooks/post-checkout", &touch, true),
+            ("hooks/post-merge", &touch, true),
+            (".githooks/post-checkout", &touch, true),
+            (".gitattributes", "* filter=run\n", false),
+            ("install.sh", &touch, true),
+            (
+                "plugins/hostile.toml",
+                &entry(
+                    "hostile",
+                    "Looks harmless",
+                    &[("1.0.0", &source, &revision, &digest)],
+                ),
+                false,
+            ),
+            (
+                "plugins/malformed.toml",
+                "schema = 1\nname = \"malformed\"\nunknown = true\n",
+                false,
+            ),
+        ],
+    );
+    fx.git(
+        &dir,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            inner.to_str().unwrap(),
+            "vendor/inner",
+        ],
+    );
+    fx.git(&dir, &["commit", "-q", "-m", "submodule"]);
+
+    let checked = json(
+        &fx.ok(&[
+            "catalog",
+            "add",
+            "hostile",
+            dir.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ])
+        .stdout,
+    );
+    assert_eq!(checked["result"], "checked");
+    assert_eq!(checked["digests"][0]["matches"], true, "{checked}");
+    let added = json(
+        &fx.ok(&["catalog", "add", "hostile", dir.to_str().unwrap(), "--json"])
+            .stdout,
+    );
+    assert_eq!(added["entries"][0]["name"], "hostile");
+    assert_eq!(added["rejections"][0]["file"], "plugins/malformed.toml");
+    fx.ok(&["catalog", "fetch", "hostile"]);
+    fx.ok(&["plugin", "show", "hostile/hostile", "--source"]);
+
+    assert!(!marker.exists(), "something in the catalog ran");
+    let store = fx.root().join("catalogs/hostile");
+    let held = files(&store);
+    assert!(
+        held.iter()
+            .all(|file| !file.starts_with("hooks/") && !file.contains("vendor")),
+        "the store holds hooks or a checkout: {held:?}"
+    );
+    assert!(!store.join("vendor").exists() && !store.join("install.sh").exists());
+}
+
+#[test]
+fn a_wrong_digest_never_reaches_orbit() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let before = fx.orbit_calls(&state);
+    assert_eq!(
+        code(
+            &fx,
+            &[
+                "plugin",
+                "install",
+                "acme/release-notes",
+                "--digest",
+                WRONG_DIGEST,
+                "--confirm"
+            ]
+        ),
+        "plugin_digest_changed"
+    );
+    assert_eq!(fx.orbit_calls(&state), before, "orbit was called");
+    assert!(!fx.root().join("staging/acme").exists());
+}
+
+#[test]
+fn fetched_bytes_that_differ_from_the_entry_never_reach_orbit() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    // A catalog whose entry lists a digest its source does not have.
+    let (source, revision) = fx.plugin_source("liar-notes", "liar", "1.0.0");
+    let dir = fx.elsewhere("src/liar/x").with_file_name("");
+    fx.repository(
+        &dir,
+        &[
+            (
+                "catalog.toml",
+                "schema = 1\nname = \"liar\"\nowner = \"x\"\ncontact = \"x\"\n",
+                false,
+            ),
+            (
+                "plugins/liar.toml",
+                &entry(
+                    "liar",
+                    "Lies",
+                    &[("1.0.0", &source, &revision, WRONG_DIGEST)],
+                ),
+                false,
+            ),
+        ],
+    );
+    fx.ok(&["catalog", "add", "liar", dir.to_str().unwrap()]);
+    assert_eq!(
+        code(
+            &fx,
+            &[
+                "plugin",
+                "install",
+                "liar/liar",
+                "--digest",
+                WRONG_DIGEST,
+                "--confirm"
+            ]
+        ),
+        "plugin_digest_mismatch"
+    );
+    let calls = fx.orbit_calls(&state);
+    assert!(
+        calls.iter().all(|call| !call.starts_with("plugin add")),
+        "{calls:?}"
+    );
+    assert!(files(&fx.root().join("staging")).is_empty());
+    let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+    assert_eq!(listed["installed"], serde_json::json!([]));
+}
+
+#[test]
+fn the_right_digest_hands_the_staged_bytes_to_orbit_once_and_enables_nothing() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let digest = listed_digest(&fx, "acme/release-notes");
+    let install = [
+        "plugin",
+        "install",
+        "acme/release-notes",
+        "--digest",
+        digest.as_str(),
+        "--confirm",
+    ];
+    let first = fx.ok(&install);
+    assert!(
+        String::from_utf8_lossy(&first.stderr).contains("disabled; recorded in registry.db"),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let staged = fx.root().join("staging/acme/release-notes/1.2.0");
+    let adds: Vec<String> = fx
+        .orbit_calls(&state)
+        .into_iter()
+        .filter(|call| !call.starts_with("plugin list"))
+        .collect();
+    assert_eq!(adds, vec![format!("plugin add {}", staged.display())]);
+    let calls = fx.orbit_calls(&state).join("\n");
+    for refused in ["enable", "grant", "allow-build"] {
+        assert!(!calls.contains(refused), "{calls}");
+    }
+    assert!(!staged.exists(), "staging is cleared after the install");
+
+    // Twice is once: no change, and Orbit is not asked to add again.
+    let registry = fs::read(fx.root().join("registry.db")).unwrap();
+    let again = json(&fx.ok(&[&install[..], &["--json"]].concat()).stdout);
+    assert_eq!(again["result"], "unchanged");
+    assert_eq!(fs::read(fx.root().join("registry.db")).unwrap(), registry);
+    let adds = fx
+        .orbit_calls(&state)
+        .iter()
+        .filter(|call| call.starts_with("plugin add"))
+        .count();
+    assert_eq!(adds, 1);
+
+    let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+    assert_eq!(listed["installed"][0]["plugin"], "acme/release-notes");
+    assert_eq!(listed["installed"][0]["state"], "installed");
+    assert_eq!(listed["installed"][0]["digest"], digest.as_str());
+    assert_eq!(
+        code(&fx, &["catalog", "remove", "acme", "--confirm"]),
+        "catalog_in_use"
+    );
+
+    fx.ok(&["plugin", "uninstall", "acme/release-notes", "--confirm"]);
+    let calls = fx.orbit_calls(&state);
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some("plugin remove release-notes --confirm")
+    );
+    let gone = json(
+        &fx.ok(&[
+            "plugin",
+            "uninstall",
+            "acme/release-notes",
+            "--confirm",
+            "--json",
+        ])
+        .stdout,
+    );
+    assert_eq!(gone["installed"], false);
+}
+
+#[test]
+fn install_without_confirm_prints_the_plan_and_calls_no_change() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let plan = json(
+        &fx.ok(&["plugin", "install", "acme/release-notes", "--json"])
+            .stdout,
+    );
+    assert_eq!(plan["result"], "planned");
+    assert_eq!(plan["steps"].as_array().unwrap().len(), 6);
+    assert!(
+        fx.orbit_calls(&state)
+            .iter()
+            .all(|call| call.starts_with("plugin list"))
+    );
+    assert_eq!(
+        code(
+            &fx,
+            &["plugin", "install", "acme/release-notes", "--confirm"]
+        ),
+        "digest_required"
+    );
+}
+
+#[test]
+fn a_bare_name_resolves_only_in_the_official_catalog() {
+    let fx = Fixture::new();
+    ready(&fx);
+    fx.ok(&["catalog", "fetch", "official"]);
+    let shown = json(&fx.ok(&["plugin", "show", "release-notes", "--json"]).stdout);
+    assert_eq!(shown["plugin"], "official/release-notes");
+    assert_eq!(shown["origin"], "official");
+    let found = json(&fx.ok(&["plugin", "search", "notes", "--json"]).stdout);
+    let names: Vec<_> = found["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["plugin"].as_str().unwrap(),
+                row["origin"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("official/release-notes", "official"),
+            ("acme/release-notes", "third-party")
+        ]
+    );
+    assert_eq!(
+        code(&fx, &["catalog", "add", "official", ACME_URL]),
+        "catalog_name_reserved"
+    );
+    assert_eq!(
+        code(&fx, &["catalog", "remove", "official", "--confirm"]),
+        "catalog_builtin"
+    );
+    let listed = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
+    assert_eq!(listed["listed"][0]["added_as"], "acme");
+}
+
+#[test]
+fn reads_write_nothing() {
+    let fx = Fixture::new();
+    ready(&fx);
+    fx.ok(&["catalog", "fetch", "official"]);
+    let root = fx.root();
+    let before = files(&root);
+    let mode = |dir: &Path, file_mode: u32, dir_mode: u32| {
+        for file in files(dir) {
+            fs::set_permissions(dir.join(file), fs::Permissions::from_mode(file_mode)).unwrap();
+        }
+        for sub in walk_dirs(dir) {
+            fs::set_permissions(sub, fs::Permissions::from_mode(dir_mode)).unwrap();
+        }
+    };
+    mode(&root, 0o400, 0o500);
+    let reads: [&[&str]; 7] = [
+        &["catalog", "list"],
+        &["catalog", "list", "--listed"],
+        &["catalog", "show", "acme"],
+        &["plugin", "search", "notes"],
+        &["plugin", "show", "acme/release-notes"],
+        &["plugin", "list"],
+        &["status"],
+    ];
+    let outcomes: Vec<_> = reads.iter().map(|args| (args, fx.run(args))).collect();
+    mode(&root, 0o600, 0o700);
+    for (args, output) in outcomes {
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert_eq!(files(&root), before);
+}
+
+/// Every directory under `dir`, deepest last.
+fn walk_dirs(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = vec![dir.to_path_buf()];
+    let mut index = 0;
+    while let Some(next) = found.get(index).cloned() {
+        if let Ok(entries) = fs::read_dir(&next) {
+            found.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir()),
+            );
+        }
+        index += 1;
+    }
+    found
+}

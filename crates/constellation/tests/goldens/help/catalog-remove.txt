@@ -1,0 +1,25 @@
+Forget a third-party catalog and delete its fetched data
+
+Usage: constellation catalog remove [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Which catalog
+
+Options:
+      --confirm  Remove it; required, since its fetched data is deleted [default: false]
+      --dry-run  Report what would be removed and change nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation catalog remove acme --dry-run
+  constellation catalog remove acme --confirm
+  constellation catalog add acme https://example.com/acme/plugins.git
+
+Refused while plugins installed from it are recorded. Adding it again
+fetches it afresh.

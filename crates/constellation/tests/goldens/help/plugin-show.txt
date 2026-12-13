@@ -1,0 +1,24 @@
+Show what a plugin is and what it asks for, before installing it
+
+Usage: constellation plugin show [OPTIONS] <PLUGIN>
+
+Arguments:
+  <PLUGIN>  The plugin, as <catalog>/<plugin>, or a bare name in the official catalog
+
+Options:
+      --version <VERSION>  The version to show [default: the newest that suits this machine]
+      --source             Fetch the pinned source into staging/ and compare it with the entry [default: false]
+  -h, --help               Print help
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation plugin show release-notes
+  constellation plugin show acme/release-notes --version 1.2.0
+  constellation plugin show acme/release-notes --source
+
+--source fetches the pinned commit into staging/, computes its digest and
+compares its manifest with the entry. Nothing in it runs.

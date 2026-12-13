@@ -1,0 +1,25 @@
+Add a third-party plugin catalog under a name you choose, and fetch it
+
+Usage: constellation catalog add [OPTIONS] <NAME> <URL>
+
+Arguments:
+  <NAME>  Its name here: lowercase letters, digits and hyphens; not official
+  <URL>   Its Git address, or an absolute path to a local repository
+
+Options:
+      --dry-run  Check every entry and print each version's digest; record nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation catalog add acme https://example.com/acme/plugins.git --dry-run
+  constellation catalog add acme https://example.com/acme/plugins.git
+
+The name is yours to choose, and official is reserved. --dry-run is how an
+author checks a catalog before publishing it, from a URL or an absolute
+path: every entry it would reject, and the digest each version should carry.

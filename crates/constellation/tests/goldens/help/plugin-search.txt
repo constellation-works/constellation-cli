@@ -1,0 +1,23 @@
+Search the fetched catalogs for plugins
+
+Usage: constellation plugin search [OPTIONS] [QUERY]
+
+Arguments:
+  [QUERY]  Text to find in a plugin's name, namespace or summary [default: every plugin]
+
+Options:
+      --catalog <NAME>  Search only this catalog [default: every fetched catalog]
+  -h, --help            Print help
+  -V, --version         Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation plugin search
+  constellation plugin search notes
+  constellation plugin search --catalog acme --json
+
+Reads the fetched catalogs only; catalog fetch updates them.

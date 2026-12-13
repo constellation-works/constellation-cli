@@ -1,0 +1,23 @@
+Fetch one catalog again, or every known one
+
+Usage: constellation catalog fetch [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]  Which catalog [default: every known catalog]
+
+Options:
+      --dry-run  Report what would be fetched and fetch nothing [default: false]
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation catalog fetch
+  constellation catalog fetch official
+  constellation catalog fetch acme --dry-run
+
+A catalog changes only here. A failed fetch keeps what was fetched before.

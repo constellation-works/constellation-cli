@@ -6,6 +6,8 @@ use constellation_core::app::status::Report;
 use constellation_core::next::Next;
 use serde::Serialize;
 
+use crate::output::catalog::CatalogRowPayload;
+use crate::output::plugin::InstalledPayload;
 use crate::output::text::{aligned, or_dash};
 use crate::output::tool::ToolRowPayload;
 
@@ -16,6 +18,10 @@ pub(crate) struct StatusPayload {
     pub(crate) home: HomePayload,
     /// The four tools.
     pub(crate) tools: Vec<ToolRowPayload>,
+    /// The plugin catalogs added or fetched; their contents are not read.
+    pub(crate) catalogs: Vec<CatalogRowPayload>,
+    /// The plugins this CLI installed.
+    pub(crate) plugins: Vec<InstalledPayload>,
     /// What to run next, what unblocks the most first.
     pub(crate) next: Vec<NextPayload>,
 }
@@ -25,6 +31,18 @@ impl From<&Report> for StatusPayload {
         Self {
             home: HomePayload::from(&report.home),
             tools: report.tools.iter().map(ToolRowPayload::from).collect(),
+            catalogs: report
+                .plugins
+                .catalogs
+                .iter()
+                .map(CatalogRowPayload::from)
+                .collect(),
+            plugins: report
+                .plugins
+                .installed
+                .iter()
+                .map(InstalledPayload::from)
+                .collect(),
             next: report.next.iter().map(NextPayload::from).collect(),
         }
     }
@@ -102,6 +120,34 @@ pub(super) fn to_text(status: &StatusPayload) -> String {
     }
     text.push_str(&aligned(&rows));
     text.push('\n');
+    if !status.catalogs.is_empty() {
+        let mut rows = vec![["CATALOG", "ORIGIN", "STATE"].map(String::from).to_vec()];
+        for catalog in &status.catalogs {
+            rows.push(vec![
+                catalog.name.clone(),
+                catalog.origin.to_owned(),
+                catalog.state.to_owned(),
+            ]);
+        }
+        text.push_str(&aligned(&rows));
+        text.push('\n');
+    }
+    if !status.plugins.is_empty() {
+        let mut rows = vec![
+            ["PLUGIN", "NAMESPACE", "VERSION"]
+                .map(String::from)
+                .to_vec(),
+        ];
+        for plugin in &status.plugins {
+            rows.push(vec![
+                plugin.plugin.clone(),
+                plugin.namespace.clone(),
+                plugin.version.clone(),
+            ]);
+        }
+        text.push_str(&aligned(&rows));
+        text.push('\n');
+    }
     if status.next.is_empty() {
         text.push_str("NEXT  nothing to do\n");
         return text;

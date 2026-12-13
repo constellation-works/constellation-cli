@@ -19,6 +19,7 @@
     reason = "each integration target uses a different subset of the fixture"
 )]
 
+pub(crate) mod catalog;
 pub(crate) mod release;
 pub(crate) mod script;
 

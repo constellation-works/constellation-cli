@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use super::error::report;
 use super::payload::{Output, Payload};
 use crate::error;
-use crate::output::{init, status, tool};
+use crate::output::{catalog, init, plugin, status, tool};
 
 /// Render a command's outcome and return the process exit code: 0, or the
 /// code the failure's kind calls for, from the kit (STD-01 R20).
@@ -49,6 +49,19 @@ fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, output: &Output) -> Result<()
         Payload::Install(install) => sink.emit_text(&json, |_| tool::install_text(install)),
         Payload::Upgrade(upgrade) => sink.emit(&json, |_| tool::upgrade_table(upgrade)),
         Payload::Uninstall(uninstall) => sink.emit_text(&json, |_| tool::uninstall_text(uninstall)),
+        Payload::Catalogs(catalogs) => sink.emit(&json, |_| catalog::list_table(catalogs)),
+        Payload::Listed(listed) => sink.emit(&json, |_| catalog::listed_table(listed)),
+        Payload::Catalog(detail) => sink.emit_text(&json, |_| catalog::detail_text(detail)),
+        Payload::CatalogAdd(add) => sink.emit_text(&json, |_| catalog::add_text(add)),
+        Payload::CatalogFetch(fetch) => sink.emit(&json, |_| catalog::fetch_table(fetch)),
+        Payload::CatalogRemove(remove) => sink.emit_text(&json, |_| catalog::remove_text(remove)),
+        Payload::PluginSearch(search) => sink.emit(&json, |_| plugin::search_table(search)),
+        Payload::Plugin(detail) => sink.emit_text(&json, |_| plugin::detail_text(detail)),
+        Payload::PluginChange(change) => sink.emit_text(&json, |_| plugin::change_text(change)),
+        Payload::PluginUninstall(uninstall) => {
+            sink.emit_text(&json, |_| plugin::uninstall_text(uninstall))
+        }
+        Payload::PluginList(list) => sink.emit_text(&json, |_| plugin::list_text(list)),
     };
 
     emitted

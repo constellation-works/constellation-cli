@@ -8,7 +8,7 @@ use constellation_core::app::tool::{
 use cw_cli::{Cell, Column, Role, Table};
 use serde::Serialize;
 
-use crate::output::text::{aligned, or_dash};
+use crate::output::text::{aligned, field, optional, or_dash};
 
 /// One tool as a list row, in `tool list`, `status` and `tool show`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -452,14 +452,4 @@ pub(super) fn uninstall_text(uninstall: &UninstallPayload) -> String {
         field("RESULT", result),
         field("DATA", &or_dash(uninstall.data_dir.as_deref())),
     ])
-}
-
-/// A cell holding `value`, or a muted `-`.
-fn optional(value: Option<&str>) -> Cell {
-    value.map_or_else(|| Cell::absent().role(Role::Muted), Cell::new)
-}
-
-/// One `NAME  value` line of a detail view.
-fn field(name: &str, value: &str) -> Vec<String> {
-    vec![name.to_owned(), value.to_owned()]
 }

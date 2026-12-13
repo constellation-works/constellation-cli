@@ -56,7 +56,10 @@ impl Fixture {
         let releases = self.releases();
         let dir = releases.join("orbit").join(format!("v{version}"));
         fs::create_dir_all(&dir).expect("create the release folder");
-        let program = format!("#!/bin/sh\necho 'orbit {version}'\necho 'commit test'\n");
+        // It answers `plugin list --json` as a real Orbit does: no plugin.
+        let program = format!(
+            "#!/bin/sh\nif [ \"$*\" = 'plugin list --json' ]; then echo '[]'; exit 0; fi\necho 'orbit {version}'\necho 'commit test'\n"
+        );
         let archive = archive(&[
             ("orbit", program.as_bytes(), 0o755),
             ("LICENSE", b"MIT\n", 0o644),

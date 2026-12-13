@@ -13,17 +13,27 @@
 //! `text` lines up the columns of a detail view; it imports nothing here,
 //! so every view and `common` may use it.
 
+mod catalog;
 mod common;
 mod init;
+mod plugin;
 mod status;
 mod text;
 mod tool;
 
+pub(crate) use catalog::{
+    CatalogAddPayload, CatalogDetailPayload, CatalogFetchPayload, CatalogRemovePayload,
+    CatalogRowPayload, ListedPayload,
+};
 pub(crate) use common::error::{fail, finish_parse_error};
 pub(crate) use common::payload::{Output, Payload};
 pub(crate) use common::render::{audit_warning, finish};
 pub(crate) use common::terminal::{decide, sink};
 pub(crate) use init::InitPayload;
+pub(crate) use plugin::{
+    PluginChangePayload, PluginDetailPayload, PluginListPayload, PluginSearchPayload,
+    PluginUninstallPayload,
+};
 pub(crate) use status::StatusPayload;
 pub(crate) use tool::{
     InstallPayload, ToolDetailPayload, ToolRowPayload, UninstallPayload, UpgradePayload,
