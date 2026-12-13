@@ -1,8 +1,0 @@
-# Orbit per-user state — not a repository artifact.
-.orbit/
-__pycache__/
-.venv/
-*.egg-info/
-build/
-dist/
-.env
