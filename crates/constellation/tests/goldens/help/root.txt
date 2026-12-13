@@ -1,0 +1,26 @@
+A command-line tool with a private local store
+
+Usage: constellation [OPTIONS] <COMMAND>
+
+Store:
+  status  Show the data directory and the store format
+
+Agents:
+  mcp     Serve every command as an MCP tool on stdin and stdout
+
+Help:
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --root <DIR>       Data directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
+      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --json             Shorthand for --format json [default: false]
+
+Examples:
+  constellation status
+
+Exit status: 0 on success, 1 when a command fails, 2 on a usage error.

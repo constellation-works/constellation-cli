@@ -1,0 +1,102 @@
+# STD-12 R14: no identifier is exempt from `clippy::min_ident_chars`, so the
+# lint's default list (`i`, `j`, `x`, `y`, `z`, `w`, `n`) is emptied.
+allowed-idents-below-min-chars = []
+
+# STD-02 R36: a function takes at most one bool; a second is a mode enum.
+max-fn-params-bools = 1
+
+# STD-02 R51: a function takes at most seven parameters, the receiver counted;
+# parameters that travel together become a struct.
+too-many-arguments-threshold = 7
+
+# STD-12 R20: a file reads its modules, its `use` items, macros, constants,
+# types (each with its impl blocks) and functions in that order; the order
+# within a group is rustfmt's, not the lint's. `module` orders the items of a
+# module; the groupings below are the checked-in standard's.
+source-item-ordering = ["module"]
+module-item-order-groupings = [
+  ["modules", ["extern_crate", "mod", "foreign_mod"]],
+  ["use", ["use"]],
+  ["macros", ["macro"]],
+  ["constants", ["static", "const"]],
+  ["types", ["ty_alias", "enum", "struct", "union", "trait", "trait_alias", "impl"]],
+  ["functions", ["fn", "global_asm"]],
+]
+module-items-ordered-within-groupings = "none"
+
+# STD-12 R23: a struct literal lists its fields in declaration order.
+check-inconsistent-struct-field-initializers = true
+
+# File, environment and process boundaries (STD-02 R3, R5): the template
+# reaches files through the kit's cw_fs (in the store), reads the process
+# environment once through cw_app::Env::capture() (in the core's environment.rs,
+# called by main; STD-02 R7), and spawns no
+# process (a template that must spawn one uses cw_supervise). The two lints
+# are denied in the workspace lint table; an exemption is a module-level
+# `#![expect(..., reason = "...")]`, never an allow.
+disallowed-types = [
+  { path = "std::fs::File", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::OpenOptions", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::ReadDir", reason = "list a directory with cw_fs in the store" },
+  { path = "std::fs::DirEntry", reason = "list a directory with cw_fs in the store" },
+  { path = "std::fs::DirBuilder", reason = "create a directory with cw_fs in the store" },
+  { path = "std::fs::Metadata", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::fs::Permissions", reason = "owner-only checks are cw_fs's, in the store" },
+  { path = "std::fs::FileType", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::process::Child", reason = "the template spawns no process; use cw_supervise if one must" },
+]
+disallowed-methods = [
+  { path = "std::sync::mpsc::channel", reason = "use a bounded sync_channel (STD-03 R2)" },
+  { path = "std::io::stdout", reason = "write through cw_cli::Sink in the output layer" },
+  { path = "std::io::stderr", reason = "write through cw_cli::Sink in the output layer" },
+  { path = "std::io::IsTerminal::is_terminal", reason = "probe through cw_cli::Probe in the output layer" },
+  { path = "std::fs::canonicalize", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::copy", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::create_dir", reason = "create a directory with cw_fs in the store" },
+  { path = "std::fs::create_dir_all", reason = "create a directory with cw_fs in the store" },
+  { path = "std::fs::exists", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::hard_link", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::metadata", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::fs::read", reason = "read a file with cw_fs in the store" },
+  { path = "std::fs::read_dir", reason = "list a directory with cw_fs in the store" },
+  { path = "std::fs::read_link", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::read_to_string", reason = "read a file with cw_fs in the store" },
+  { path = "std::fs::remove_dir", reason = "remove with cw_fs in the store" },
+  { path = "std::fs::remove_dir_all", reason = "remove with cw_fs in the store" },
+  { path = "std::fs::remove_file", reason = "remove with cw_fs in the store" },
+  { path = "std::fs::rename", reason = "write atomically with cw_fs in the store" },
+  { path = "std::fs::set_permissions", reason = "owner-only files are cw_fs's, in the store" },
+  { path = "std::fs::soft_link", reason = "file access goes through cw_fs in the store" },
+  { path = "std::fs::symlink_metadata", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::fs::write", reason = "write atomically with cw_fs in the store" },
+  { path = "std::path::Path::canonicalize", reason = "file access goes through cw_fs in the store" },
+  { path = "std::path::Path::exists", reason = "file access goes through cw_fs in the store" },
+  { path = "std::path::Path::is_dir", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::path::Path::is_file", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::path::Path::is_symlink", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::path::Path::metadata", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::path::Path::read_dir", reason = "list a directory with cw_fs in the store" },
+  { path = "std::path::Path::read_link", reason = "file access goes through cw_fs in the store" },
+  { path = "std::path::Path::symlink_metadata", reason = "file metadata goes through cw_fs in the store" },
+  { path = "std::path::Path::try_exists", reason = "file access goes through cw_fs in the store" },
+  { path = "std::env::var", reason = "read a variable from the cw_app::Env that main captured with constellation_core::capture_env()" },
+  { path = "std::env::var_os", reason = "read a variable from the cw_app::Env that main captured with constellation_core::capture_env()" },
+  { path = "std::env::vars", reason = "read variables from the cw_app::Env that main captured with constellation_core::capture_env()" },
+  { path = "std::env::vars_os", reason = "read variables from the cw_app::Env that main captured with constellation_core::capture_env()" },
+  { path = "std::env::set_var", reason = "the process environment is read once, by constellation_core::capture_env(), and never changed" },
+  { path = "std::env::remove_var", reason = "the process environment is read once, by constellation_core::capture_env(), and never changed" },
+  { path = "std::env::current_dir", reason = "discover no path: the data directory comes from cw_app::Env (env.app(..).data_dir)" },
+  { path = "std::env::set_current_dir", reason = "discover no path: the data directory comes from cw_app::Env (env.app(..).data_dir)" },
+  { path = "std::env::home_dir", reason = "discover no path: the data directory comes from cw_app::Env (env.app(..).data_dir)" },
+  { path = "std::env::temp_dir", reason = "discover no path; a test takes cw_testkit::TempRoot" },
+  { path = "std::env::current_exe", reason = "discover no path: the data directory comes from cw_app::Env" },
+  { path = "std::env::args", reason = "main reads the arguments once, with std::env::args_os(), and passes them down" },
+  { path = "std::env::args_os", reason = "main reads the arguments once and passes them down" },
+  { path = "cw_app::Env::capture", reason = "main calls constellation_core::capture_env() once and passes the cw_app::Env down" },
+  { path = "std::process::Command::output", reason = "the template spawns no process; use cw_supervise if one must" },
+  { path = "std::process::Command::status", reason = "the template spawns no process; use cw_supervise if one must" },
+  { path = "std::process::Command::spawn", reason = "the template spawns no process; use cw_supervise if one must" },
+  { path = "std::os::unix::process::CommandExt::exec", reason = "the template spawns no process; use cw_supervise if one must" },
+  { path = "std::process::exit", reason = "return an ExitCode from main; exit skips destructors and the audit record" },
+  { path = "std::process::abort", reason = "return an error; abort skips destructors and the audit record" },
+]

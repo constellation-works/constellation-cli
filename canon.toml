@@ -1,0 +1,39 @@
+[adopt]
+canon = "https://github.com/constellation-works/constellation.git"
+standards = ["STD-01", "STD-02", "STD-03", "STD-04", "STD-05", "STD-06", "STD-08", "STD-09", "STD-11", "STD-12"]
+
+[[adopt.deviation]]
+rule = "STD-04@2 §R10"
+decision = "docs/design/kit/4_decisions.md#missing-gate-tools-warn-locally-and-fail-in-ci"
+
+[[adopt.deviation]]
+rule = "STD-04@2 §R10"
+decision = "docs/design/kit/4_decisions.md#standards-check-warns-locally-and-fails-in-ci"
+
+[[adopt.deviation]]
+rule = "STD-09@4 §R15"
+decision = "docs/design/kit/4_decisions.md#the-vendored-standards-carry-no-project-frontmatter"
+
+[[adopt.deviation]]
+rule = "STD-09@4 §R29"
+decision = "docs/design/kit/4_decisions.md#the-vendored-standards-carry-no-project-frontmatter"
+
+[[adopt.deviation]]
+rule = "STD-03@3 §R29"
+decision = "docs/design/kit/4_decisions.md#branch-cleanup-removes-worktrees-and-branches-without-an-ownership-check"
+
+[[adopt.deviation]]
+rule = "STD-02@11 §R28"
+decision = "docs/design/kit/4_decisions.md#environment-settings-fall-back-rather-than-refuse"
+
+[[adopt.deviation]]
+rule = "STD-08@4 §R10"
+decision = "docs/design/kit/4_decisions.md#usage-errors-keep-clap-s-tips-and-usage-line"
+
+[[adopt.deviation]]
+rule = "STD-05@1 §R8"
+decision = "docs/design/kit/4_decisions.md#owner-only-checks-are-no-ops-without-unix-modes"
+
+[[adopt.deviation]]
+rule = "STD-05@1 §R9"
+decision = "docs/design/kit/4_decisions.md#owner-only-checks-are-no-ops-without-unix-modes"

@@ -1,0 +1,199 @@
+//! The MCP surface (`constellation mcp`), driven in-process through the kit's
+//! harness over the public `constellation::mcp_server`, and once through the
+//! built binary.
+//!
+//! With a second surface, STD-01's derivation rules apply as tests: every
+//! command is a tool and each tool's parameters are its command's arguments
+//! (R25, R36), a tool returns what `--json` prints (R6, R10), `tools/list`
+//! is a golden with the update switch (R24), and a mutating call is audited
+//! under the surface that made it.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "integration tests assert fixture setup"
+    )
+)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a test runs the built binary and reads the audit log back"
+)]
+
+mod support;
+
+use constellation_core::Env;
+use cw_mcp::testing::{Harness, PROTOCOL_VERSION};
+use cw_testkit::Goldens;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::process::Stdio;
+
+use support::{ChildGuard, Fixture};
+
+/// The client name each session's handshake sends.
+const CLIENT: &str = "test-client";
+
+/// A session against the fixture's data directory, after the handshake.
+struct Session {
+    harness: Harness,
+    next_id: u64,
+}
+
+impl Session {
+    fn start(fx: &Fixture) -> Self {
+        let home = fx.home();
+        let env = Env::from_vars([("HOME", home.as_os_str())]);
+        let runtime = constellation_core::start(&env, Some(&fx.root())).unwrap();
+        let mut harness = Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+        harness.initialize(CLIENT).unwrap();
+        Self {
+            harness,
+            next_id: 2,
+        }
+    }
+
+    fn request(&mut self, method: &str, params: &Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let reply = self
+            .harness
+            .request(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .unwrap();
+        assert_eq!(reply["id"], id, "{reply}");
+        reply
+    }
+
+    /// `tools/call`: the result, or the JSON-RPC error.
+    fn call(&mut self, name: &str, arguments: &Value) -> Value {
+        let reply = self.request("tools/call", &json!({"name": name, "arguments": arguments}));
+        reply.get("result").cloned().unwrap_or(reply)
+    }
+
+    fn tools(&mut self) -> Value {
+        self.request("tools/list", &json!({}))["result"]["tools"].clone()
+    }
+
+    fn close(self) {
+        self.harness.close().unwrap().unwrap();
+    }
+}
+
+#[test]
+fn status_returns_what_json_prints() {
+    // STD-01 R6, R10.
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let result = session.call("status", &json!({}));
+    assert_eq!(structured(&result), cli_json(&fx, &["status"]));
+    session.close();
+}
+
+#[test]
+fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
+    // STD-01 R25, R36: the tool list is derived from the command tree.
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let tools = session.tools();
+    session.close();
+    let advertised: BTreeSet<(String, BTreeSet<String>)> = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| {
+            let properties = tool["inputSchema"]["properties"]
+                .as_object()
+                .map(|properties| properties.keys().cloned().collect())
+                .unwrap_or_default();
+            (tool["name"].as_str().unwrap().to_owned(), properties)
+        })
+        .collect();
+    let declared: BTreeSet<(String, BTreeSet<String>)> = constellation::every_command()
+        .into_iter()
+        .filter(|(path, cmd)| {
+            path != "constellation"
+                && path != "constellation mcp"
+                && cmd.get_subcommands().next().is_none()
+        })
+        .map(|(path, cmd)| {
+            let name = path.trim_start_matches("constellation ").replace(' ', "_");
+            let arguments = cmd
+                .get_arguments()
+                .filter(|arg| !arg.is_global_set())
+                .map(|arg| arg.get_id().to_string())
+                .filter(|id| id != "help" && id != "version")
+                .collect();
+            (name, arguments)
+        })
+        .collect();
+    assert_eq!(advertised, declared);
+}
+
+#[test]
+fn tools_list_matches_its_golden() {
+    // STD-01 R24: `make goldens UPDATE=1` rewrites it.
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let tools = session.tools();
+    session.close();
+    let goldens = Goldens::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/goldens"));
+    let rendered = format!("{}\n", serde_json::to_string_pretty(&tools).unwrap());
+    if let Err(err) = goldens.check("mcp/tools-list.json", &rendered) {
+        panic!("{err}\n\nIf the change is intended: make goldens UPDATE=1, then review the diff.");
+    }
+}
+
+#[test]
+fn a_call_the_server_cannot_route_runs_nothing() {
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let reply = session.call("status", &json!({"root": "/elsewhere"}));
+    assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    session.close();
+}
+
+#[test]
+fn the_binary_serves_until_its_input_closes() {
+    let fx = Fixture::new();
+    let mut child = ChildGuard::new(
+        fx.cmd(&["mcp"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let initialize = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": CLIENT, "version": "0"},
+        },
+    });
+    let mut stdin = child.child().stdin.take().unwrap();
+    writeln!(stdin, "{initialize}").unwrap();
+    let line = child.read_line();
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(
+        reply["result"]["serverInfo"]["name"], "constellation",
+        "{reply}"
+    );
+    drop(stdin);
+    let out = child.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", support::text(&out.stderr));
+}
+
+/// What the binary prints with `--json` for `args`.
+fn cli_json(fx: &Fixture, args: &[&str]) -> Value {
+    let mut args = args.to_vec();
+    args.push("--json");
+    serde_json::from_slice(&fx.ok(&args).stdout).unwrap()
+}
+
+/// A successful tool result's structured content.
+fn structured(result: &Value) -> Value {
+    assert_eq!(result["isError"], json!(false), "{result}");
+    result["structuredContent"].clone()
+}

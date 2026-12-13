@@ -1,0 +1,58 @@
+//! Exports store types; imports contract, driver, error, repository and store.
+//!
+//! The constellation data directory as a library.
+//!
+//! - `driver`: one module per storage mechanism, each holding only this
+//!   project's part of it. `driver::sqlite` names the database, its
+//!   lock wait and its schema steps, and hands out the kit's
+//!   `cw_sqlite::Db`; it holds no query;
+//! - `repository` (private): one repository per record, read through a
+//!   [`Snapshot`] and written through a [`Tx`] inside [`Store::write`]; the
+//!   repository of a record held in the database holds its SQL and row
+//!   mapping, and a caller reaches it only through those two types;
+//! - [`contract`]: the record shapes;
+//! - the crate's typed [`Error`], and its one translator into the
+//!   workspace's error type.
+//!
+//! It reaches the database only through the kit's `cw_sqlite` and the
+//! data directory only through the kit's `cw_fs`: no code
+//! in this crate names `std::fs`. No type of either crate, no path but
+//! [`Store::root`] and [`Store::path`], and no borrow from a
+//! connection is in its public surface.
+//!
+//! The store holds no audit code and no audit file: the audit log is the
+//! kit's (`cw_app`), written by the command path in `constellation-core`.
+//!
+//! The store holds no rule of any app: no next-id rule, no list selection,
+//! no validation beyond what a contract type enforces on itself. It never
+//! parses arguments, never touches the terminal and never decides where data
+//! lives: the caller resolves the data directory and hands it to
+//! [`Store::open`] (STD-02 R3).
+
+// Library code never prints; diagnostics go through `tracing` (STD-02 R15).
+#![deny(clippy::print_stderr, clippy::print_stdout)]
+// Unit tests use unwrap/expect for fixture setup; production call sites remain linted.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "unit tests assert fixture setup"
+    )
+)]
+
+pub mod contract;
+mod driver;
+mod error;
+mod repository;
+mod store;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+pub use driver::sqlite::STORE_FILE;
+pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
+pub use repository::{Snapshot, Tx};
+pub use store::Store;
+
+#[cfg(test)]
+mod tests;

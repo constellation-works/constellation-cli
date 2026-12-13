@@ -1,0 +1,138 @@
+//! Serves commands as MCP tools; imports cli, command, error and output.
+//!
+//! The MCP surface: every command is also a tool, served by the kit's
+//! `cw-mcp` on standard input and output from `constellation mcp`.
+//!
+//! A tool is a second mapping onto the same command, not a second command:
+//! its input is the command's own clap `Args` struct (which also derives
+//! `Deserialize` and `JsonSchema`; a text argument is read through its
+//! type's `FromStr`, as the example's `command/common/input.rs` shows), its description is the
+//! command's summary, and its function wraps the input in the CLI's
+//! [`Command`] and calls the same handler, [`command::run`], which runs the
+//! app through `app::<app>::exec` and the kit's `cw_app::exec`. So the tool
+//! holds no rule, store call or file access, and its result is the value
+//! `--json` prints ([`Payload::json`]). A failure is the command's own
+//! error, with the template's code, which the kit answers as a tool error.
+//!
+//! The server runs against the runtime `run` started from the environment
+//! `main` captured; this module reads no environment and never writes to
+//! standard output, which carries the protocol. Warnings are logged and also
+//! carried in the tool result's `warnings` field so callers see them whatever
+//! the log level.
+//!
+//! To add a tool for a new command: give its `Args` the same derives as
+//! `StatusArgs`, and add one line to [`tools`].
+
+use clap::CommandFactory;
+use constellation_core::{APP, Error, Origin, Runtime, State};
+use cw_mcp::schemars::JsonSchema;
+use cw_mcp::{Access, Server, ServerInfo, Tool};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::cli::Cli;
+use crate::command::{self, Command, StatusArgs};
+use crate::error::{self, TOOL_PANICKED};
+use crate::output::Payload;
+
+/// Serve every tool on standard input and output until the input closes.
+pub(crate) fn serve(runtime: Runtime) -> Result<(), Error> {
+    server(runtime)?.serve_stdio().map_err(error::mcp_error)
+}
+
+/// The server over `runtime`: the program's name and version, and every
+/// tool.
+///
+/// # Errors
+///
+/// `mcp_tool_list` when the kit refuses the tool list.
+pub fn server(runtime: Runtime) -> Result<Server<State>, Error> {
+    let info = ServerInfo::new(APP, env!("CARGO_PKG_VERSION"), TOOL_PANICKED);
+    Server::new(info, runtime, tools()).map_err(error::mcp_error)
+}
+
+/// Every tool, one per command, in the order `tools/list` gives them.
+fn tools() -> Vec<Tool<State>> {
+    vec![tool::<StatusArgs>(
+        &["status"],
+        Access::ReadOnly,
+        Command::Status,
+    )]
+}
+
+/// The tool for the command at `path`: named by the path joined with `_`,
+/// described by the command's summary, and running `wrap(input)` through
+/// the command's handler.
+fn tool<I>(path: &[&str], access: Access, wrap: fn(I) -> Command) -> Tool<State>
+where
+    I: DeserializeOwned + JsonSchema + Send + 'static,
+{
+    Tool::new::<I>(
+        path.join("_"),
+        summary(path),
+        access,
+        move |runtime, origin, input| call(runtime, origin, wrap(input)),
+    )
+}
+
+/// The command's one-line summary, from its clap declaration (STD-01 R25).
+fn summary(path: &[&str]) -> String {
+    let mut cmd = Cli::command();
+    for name in path {
+        match cmd.find_subcommand(name) {
+            Some(sub) => cmd = sub.clone(),
+            None => return String::new(),
+        }
+    }
+    cmd.get_about().map(ToString::to_string).unwrap_or_default()
+}
+
+/// Run `command` through the same handler the command line uses, settle its
+/// audit record, and return what `--json` prints, carrying any skipped-record
+/// or audit-write warnings in `warnings` so the log level cannot hide them
+/// (STD-02 R31, R32).
+fn call(runtime: &Runtime, origin: &Origin, command: Command) -> Result<Value, Error> {
+    let (outcome, audit_warning) = command::run(command, runtime, origin, |outcome| outcome);
+
+    let audit_warning = audit_warning.map(|warning| {
+        let text = warning.to_string();
+        tracing::warn!(warning = ?text, "audit line not written");
+        text
+    });
+
+    let output = outcome?;
+    for warning in &output.warnings {
+        tracing::warn!(warning = ?warning, "store warning");
+    }
+
+    let mut extra_warnings = Vec::new();
+
+    if let Some(warning) = audit_warning {
+        extra_warnings.push(Value::String(warning));
+    }
+
+    let mut value = json(&output.payload)?;
+    attach_warnings(&mut value, extra_warnings);
+    Ok(value)
+}
+
+/// Append `extra` to `value["warnings"]` when non-empty, adding the field if
+/// the payload does not already carry one.
+fn attach_warnings(value: &mut Value, extra: Vec<Value>) {
+    if extra.is_empty() {
+        return;
+    }
+    if let Some(object) = value.as_object_mut() {
+        match object.get_mut("warnings").and_then(Value::as_array_mut) {
+            Some(existing) => existing.extend(extra),
+            None => {
+                object.insert(String::from("warnings"), Value::Array(extra));
+            }
+        }
+    }
+}
+
+/// The payload as the tool's JSON: the same value `--json` prints.
+fn json(payload: &Payload) -> Result<Value, Error> {
+    serde_json::to_value(payload.json()).map_err(error::encode_error)
+}

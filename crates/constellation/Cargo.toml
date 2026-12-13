@@ -1,0 +1,42 @@
+[package]
+name = "constellation"
+description = "A command-line tool with a private local store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "constellation"
+path = "src/lib.rs"
+
+[[bin]]
+name = "constellation"
+path = "src/main.rs"
+
+[dependencies]
+constellation-core = { workspace = true }
+cw-cli = { workspace = true }
+cw-mcp = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+cw-testkit = { workspace = true }
+# The in-process MCP harness, for the tool tests.
+cw-mcp = { workspace = true, features = ["test-support"] }
+# Hand-made store state (a bad record, the last id, a newer schema) for
+# the tests, through the store's raw-SQL test support.
+constellation-store = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

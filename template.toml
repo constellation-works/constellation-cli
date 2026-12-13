@@ -1,0 +1,4 @@
+# The constellation Rust CLI template this project was generated from: its
+# version and the kind scripts/init.sh made. A baseline for later updates.
+version = 57
+kind = "cli-bare"

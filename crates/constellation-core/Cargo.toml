@@ -1,0 +1,37 @@
+[package]
+name = "constellation-core"
+description = "The constellation apps as a library: one exec per app, the runtime they share, and composition. No terminal, no argument parsing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "constellation_core"
+path = "src/lib.rs"
+
+# Domain dependencies only. scripts/check-dependency-direction.sh rejects
+# clap, tracing-subscriber and any other surface crate here.
+[dependencies]
+cw-app = { workspace = true }
+cw-base = { workspace = true }
+constellation-store = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# The capacity type the kit's audit reader takes (cw-app does not re-export
+# it), for the test that reads an audited command's line back.
+cw-fs = { workspace = true }
+cw-testkit = { workspace = true }
+# Hand-made store state (a bad record, the last id, a newer schema) for
+# the tests, through the store's raw-SQL test support.
+constellation-store = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true
