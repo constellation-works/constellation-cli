@@ -24,6 +24,50 @@ use std::path::Path;
 use support::Fixture;
 use support::catalog::{ACME_URL, WRONG_DIGEST, entry};
 
+/// Manifests that disagree with the catalog entry that lists them: another
+/// or no namespace, an unreadable Orbit range, another platform, and each
+/// kind of permission the entry does not list.
+const LIES: [Lie; 11] = [
+    ("another namespace", |text| {
+        text.replace("name: liar", "name: other-ns")
+    }),
+    ("no namespace", |text| text.replace("  name: liar\n", "")),
+    ("an unreadable orbit range", |text| {
+        text.replace(">=0.55.0 <1.0.0", "newer than most")
+    }),
+    ("another platform", |text| {
+        text.replace("  requires:\n", "  requires:\n    platforms: [windows]\n")
+    }),
+    ("no sandbox", |text| {
+        text.replace("spec:\n", "spec:\n  backend:\n    sandbox: none\n")
+    }),
+    ("any network", |text| {
+        text.replace("network: none", "network: any")
+    }),
+    ("write everywhere", |text| {
+        text.replace("write: [\"{{plugin_state}}\"]", "write: [\"/\"]")
+    }),
+    ("read everywhere", |text| {
+        text.replace(
+            "read: [\"{{workspace}}\"]",
+            "read: [\"{{workspace}}\", \"/\"]",
+        )
+    }),
+    ("an environment variable", |text| {
+        text.replace("    network:", "    env_pass: [SECRET]\n    network:")
+    }),
+    ("another Orbit tool", |text| {
+        text.replace("[\"task.list\"]", "[\"task.list\", \"task.delete\"]")
+    }),
+    ("agent calls", |text| {
+        text.replace("agent_callable: false", "agent_callable: true")
+    }),
+];
+
+/// The name of a case and the change that makes a manifest claim more than
+/// its entry lists.
+type Lie = (&'static str, fn(&str) -> String);
+
 fn json(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("one JSON document")
 }
@@ -471,4 +515,117 @@ fn upgrades_and_uninstalls_prune_only_empty_staging_parents() {
     fx.ok(&["plugin", "uninstall", plugin, "--confirm"]);
     assert!(!catalog.join("release-notes").exists());
     assert_eq!(fs::read_to_string(sibling.join("keep")).unwrap(), "keep");
+}
+
+/// Publish catalog `liar` offering `liar` at `version` from a source whose
+/// manifest is `lie(honest)`; the digest the entry lists.
+fn publish_liar(fx: &Fixture, version: &str, lie: Option<fn(&str) -> String>) -> String {
+    let honest = support::catalog::manifest("liar", version);
+    let text = lie.map_or(honest.clone(), |lie| lie(&honest));
+    let (source, revision) = fx.plugin_source_with(&format!("liar-{version}"), &text);
+    let digest = fx.digest_of(&source, &revision);
+    let listed = entry(
+        "liar",
+        "Says one thing, ships another",
+        &[(version, &source, &revision, &digest)],
+    );
+    let dir = fx.elsewhere("catalogs/liar");
+    fx.repository(
+        &dir,
+        &[
+            (
+                "catalog.toml",
+                "schema = 1\nname = \"liar\"\nowner = \"x\"\ncontact = \"x\"\n",
+                false,
+            ),
+            ("plugins/liar.toml", &listed, false),
+        ],
+    );
+    digest
+}
+
+/// Every call to the stand-in `orbit` that changed something.
+fn changes(fx: &Fixture, state: &Path) -> Vec<String> {
+    fx.orbit_calls(state)
+        .into_iter()
+        .filter(|call| !call.starts_with("plugin list"))
+        .collect()
+}
+
+#[test]
+fn a_manifest_that_disagrees_with_its_entry_is_refused_on_install() {
+    for (name, lie) in LIES {
+        let fx = Fixture::new();
+        fx.publish_catalogs();
+        let state = fx.stub_orbit("0.60.0");
+        fx.ok(&["init"]);
+        let digest = publish_liar(&fx, "1.0.0", Some(lie));
+        let catalog = fx.elsewhere("catalogs/liar");
+        fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
+        assert_eq!(
+            code(
+                &fx,
+                &[
+                    "plugin",
+                    "install",
+                    "liar/liar",
+                    "--digest",
+                    &digest,
+                    "--confirm"
+                ]
+            ),
+            "plugin_incompatible",
+            "{name}"
+        );
+        assert_eq!(changes(&fx, &state), Vec::<String>::new(), "{name}");
+        assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
+        assert!(!fx.root().join("staging/liar").exists(), "{name}");
+        let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+        assert_eq!(listed["installed"], serde_json::json!([]), "{name}");
+    }
+}
+
+#[test]
+fn a_manifest_that_disagrees_with_its_entry_is_refused_on_upgrade() {
+    for (name, lie) in LIES {
+        let fx = Fixture::new();
+        fx.publish_catalogs();
+        let state = fx.stub_orbit("0.60.0");
+        fx.ok(&["init"]);
+        let first = publish_liar(&fx, "1.0.0", None);
+        let catalog = fx.elsewhere("catalogs/liar");
+        fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
+        fx.ok(&[
+            "plugin",
+            "install",
+            "liar/liar",
+            "--digest",
+            &first,
+            "--confirm",
+        ]);
+        let installed = changes(&fx, &state);
+        assert_eq!(installed.len(), 1, "{name}: {installed:?}");
+
+        let second = publish_liar(&fx, "1.1.0", Some(lie));
+        fx.ok(&["catalog", "fetch", "liar"]);
+        assert_eq!(
+            code(
+                &fx,
+                &[
+                    "plugin",
+                    "upgrade",
+                    "liar/liar",
+                    "--digest",
+                    &second,
+                    "--confirm"
+                ]
+            ),
+            "plugin_incompatible",
+            "{name}"
+        );
+        assert_eq!(changes(&fx, &state), installed, "{name}");
+        assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
+        let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+        assert_eq!(listed["installed"][0]["version"], "1.0.0", "{name}");
+    }
 }

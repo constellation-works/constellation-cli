@@ -129,15 +129,17 @@ impl Fixture {
     /// A plugin source for `namespace` at `version` under `src/<dir>`; its
     /// path and commit.
     pub fn plugin_source(&self, dir: &str, namespace: &str, version: &str) -> (PathBuf, String) {
+        self.plugin_source_with(dir, &manifest(namespace, version))
+    }
+
+    /// A plugin source under `src/<dir>` whose `plugin.yaml` is `manifest`
+    /// as written; its path and commit.
+    pub fn plugin_source_with(&self, dir: &str, manifest: &str) -> (PathBuf, String) {
         let path = self.elsewhere(&format!("src/{dir}/x")).with_file_name("");
         let revision = self.repository(
             &path,
             &[
-                (
-                    ".orbit-plugin/plugin.yaml",
-                    &manifest(namespace, version),
-                    false,
-                ),
+                (".orbit-plugin/plugin.yaml", manifest, false),
                 (".orbit-plugin/run.sh", "#!/bin/sh\necho draft\n", true),
                 ("README.md", "release notes\n", false),
             ],
