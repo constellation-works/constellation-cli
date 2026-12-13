@@ -1,5 +1,10 @@
 <div align="center">
-  <h1>constellation</h1>
+  <h1>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/compass/compass-wordmark-on-dark.svg">
+      <img src="docs/assets/compass/compass-wordmark-on-light.svg" alt="constellation" width="360">
+    </picture>
+  </h1>
   <p>Set up a machine for Orbit, Canon, Scribe and Formation, guided by an agent.</p>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence"></a>
