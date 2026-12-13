@@ -157,8 +157,9 @@ impl Verifier for LocalVerifier {
     ) -> Result<String, cw_base::Error> {
         let keys = match tool {
             Tool::Orbit => ReleaseKeys::orbit(),
-            // No other tool's releases are signed yet: no key verifies them.
-            Tool::Canon | Tool::Scribe | Tool::Formation => ReleaseKeys::of(&[]),
+            Tool::Canon => ReleaseKeys::canon(),
+            Tool::Scribe => ReleaseKeys::scribe(),
+            Tool::Formation => ReleaseKeys::formation(),
         };
         keys.verify(list_name, list, signature, today)
             .map(str::to_owned)
