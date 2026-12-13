@@ -1,0 +1,39 @@
+[package]
+name = "constellation-system"
+description = "Other programs, for constellation: each child run under a deadline with a cleared environment, Git through the kit, random bits, and the check of a release's signature. No rules, no terminal, no argument parsing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "constellation_system"
+path = "src/lib.rs"
+
+[features]
+# Trust the test release key in testdata/ beside the real ones. Only this
+# workspace's tests turn it on, through a dev-dependency; a release build
+# never has it.
+test-release-key = []
+
+# scripts/check-dependency-direction.sh holds this crate's policy.
+[dependencies]
+cw-base = { workspace = true }
+cw-git = { workspace = true }
+cw-supervise = { workspace = true }
+getrandom = { workspace = true }
+rsa = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+cw-git = { workspace = true, features = ["test-support"] }
+cw-testkit = { workspace = true }
+rsa = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

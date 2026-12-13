@@ -1,6 +1,6 @@
 [package]
 name = "constellation-store"
-description = "The constellation data directory: the database, one repository per record, and the record shapes. No rules, no terminal, no argument parsing."
+description = "The constellation home directory and the files it manages: the registry database, one repository per record, the record shapes, config.toml and the file tree. No rules, no terminal, no argument parsing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,13 +23,20 @@ test-support = []
 cw-base = { workspace = true }
 cw-fs = { workspace = true }
 cw-sqlite = { workspace = true }
+flate2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
+toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# Hand-made release archives, hostile ones included, for the tree tests.
+flate2 = { workspace = true }
+tar = { workspace = true }
 cw-testkit = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 

@@ -4,6 +4,7 @@ resolver = "3"
 # and a row in ARCHITECTURE.md.
 members = [
     "crates/constellation-store",
+    "crates/constellation-system",
     "crates/constellation-core",
     "crates/constellation",
 ]
@@ -36,18 +37,34 @@ cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "21c
 cw-mcp = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 cw-base = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-git = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-supervise = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 # Test isolation (a private temp root, an isolated child, goldens): a
 # dev-dependency only (scripts/check-dependency-direction.sh).
 cw-testkit = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
 constellation-store = { path = "crates/constellation-store" }
 constellation-core = { path = "crates/constellation-core" }
+constellation-system = { path = "crates/constellation-system" }
 # No `color` or `wrap_help`: both make clap query the terminal itself, and the
 # output sink is the only place allowed to do that (STD-01 R17). Help is plain
 # text everywhere, which also keeps the help goldens byte-stable.
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+# A gzip stream, for a release archive (the store's tree writer).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Random bits for a new workspace id (the system crate).
+getrandom = "0.4"
+# The release signature scheme Orbit's releases use: RSA PKCS#1 v1.5 over
+# SHA-256 (the system crate).
+rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# SHA-256: the tree digest and file checksums (store), signatures (system).
+sha2 = "0.11"
+# A tar archive, unpacked entry by entry (the store's tree writer).
+tar = { version = "0.4", default-features = false }
+# config.toml and constellation.toml (the store).
+toml = { version = "1", default-features = false, features = ["parse", "display", "serde", "std"] }
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }

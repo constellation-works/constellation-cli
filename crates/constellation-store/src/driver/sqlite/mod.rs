@@ -19,7 +19,13 @@ pub(crate) use damage::find as find_damage;
 
 /// The database's file name under the data directory. SQLite keeps
 /// its `-wal` and `-shm` files beside it.
-pub const STORE_FILE: &str = "store.db";
+pub const STORE_FILE: &str = "registry.db";
+
+/// The store format this build writes: the number of schema steps.
+#[must_use]
+pub fn current_format() -> u32 {
+    u32::try_from(schema::MIGRATIONS.len()).unwrap_or(u32::MAX)
+}
 
 /// The database under `root`, waiting up to `lock_wait` for another
 /// connection. Opens nothing: each read or write opens its own connection.

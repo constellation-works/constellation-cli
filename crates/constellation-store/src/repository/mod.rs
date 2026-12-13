@@ -11,9 +11,14 @@
 //! composes repositories in one read or one write, and no connection, path
 //! or borrowed document crosses into its hands.
 
+mod tool_install;
+
 use cw_sqlite::Reader;
 use cw_sqlite::rusqlite::Connection;
 use std::path::{Path, PathBuf};
+
+pub(crate) use tool_install::first_bad;
+pub use tool_install::{ToolInstalls, ToolInstallsMut};
 
 /// The store as one read saw it: one read-only connection holding one read
 /// transaction, so every repository call on it sees the same version.
@@ -41,14 +46,16 @@ impl Snapshot {
     pub fn format(&self) -> Option<u32> {
         self.reader.as_ref().map(Reader::version)
     }
+
+    /// The tool installs repository over this snapshot.
+    #[must_use]
+    pub fn tool_installs(&self) -> ToolInstalls<'_> {
+        ToolInstalls::new(self.reader.as_deref(), &self.path)
+    }
 }
 
 /// The store inside one write transaction.
 #[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "the record repositories read both fields; a bare store has none yet"
-)]
 pub struct Tx<'a> {
     conn: &'a Connection,
     path: &'a Path,
@@ -57,5 +64,10 @@ pub struct Tx<'a> {
 impl<'a> Tx<'a> {
     pub(crate) fn new(conn: &'a Connection, path: &'a Path) -> Self {
         Self { conn, path }
+    }
+
+    /// The tool installs repository inside this write.
+    pub fn tool_installs(&mut self) -> ToolInstallsMut<'_> {
+        ToolInstallsMut::new(self.conn, self.path)
     }
 }

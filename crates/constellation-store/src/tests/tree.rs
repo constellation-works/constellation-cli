@@ -1,0 +1,232 @@
+//! The file tree and the tree digest against a real temporary directory.
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test builds the tree it walks with std::fs"
+)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+
+use crate::tree::{self, Change, Entry};
+use crate::{digest, receipt};
+
+fn temp() -> cw_testkit::TempRoot {
+    cw_testkit::TempRoot::new("CONSTELLATION").unwrap()
+}
+
+fn archive(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    for (name, bytes, mode) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(*mode);
+        header.set_entry_type(tar::EntryType::Regular);
+        // `set_path` refuses `..`; write the raw name, as a hostile archive would.
+        let name_field = &mut header.as_old_mut().name;
+        name_field[..name.len()].copy_from_slice(name.as_bytes());
+        header.set_cksum();
+        builder.append(&header, *bytes).unwrap();
+    }
+    builder.into_inner().unwrap().finish().unwrap()
+}
+
+#[test]
+fn the_tree_digest_matches_its_documented_encoding() {
+    let temp = temp();
+    let root = temp.path().join("tree");
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::write(root.join("a/b.txt"), "hello\n").unwrap();
+    fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink("a/b.txt", root.join("l")).unwrap();
+    // Computed independently from the encoding in `digest`'s documentation.
+    assert_eq!(
+        digest::tree(&root, &[]).unwrap().digest.to_string(),
+        "sha256:d921a60b510a82d0c3b7c24b05587150cb04e6b1a0f85dad9c4061743dc5116c"
+    );
+    fs::create_dir_all(root.join(".git/objects")).unwrap();
+    fs::write(root.join(".orbit"), "x").unwrap();
+    fs::create_dir_all(root.join("a/.git")).unwrap();
+    let left_out = digest::tree(&root, digest::TOOL_OWNED).unwrap();
+    assert_eq!(left_out.excluded, vec![".git", ".orbit"]);
+    assert_ne!(
+        left_out.digest.to_string(),
+        "sha256:d921a60b510a82d0c3b7c24b05587150cb04e6b1a0f85dad9c4061743dc5116c",
+        "only top-level names are left out: a/.git counts"
+    );
+    fs::remove_dir_all(root.join("a/.git")).unwrap();
+    assert_eq!(
+        digest::tree(&root, digest::TOOL_OWNED)
+            .unwrap()
+            .digest
+            .to_string(),
+        "sha256:d921a60b510a82d0c3b7c24b05587150cb04e6b1a0f85dad9c4061743dc5116c",
+        "a left-out entry is as if the tree did not hold it"
+    );
+    fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o644)).unwrap();
+    assert_ne!(
+        digest::tree(&root, digest::TOOL_OWNED)
+            .unwrap()
+            .digest
+            .to_string(),
+        "sha256:d921a60b510a82d0c3b7c24b05587150cb04e6b1a0f85dad9c4061743dc5116c",
+        "the executable bit is part of the digest"
+    );
+}
+
+#[test]
+fn bytes_digest_is_sha256() {
+    assert_eq!(
+        digest::bytes(b"").to_string(),
+        "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+}
+
+#[test]
+fn unpack_keeps_execute_bits_and_lands_whole() {
+    let temp = temp();
+    let dest = temp.path().join("1.0.0");
+    let bytes = archive(&[("orbit", b"#!/bin/sh\n", 0o755), ("NOTICE", b"n", 0o644)]);
+    assert_eq!(tree::unpack(&bytes, &dest).unwrap(), Change::Created);
+    assert_eq!(
+        tree::entry(&dest.join("orbit")).unwrap(),
+        Entry::File { executable: true }
+    );
+    assert_eq!(
+        tree::entry(&dest.join("NOTICE")).unwrap(),
+        Entry::File { executable: false }
+    );
+    assert_eq!(
+        tree::unpack(&bytes, &dest).unwrap_err().code(),
+        "path_occupied"
+    );
+}
+
+#[test]
+fn unpack_refuses_an_entry_that_leaves_the_directory_and_keeps_nothing() {
+    let temp = temp();
+    let dest = temp.path().join("1.0.0");
+    let bytes = archive(&[("ok", b"x", 0o644), ("../escape", b"x", 0o644)]);
+    assert_eq!(
+        tree::unpack(&bytes, &dest).unwrap_err().code(),
+        "archive_refused"
+    );
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Missing);
+    assert_eq!(
+        tree::entry(&temp.path().join("escape")).unwrap(),
+        Entry::Missing
+    );
+    let partial = temp.path().join("1.0.0.partial");
+    assert_eq!(tree::entry(&partial).unwrap(), Entry::Missing);
+}
+
+#[test]
+fn unpack_refuses_bytes_that_are_not_an_archive() {
+    let temp = temp();
+    let err = tree::unpack(b"not gzip", &temp.path().join("x")).unwrap_err();
+    assert_eq!(err.code(), "archive_unreadable");
+}
+
+#[test]
+fn links_are_made_once_swapped_atomically_and_never_replace_a_file() {
+    let temp = temp();
+    let link = temp.path().join("bin-orbit");
+    assert_eq!(
+        tree::swap_link(&link, Path::new("one")).unwrap(),
+        Change::Created
+    );
+    assert_eq!(
+        tree::swap_link(&link, Path::new("one")).unwrap(),
+        Change::Unchanged
+    );
+    assert_eq!(
+        tree::swap_link(&link, Path::new("two")).unwrap(),
+        Change::Replaced
+    );
+    assert_eq!(
+        tree::entry(&link).unwrap(),
+        Entry::Link {
+            target: "two".into()
+        }
+    );
+    assert_eq!(
+        tree::link(&link, Path::new("two")).unwrap(),
+        Change::Unchanged
+    );
+    assert_eq!(tree::link(&link, Path::new("other")).unwrap(), Change::Kept);
+    let file = temp.path().join("file");
+    fs::write(&file, "x").unwrap();
+    assert_eq!(
+        tree::swap_link(&file, Path::new("one")).unwrap_err().code(),
+        "path_occupied"
+    );
+    assert_eq!(
+        tree::remove_link(&file).unwrap_err().code(),
+        "path_occupied"
+    );
+    assert_eq!(tree::remove_link(&link).unwrap(), Change::Removed);
+    assert_eq!(tree::remove_link(&link).unwrap(), Change::Unchanged);
+}
+
+#[test]
+fn files_are_written_when_they_differ_and_created_only_once() {
+    let temp = temp();
+    let path = temp.path().join("f");
+    assert_eq!(tree::write_file(&path, b"a").unwrap(), Change::Created);
+    assert_eq!(tree::write_file(&path, b"a").unwrap(), Change::Unchanged);
+    assert_eq!(tree::write_file(&path, b"ab").unwrap(), Change::Replaced);
+    assert_eq!(tree::create_file(&path, b"ab").unwrap(), Change::Unchanged);
+    assert_eq!(tree::create_file(&path, b"other").unwrap(), Change::Kept);
+    assert_eq!(
+        tree::read_file(&path, 10).unwrap().as_deref(),
+        Some(&b"ab"[..])
+    );
+}
+
+#[test]
+fn programs_are_found_in_order_and_resolved_through_links() {
+    let temp = temp();
+    let first = temp.path().join("first");
+    let second = temp.path().join("second");
+    fs::create_dir_all(&first).unwrap();
+    fs::create_dir_all(&second).unwrap();
+    fs::write(second.join("tool"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(second.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(second.join("tool"), first.join("tool")).unwrap();
+    fs::write(first.join("plain"), "x").unwrap();
+    let found = tree::programs(&[first.clone(), second.clone()], "tool".as_ref());
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].path, first.join("tool"));
+    assert_eq!(
+        found[0].resolved,
+        fs::canonicalize(second.join("tool")).unwrap()
+    );
+    assert!(
+        tree::programs(&[first], "plain".as_ref()).is_empty(),
+        "not executable"
+    );
+}
+
+#[test]
+fn a_receipt_reads_back_as_written() {
+    let text = concat!(
+        r#"{"tool":"orbit","version":"0.60.0","#,
+        r#""digest":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","#,
+        r#""source_url":"https://example.test/a.tar.gz","verified":"signature","key":"k","#,
+        r#""verified_at":"2026-12-12T00:00:00Z"}"#
+    )
+    .as_bytes();
+    let parsed = receipt::parse_receipt(Path::new("receipt.json"), text).unwrap();
+    let again = receipt::render_receipt(&parsed).unwrap();
+    assert_eq!(
+        receipt::parse_receipt(Path::new("r"), &again).unwrap(),
+        parsed
+    );
+    let err = receipt::parse_receipt(Path::new("r"), b"{}").unwrap_err();
+    assert_eq!(err.code(), "receipt_invalid");
+}

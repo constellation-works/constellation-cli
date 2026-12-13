@@ -20,12 +20,15 @@ pub enum RecordLocator {
     /// The row's id is not a valid id of its record; identified by the raw
     /// value.
     Row(i64),
+    /// The row's key, as text: a tool's name, for a row keyed on it.
+    Key(String),
 }
 
 impl fmt::Display for RecordLocator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Row(row) => write!(f, "row {row}"),
+            Self::Key(key) => write!(f, "'{key}'"),
         }
     }
 }
@@ -101,6 +104,71 @@ pub enum Error {
     /// One or more records in the store failed validation.
     #[error(transparent)]
     BadRecord(#[from] BadRecord),
+    /// A file operation on the file tree failed.
+    #[error("cannot {action} {}", path.display())]
+    Io {
+        /// What was being done: `create`, `read`, `link`, `rename`.
+        action: &'static str,
+        /// The path it was done to.
+        path: PathBuf,
+        /// What the operating system said.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Something other than what a step expects is at a path, and the step
+    /// refuses to replace it.
+    #[error("{} holds {found}; it was left alone", path.display())]
+    Occupied {
+        /// The path.
+        path: PathBuf,
+        /// What is there: `a file`, `a directory`, `a link`.
+        found: &'static str,
+    },
+    /// A name or link target under a walked tree is not UTF-8.
+    #[error("{} has a name that is not UTF-8", path.display())]
+    NotUtf8 {
+        /// The entry.
+        path: PathBuf,
+    },
+    /// An archive holds an entry that would leave its directory or is not a
+    /// regular file or directory. Nothing of it was kept.
+    #[error("archive entry '{entry}' {reason}")]
+    ArchiveRefused {
+        /// The entry's path as the archive names it.
+        entry: String,
+        /// Why it was refused.
+        reason: &'static str,
+    },
+    /// An archive unpacks to more than the limit. Nothing of it was kept.
+    #[error("the archive unpacks to more than {limit} bytes")]
+    ArchiveTooLarge {
+        /// The limit in bytes.
+        limit: u64,
+    },
+    /// The bytes are not a gzip-compressed tar archive.
+    #[error("the archive cannot be read")]
+    ArchiveUnreadable {
+        /// What the reader said.
+        #[source]
+        source: std::io::Error,
+    },
+    /// `config.toml` does not hold the expected shape.
+    #[error("{} is not valid: {detail}", path.display())]
+    Config {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        detail: String,
+    },
+    /// A `receipt.json` does not hold a receipt.
+    #[error("{} is not a receipt", path.display())]
+    Receipt {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        #[source]
+        source: serde_json::Error,
+    },
     /// A record's timestamp could not be formatted as RFC 3339 before
     /// anything was written.
     #[error("cannot format a record's timestamp as RFC 3339")]
@@ -132,6 +200,14 @@ impl Error {
             Self::Sqlite(cw_sqlite::Error::Sqlite { .. }) => "store_sqlite_error",
             Self::Encode { .. } | Self::Timestamp { .. } => "encode_error",
             Self::BadRecord(_) => "store_bad_record",
+            Self::Io { .. } => "io_error",
+            Self::Occupied { .. } => "path_occupied",
+            Self::NotUtf8 { .. } => "path_not_utf8",
+            Self::ArchiveRefused { .. } => "archive_refused",
+            Self::ArchiveTooLarge { .. } => "archive_too_large",
+            Self::ArchiveUnreadable { .. } => "archive_unreadable",
+            Self::Config { .. } => "config_invalid",
+            Self::Receipt { .. } => "receipt_invalid",
         }
     }
 
@@ -143,7 +219,14 @@ impl Error {
             Self::Fs(source) => source.kind(),
             Self::Sqlite(source) => source.kind(),
             Self::Encode { .. } | Self::Timestamp { .. } => Kind::Internal,
-            Self::BadRecord(_) => Kind::Corrupt,
+            Self::BadRecord(_) | Self::Receipt { .. } => Kind::Corrupt,
+            Self::Io { .. } => Kind::Io,
+            Self::Occupied { .. }
+            | Self::NotUtf8 { .. }
+            | Self::ArchiveRefused { .. }
+            | Self::ArchiveTooLarge { .. } => Kind::Refused,
+            Self::ArchiveUnreadable { .. } => Kind::Corrupt,
+            Self::Config { .. } => Kind::Config,
         }
     }
 }

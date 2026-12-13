@@ -3,7 +3,7 @@
 //! The [`Store`] facade: one data directory, read as a snapshot, written in
 //! one transaction.
 //!
-//! The records live in one SQLite database, `<root>/store.db`, with its `-wal`
+//! The records live in one SQLite database, `<root>/registry.db`, with its `-wal`
 //! and `-shm` beside it, set up by the driver (`crate::driver::sqlite`) and
 //! reached through the kit's `cw_sqlite`. An observation reads strictly
 //! ([`Store::read`]): a read-only connection whose index is read-only too, so
@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use crate::driver::sqlite::{self, STORE_FILE};
 use crate::error::{Error, Result};
-use crate::repository::{Snapshot, Tx};
+use crate::repository::{self, Snapshot, Tx};
 
 /// How long a writer waits for another writer before refusing (STD-03 R7).
 const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
@@ -57,7 +57,7 @@ impl Store {
         self
     }
 
-    /// The database, `<root>/store.db`. Public for the apps, which name it
+    /// The database, `<root>/registry.db`. Public for the apps, which name it
     /// in an outcome and in their refusals.
     #[must_use]
     pub fn path(&self) -> PathBuf {
@@ -146,8 +146,13 @@ impl Store {
         self.prepare_root()?;
         let db = sqlite::open(&self.root, self.lock_wait);
         let path = db.path();
-        db.write(|tx| apply(&mut Tx::new(tx, path)).map_err(Failed))
-            .map_err(|Failed(err)| err)
+        db.write(|tx| {
+            if let Some(bad) = repository::first_bad(tx, path)? {
+                return Err(Failed(bad.refusal()));
+            }
+            apply(&mut Tx::new(tx, path)).map_err(Failed)
+        })
+        .map_err(|Failed(err)| err)
     }
 
     /// Check the data directory (a link, another user's, open to others)

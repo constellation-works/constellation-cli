@@ -1,0 +1,409 @@
+//! Reads and changes the home directory's files outside the database; imports contract and error.
+//!
+//! The file tree: every file the CLI manages in the home directory beside
+//! `registry.db`, and the few it touches outside it, through one module
+//! (STD-02 R47). The guide skill's files, `config.toml`, the links in
+//! `bin/` and in a provider's skills folder, the unpacked tools under
+//! `tools/` and their receipts, and the programs found on `PATH`.
+//!
+//! The kit's `cw_fs` writes and reads private files (`0700` directories,
+//! `0600` files, refusing links and loose permissions); it has no link, no
+//! executable file and no directory walk, so this module uses `std::fs` for
+//! those and only those. Nothing here decides anything: which file to write,
+//! which link to swap and what a refusal means are an app's rules.
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the file tree's links, executables, walks and archive unpacking: cw_fs has no \
+              link, no executable file and no walk (STD-02 R47)"
+)]
+
+mod unpack;
+mod walk;
+
+use sha2::{Digest as _, Sha256};
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, Read as _};
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+
+use crate::contract::Digest;
+use crate::error::{Error, Result};
+
+pub use unpack::unpack;
+pub use walk::{Walk, Walked, WalkedKind, walk};
+
+/// What is at a path, without following a link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// Nothing.
+    Missing,
+    /// A regular file.
+    File {
+        /// Whether any execute bit is set.
+        executable: bool,
+    },
+    /// A directory.
+    Dir,
+    /// A symbolic link, and where it points as written.
+    Link {
+        /// The link's target, unresolved.
+        target: PathBuf,
+    },
+    /// A socket, device or pipe.
+    Other,
+}
+
+/// What a step did to the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// It made what was missing.
+    Created,
+    /// What was there already matched.
+    Unchanged,
+    /// It replaced what differed.
+    Replaced,
+    /// Something else was there, and it was left alone.
+    Kept,
+    /// It removed what was there.
+    Removed,
+}
+
+/// A program found on a search path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// Where it was found: the directory joined with its name.
+    pub path: PathBuf,
+    /// The file it is after every link is followed.
+    pub resolved: PathBuf,
+}
+
+/// What is at `path`, without following a link.
+///
+/// # Errors
+///
+/// `io_error` when the path cannot be inspected.
+pub fn entry(path: &Path) -> std::result::Result<Entry, cw_base::Error> {
+    Ok(inspect(path)?)
+}
+
+/// Make the directory `path` and any missing parent, owner-only. An
+/// existing directory is left as it is.
+///
+/// # Errors
+///
+/// `path_occupied` when something that is not a directory is there;
+/// `io_error` when it cannot be made.
+pub fn ensure_dir(path: &Path) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(path)? {
+        Entry::Dir => Ok(Change::Unchanged),
+        Entry::Missing => {
+            make_private_dir(path)?;
+            Ok(Change::Created)
+        }
+        found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+            Err(occupied(path, &found).into())
+        }
+    }
+}
+
+/// The bytes of the regular file at `path`, at most `limit` of them, or
+/// `None` when nothing is there.
+///
+/// # Errors
+///
+/// The kit's refusals of a link, another user's file or one open to
+/// others; `store_too_large` past `limit`; `path_occupied` for a directory.
+pub fn read_file(path: &Path, limit: u64) -> std::result::Result<Option<Vec<u8>>, cw_base::Error> {
+    match inspect(path)? {
+        Entry::Missing => Ok(None),
+        Entry::File { .. } | Entry::Link { .. } => Ok(Some(
+            cw_fs::read(path, cw_fs::Cap::bytes(limit)).map_err(Error::Fs)?,
+        )),
+        found @ (Entry::Dir | Entry::Other) => Err(occupied(path, &found).into()),
+    }
+}
+
+/// Make the file at `path` hold `bytes`, atomically: `Created` when it was
+/// missing, `Unchanged` when it already held them, `Replaced` otherwise.
+///
+/// # Errors
+///
+/// `path_occupied` when a directory or link is there; the kit's file errors.
+pub fn write_file(path: &Path, bytes: &[u8]) -> std::result::Result<Change, cw_base::Error> {
+    let change = match inspect(path)? {
+        Entry::Missing => Change::Created,
+        Entry::File { .. } => {
+            let held = cw_fs::read(path, cw_fs::Cap::bytes(cap_for(bytes))).map_err(Error::Fs);
+            if held.is_ok_and(|held| held == bytes) {
+                return Ok(Change::Unchanged);
+            }
+            Change::Replaced
+        }
+        found @ (Entry::Dir | Entry::Link { .. } | Entry::Other) => {
+            return Err(occupied(path, &found).into());
+        }
+    };
+    cw_fs::write_atomic(path, bytes).map_err(Error::Fs)?;
+    Ok(change)
+}
+
+/// Write `bytes` to `path` only when nothing is there: `Created`, else
+/// `Unchanged` when it holds the same bytes and `Kept` when it differs.
+///
+/// # Errors
+///
+/// `path_occupied` when a directory or link is there; the kit's file errors.
+pub fn create_file(path: &Path, bytes: &[u8]) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(path)? {
+        Entry::Missing => {
+            cw_fs::create_new(path, bytes).map_err(Error::Fs)?;
+            Ok(Change::Created)
+        }
+        Entry::File { .. } => {
+            let held = cw_fs::read(path, cw_fs::Cap::bytes(cap_for(bytes))).map_err(Error::Fs);
+            Ok(if held.is_ok_and(|held| held == bytes) {
+                Change::Unchanged
+            } else {
+                Change::Kept
+            })
+        }
+        found @ (Entry::Dir | Entry::Link { .. } | Entry::Other) => {
+            Err(occupied(path, &found).into())
+        }
+    }
+}
+
+/// Point a new link at `link` to `target` when nothing is there:
+/// `Created`; `Unchanged` when a link to `target` is already there; `Kept`
+/// when anything else is, which is left alone.
+///
+/// # Errors
+///
+/// `io_error` when the link cannot be made.
+pub fn link(link: &Path, target: &Path) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(link)? {
+        Entry::Missing => {
+            make_link(link, target)?;
+            Ok(Change::Created)
+        }
+        Entry::Link { target: held } if held == target => Ok(Change::Unchanged),
+        Entry::File { .. } | Entry::Dir | Entry::Link { .. } | Entry::Other => Ok(Change::Kept),
+    }
+}
+
+/// Point the link at `link` to `target` by renaming a new link over it, so
+/// a reader sees the old target or the new one, never neither.
+///
+/// # Errors
+///
+/// `path_occupied` when a file or directory is at `link`; `io_error`.
+pub fn swap_link(link: &Path, target: &Path) -> std::result::Result<Change, cw_base::Error> {
+    let change = match inspect(link)? {
+        Entry::Link { target: held } if held == target => return Ok(Change::Unchanged),
+        Entry::Link { .. } => Change::Replaced,
+        Entry::Missing => Change::Created,
+        found @ (Entry::File { .. } | Entry::Dir | Entry::Other) => {
+            return Err(occupied(link, &found).into());
+        }
+    };
+    let fresh = sibling(link, ".swap");
+    if !matches!(inspect(&fresh)?, Entry::Missing) {
+        fs::remove_file(&fresh).map_err(|source| io_error("remove", &fresh, source))?;
+    }
+    make_link(&fresh, target)?;
+    fs::rename(&fresh, link).map_err(|source| io_error("rename", link, source))?;
+    Ok(change)
+}
+
+/// Remove the link at `link`: `Removed`, or `Unchanged` when nothing is
+/// there.
+///
+/// # Errors
+///
+/// `path_occupied` when a file or directory is there; `io_error`.
+pub fn remove_link(link: &Path) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(link)? {
+        Entry::Missing => Ok(Change::Unchanged),
+        Entry::Link { .. } => {
+            fs::remove_file(link).map_err(|source| io_error("remove", link, source))?;
+            Ok(Change::Removed)
+        }
+        found @ (Entry::File { .. } | Entry::Dir | Entry::Other) => {
+            Err(occupied(link, &found).into())
+        }
+    }
+}
+
+/// Remove the directory `dir` and everything in it: `Removed`, or
+/// `Unchanged` when nothing is there. A link is never followed.
+///
+/// # Errors
+///
+/// `path_occupied` when something that is not a directory is there;
+/// `io_error`.
+pub fn remove_tree(dir: &Path) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(dir)? {
+        Entry::Missing => Ok(Change::Unchanged),
+        Entry::Dir => {
+            fs::remove_dir_all(dir).map_err(|source| io_error("remove", dir, source))?;
+            Ok(Change::Removed)
+        }
+        found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+            Err(occupied(dir, &found).into())
+        }
+    }
+}
+
+/// The names in the directory `dir`, sorted; empty when it is missing.
+/// A name that is not UTF-8 is left out.
+///
+/// # Errors
+///
+/// `path_occupied` when `dir` is not a directory; `io_error`.
+pub fn list(dir: &Path) -> std::result::Result<Vec<String>, cw_base::Error> {
+    match inspect(dir)? {
+        Entry::Missing => return Ok(Vec::new()),
+        Entry::Dir => {}
+        found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+            return Err(occupied(dir, &found).into());
+        }
+    }
+    let entries = fs::read_dir(dir).map_err(|source| io_error("list", dir, source))?;
+    let mut names = Vec::new();
+    for found in entries {
+        let found = found.map_err(|source| io_error("list", dir, source))?;
+        if let Some(name) = found.file_name().to_str() {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// The SHA-256 digest of the regular file at `path`.
+///
+/// # Errors
+///
+/// `path_occupied` when it is not a regular file; `io_error`.
+pub fn file_digest(path: &Path) -> std::result::Result<Digest, cw_base::Error> {
+    match inspect(path)? {
+        Entry::File { .. } => Ok(Digest::from_bytes(hash_file(path)?)),
+        found @ (Entry::Missing | Entry::Dir | Entry::Link { .. } | Entry::Other) => {
+            Err(occupied(path, &found).into())
+        }
+    }
+}
+
+/// Every program named `name` in `dirs`, in order: a file with an execute
+/// bit, reached by following links. A directory that cannot be read is
+/// skipped, as a shell skips it.
+#[must_use]
+pub fn programs(dirs: &[PathBuf], name: &OsStr) -> Vec<Program> {
+    let mut found: Vec<Program> = Vec::new();
+    for dir in dirs {
+        let path = dir.join(name);
+        let runs = fs::metadata(&path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+        if !runs || found.iter().any(|program| program.path == path) {
+            continue;
+        }
+        let resolved = fs::canonicalize(&path).unwrap_or_else(|_unresolved| path.clone());
+        found.push(Program { path, resolved });
+    }
+    found
+}
+
+/// What is at `path`, without following a link.
+pub(crate) fn inspect(path: &Path) -> Result<Entry> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Entry::Missing),
+        Err(source) => return Err(io_error("inspect", path, source)),
+    };
+    let kind = meta.file_type();
+    Ok(if kind.is_symlink() {
+        let target = fs::read_link(path).map_err(|source| io_error("read link", path, source))?;
+        Entry::Link { target }
+    } else if kind.is_dir() {
+        Entry::Dir
+    } else if kind.is_file() {
+        Entry::File {
+            executable: meta.permissions().mode() & 0o111 != 0,
+        }
+    } else {
+        Entry::Other
+    })
+}
+
+/// Make `path` and its missing parents, each owner-only.
+pub(crate) fn make_private_dir(path: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .map_err(|source| io_error("create", path, source))
+}
+
+/// The SHA-256 of the file at `path`, read in pieces.
+pub(crate) fn hash_file(path: &Path) -> Result<[u8; 32]> {
+    let mut file = fs::File::open(path).map_err(|source| io_error("read", path, source))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|source| io_error("read", path, source))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().into())
+}
+
+/// `path` with `suffix` added to its file name, in the same directory.
+pub(crate) fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// The store's error for a failed file operation.
+pub(crate) fn io_error(action: &'static str, path: &Path, source: io::Error) -> Error {
+    Error::Io {
+        action,
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// The store's refusal of `found` at `path`.
+pub(crate) fn occupied(path: &Path, found: &Entry) -> Error {
+    let found = match found {
+        Entry::Missing => "nothing",
+        Entry::File { .. } => "a file",
+        Entry::Dir => "a directory",
+        Entry::Link { .. } => "a link",
+        Entry::Other => "a special file",
+    };
+    Error::Occupied {
+        path: path.to_path_buf(),
+        found,
+    }
+}
+
+/// Make a symbolic link at `link` pointing to `target`.
+fn make_link(link: &Path, target: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(target, link).map_err(|source| io_error("link", link, source))
+}
+
+/// A read cap that admits a file one byte longer than `bytes`, so a longer
+/// file reads as different rather than failing.
+fn cap_for(bytes: &[u8]) -> u64 {
+    u64::try_from(bytes.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1)
+}

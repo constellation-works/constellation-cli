@@ -1,7 +1,12 @@
-//! Exports store types; imports contract, driver, error, repository and store.
+//! Exports the store and its public modules; imports driver, error, repository and store.
 //!
-//! The constellation data directory as a library.
+//! The constellation home directory as a library.
 //!
+//! - [`config`] and [`receipt`]: the text of `config.toml` and of a
+//!   `receipt.json`;
+//! - [`tree`]: every other file the CLI manages, links and unpacked tools
+//!   included, and the programs found on a search path;
+//! - [`digest`]: the SHA-256 of bytes and of a directory tree;
 //! - `driver`: one module per storage mechanism, each holding only this
 //!   project's part of it. `driver::sqlite` names the database, its
 //!   lock wait and its schema steps, and hands out the kit's
@@ -15,8 +20,9 @@
 //!   workspace's error type.
 //!
 //! It reaches the database only through the kit's `cw_sqlite` and the
-//! data directory only through the kit's `cw_fs`: no code
-//! in this crate names `std::fs`. No type of either crate, no path but
+//! data directory through the kit's `cw_fs`; only [`tree`] names
+//! `std::fs`, for the links, executables and walks `cw_fs` does not have.
+//! No type of either crate, no path but
 //! [`Store::root`] and [`Store::path`], and no borrow from a
 //! connection is in its public surface.
 //!
@@ -41,17 +47,21 @@
     )
 )]
 
+pub mod config;
 pub mod contract;
+pub mod digest;
 mod driver;
 mod error;
+pub mod receipt;
 mod repository;
 mod store;
 #[cfg(feature = "test-support")]
 pub mod test_support;
+pub mod tree;
 
-pub use driver::sqlite::STORE_FILE;
+pub use driver::sqlite::{STORE_FILE, current_format};
 pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
-pub use repository::{Snapshot, Tx};
+pub use repository::{Snapshot, ToolInstalls, ToolInstallsMut, Tx};
 pub use store::Store;
 
 #[cfg(test)]

@@ -84,11 +84,24 @@ policy() {
       # receives a resolved root, so it takes no path-finding crate either.
       BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored tempfile rustix rusqlite libsqlite3-sys dirs dirs-next directories home"
       ;;
+    constellation-system)
+      ALLOWED=""
+      # The one error type (cw-base), every child process (cw-supervise:
+      # a deadline, a cleared environment, bounded output) and Git
+      # (cw-git). The system crate is the only one that names either.
+      KIT="cw-base cw-supervise cw-git"
+      # Test isolation, and the kit's throwaway Git repositories.
+      KIT_DEV="cw-testkit"
+      # It runs programs and checks what they return; it parses no argument,
+      # draws on no terminal, opens no database and reaches no file itself.
+      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored tempfile rustix rusqlite libsqlite3-sys cw-sqlite cw-fs dirs dirs-next directories home"
+      ;;
     constellation-core)
-      ALLOWED="constellation-store"
+      ALLOWED="constellation-store constellation-system"
       # The one error type (cw-base) and the command path (cw-app: the
       # chokepoint, the captured environment and the audit log). The apps
-      # reach the records through the store.
+      # reach the records and files through the store, and other programs
+      # through the system crate, both behind the core's ports.
       KIT="cw-base cw-app"
       # Test isolation, for its tests' private temp roots, and cw-fs for the
       # capacity the kit's audit reader takes (cw-app does not re-export it).
