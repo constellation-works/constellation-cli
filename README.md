@@ -5,8 +5,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence"></a>
 </div>
 
-`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, and says what to run next, for a person or an agent through its guide skill and MCP server.
-This project is pre-1.0; Hubs, nodes, templates and plugins are designed and not built yet.
+`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, finds and installs Orbit plugins from catalogs verified by digest, and says what to run next, for a person or an agent through its guide skill and MCP server.
+This project is pre-1.0; Hubs, nodes and templates are designed and not built yet.
 
 ## Quick start
 

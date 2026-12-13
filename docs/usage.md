@@ -1,8 +1,8 @@
 ---
 type: guide
-summary: "How to run constellation: setting up the home directory, status, the four tools, output modes, environment variables and exit status."
+summary: "How to run constellation: setting up the home directory, status, the four tools, plugin catalogs and plugins, output modes, environment variables and exit status."
 created_date: 2026-11-22
-updated_date: 2026-12-12
+updated_date: 2026-12-13
 ---
 
 # Using constellation
@@ -85,6 +85,47 @@ object on stderr: `{"error": ..., "code": ..., "hint": ...}`, with `hint`
 `null` when there is none. An ESC or other terminal control character in
 stored text is shown as an escape (`\u{1b}`), never sent to the terminal
 raw.
+
+## Plugins and catalogs
+
+```sh
+constellation catalog fetch official
+constellation catalog add acme https://example.com/acme/plugins.git
+constellation plugin search notes
+constellation plugin show acme/release-notes
+constellation plugin show acme/release-notes --source
+constellation plugin install acme/release-notes
+constellation plugin list
+```
+
+A catalog is a Git repository of plugin descriptions: `catalog.toml`, one
+`plugins/<name>.toml` per plugin, and for the official catalog a
+`listed.toml` of known third-party catalogs (`catalog list --listed`). It
+is fetched with Git as data into an object store under `catalogs/<name>/`
+and read from the objects: nothing is checked out, and no hook, submodule,
+filter or script in it runs. A catalog changes only on `catalog add` and
+`catalog fetch`. An entry with a missing or unknown field is rejected and
+reported, never half-read. `catalog add <name> <url-or-path> --dry-run`
+checks a catalog before it is published and prints the digest each version
+should carry.
+
+The catalog named `official` is built in and fetched from
+`https://github.com/constellation-works/plugins`; no other catalog may take
+that name. A plugin's full name is `<catalog>/<plugin>`, and a bare name
+resolves only in `official`. `search`, `show` and `list` read only what was
+fetched. `show --source` fetches the pinned commit into
+`staging/<catalog>/<plugin>/<version>/`, computes the digest of its
+`.orbit-plugin/` and compares its manifest with the entry.
+
+`plugin install` without `--confirm` prints the record and the six steps.
+With `--digest sha256:<hex> --confirm` it checks the digest given against
+the entry, fetches the pinned commit into `staging/`, refuses a fetch whose
+digest differs, a build step or an incompatible version, hands the verified
+directory to `orbit plugin add`, and records it. It never passes
+`--enable`, `--grant` or `--allow-build`: the plugin stays disabled until
+you enable it in Orbit with the grants you choose. `plugin upgrade` runs the
+same steps through `orbit plugin upgrade`, and `plugin uninstall --confirm`
+runs `orbit plugin remove` and deletes the record.
 
 ## MCP server
 

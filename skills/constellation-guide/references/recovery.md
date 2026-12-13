@@ -6,6 +6,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 
 - Home directory and registry
 - Tool installs
+- Catalogs and plugins
 - Programs the CLI runs
 
 ## Home directory and registry
@@ -36,6 +37,33 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `version_mismatch`, `archive_without_binary` | The new binary is not the version asked for, or is missing | The version in use is unchanged; report it to the tool's maintainers |
 | `release_unresolved`, `download_failed` | The release could not be found or fetched | Check the network, then re-run; `--version <v>` names a release directly |
 | `platform_unsupported` | No release is built for this machine | Install the tool by its own channel |
+
+## Catalogs and plugins
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `catalog_name_reserved` | `official` names the built-in catalog | Ask the user for another name |
+| `catalog_url_invalid` | The address is not `https`, `http`, `ssh`, `git`, `file`, `user@host:path` or an absolute path | Show the user the error; ask for the catalog's real address |
+| `catalog_exists` | The name is taken by a catalog from another address | Ask the user for another name, or `catalog remove` the old one with their yes |
+| `catalog_unknown` | No catalog has that name | `constellation catalog list`, then use a listed name |
+| `catalog_not_fetched` | The catalog's data has not been fetched | Run the `catalog fetch` command the error names |
+| `catalog_invalid` | The repository has no valid `catalog.toml` | Show the user the error; the catalog's publisher must fix it |
+| `catalog_fetch_failed` | Git could not fetch the catalog | Check the network and the address; what was fetched before is kept |
+| `catalog_builtin` | The official catalog cannot be removed | Nothing to do |
+| `catalog_in_use` | Plugins installed from the catalog are recorded | `plugin uninstall` them first, with the user's yes |
+| `plugin_unknown`, `plugin_version_unknown` | The catalog does not offer that plugin or version | `constellation plugin search`, or `catalog fetch` if the catalog is old |
+| `plugin_entry_rejected` | The catalog's entry for the plugin is malformed | Show the user the reason; the publisher must fix the entry |
+| `digest_required` | `--confirm` was given without `--digest` | Show the user `plugin show`; the user passes the digest they inspected |
+| `plugin_digest_changed` | The entry's digest differs from the one given | Show the user `plugin show` again; never copy a digest in for them |
+| `plugin_digest_mismatch` | The fetched source differs from its entry; nothing was installed | Do not retry with another digest; report it to the catalog's publisher |
+| `plugin_source_refused`, `plugin_fetch_failed` | The pinned source has a link, a submodule or no plugin root, or could not be fetched | Show the user the error; report it to the publisher |
+| `plugin_needs_build` | The plugin needs a build step, which is not installed by this CLI | Tell the user; nothing was installed |
+| `plugin_incompatible` | The version does not suit this Orbit or platform | `plugin show` names a version that suits, or upgrade Orbit with the user's yes |
+| `plugin_tool_absent` | The tool the plugin extends is not installed | Run the `tool install` command the error names |
+| `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
+| `plugin_installed` | Another version is installed | Use `plugin upgrade` |
+| `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |
+| `orbit_failed` | Orbit refused or failed a plugin command | Show the user Orbit's error |
 
 ## Programs the CLI runs
 
