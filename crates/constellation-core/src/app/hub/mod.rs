@@ -705,6 +705,19 @@ pub enum Error {
         /// The path.
         path: PathBuf,
     },
+    /// A path the CLI would write goes through a link out of the workspace.
+    #[error(
+        "{} resolves to {}, outside the workspace {}; a link in the workspace leaves it",
+        path.display(), resolved.display(), root.display()
+    )]
+    PathLeavesWorkspace {
+        /// The path to write.
+        path: PathBuf,
+        /// Where its nearest existing part really is.
+        resolved: PathBuf,
+        /// The workspace.
+        root: PathBuf,
+    },
     /// A flag disagrees with the workspace's own `constellation.toml`.
     #[error(
         "--{field} {given} disagrees with {}, which says {held}; the file wins: \
@@ -882,6 +895,7 @@ impl Error {
             Self::IdDuplicate { .. } => "id_duplicate",
             Self::IdConflict { .. } => "id_conflict",
             Self::TargetNotEmpty { .. } => "target_not_empty",
+            Self::PathLeavesWorkspace { .. } => "path_leaves_workspace",
             Self::PathMissing { .. } => "path_missing",
             Self::ManifestDiffers { .. } => "manifest_differs",
             Self::RoleDiffers { .. } => "role_differs",
@@ -919,6 +933,7 @@ impl Error {
             | Self::IdDuplicate { .. }
             | Self::IdConflict { .. }
             | Self::TargetNotEmpty { .. }
+            | Self::PathLeavesWorkspace { .. }
             | Self::ManifestDiffers { .. }
             | Self::RoleDiffers { .. }
             | Self::TemplateDiffers { .. }

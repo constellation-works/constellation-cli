@@ -169,6 +169,20 @@ fn read_source(
         return Err(Error::SourceMissing { path: root });
     }
     let walk = host.tree().walk(&root, TOOL_OWNED)?;
+    let links: Vec<(String, String)> = walk
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            WalkedKind::Link { target } => Some((entry.path.clone(), target.clone())),
+            WalkedKind::Dir | WalkedKind::File { .. } => None,
+        })
+        .collect();
+    if let Some((entry, target)) = rule::escaping_link(&links) {
+        return Err(Error::LinkEscapes {
+            entry: entry.clone(),
+            target: target.clone(),
+        });
+    }
     let mut declared: Option<TemplateManifest> = None;
     for entry in &walk.entries {
         if entry.path == MANIFEST_FILE {
@@ -177,12 +191,6 @@ fn read_source(
             });
         }
         match &entry.kind {
-            WalkedKind::Link { target } if rule::link_escapes(&entry.path, target) => {
-                return Err(Error::LinkEscapes {
-                    entry: entry.path.clone(),
-                    target: target.clone(),
-                });
-            }
             WalkedKind::File { .. } if entry.path == manifest::TEMPLATE_MANIFEST_FILE => {
                 let path = root.join(&entry.path);
                 let text = host
@@ -413,17 +421,29 @@ pub(super) fn stage_git(
                         entry: path.clone(),
                         reason: "link target is not UTF-8",
                     })?;
-                if !rule::subdir_ok(&path) || rule::link_escapes(&path, &target) {
+                if !rule::subdir_ok(&path) {
                     return Err(Error::LinkEscapes {
                         entry: path,
                         target,
                     });
                 }
-                links.push((root.join(path), target));
+                links.push((path, target));
             }
         }
     }
+    // Every link is judged against the whole set before anything is
+    // written: a chain of links can leave the tree though each hop stays.
+    if let Some((entry, target)) = rule::escaping_link(&links) {
+        return Err(Error::LinkEscapes {
+            entry: entry.clone(),
+            target: target.clone(),
+        });
+    }
     host.tree().materialize(&root, &files)?;
+    let links: Vec<(PathBuf, String)> = links
+        .into_iter()
+        .map(|(path, target)| (root.join(path), target))
+        .collect();
     for (link, _) in &links {
         if let Some(parent) = link.parent() {
             host.tree().ensure_dir(parent)?;

@@ -1,6 +1,7 @@
 //! The template rules, pure: reserved names, reading a source, what a file
 //! could do after setup, filling placeholders, and links that leave a tree.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// The prefix that belongs to the built-in templates.
@@ -8,6 +9,10 @@ pub(crate) const RESERVED_PREFIX: &str = "constellation-";
 
 /// The prefix of a Git source.
 pub(crate) const GIT_PREFIX: &str = "git+";
+
+/// The most links one resolution may follow before it is read as a cycle
+/// (the kernel's own bound).
+const LINK_HOPS: usize = 40;
 
 /// Where a template is read from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,28 +138,88 @@ pub(crate) fn subdir_ok(subdir: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
-/// Whether a link at `entry` (relative to the template's root) pointing at
-/// `target` leaves the template.
-pub(crate) fn link_escapes(entry: &str, target: &str) -> bool {
-    let target = Path::new(target);
-    if target.is_absolute() {
+/// The first of `links` (each `(entry, target)`, `entry` relative to the
+/// template's root and `/`-separated) whose resolution leaves the template.
+///
+/// Each target is resolved component by component against the whole set,
+/// so a link that goes through another link is followed, as the filesystem
+/// will follow it once the tree is on disk. A target that does not exist is
+/// resolved by its spelling. A cycle, or a chain longer than the kernel
+/// follows, counts as leaving (STD-05 R6).
+pub(crate) fn escaping_link(links: &[(String, String)]) -> Option<&(String, String)> {
+    let by_path: HashMap<&str, &str> = links
+        .iter()
+        .map(|(entry, target)| (entry.as_str(), target.as_str()))
+        .collect();
+    links
+        .iter()
+        .find(|(entry, target)| link_escapes(&by_path, entry, target))
+}
+
+/// Whether the link at `entry` pointing at `target` leaves the template,
+/// resolving through every link in `by_path`.
+fn link_escapes(by_path: &HashMap<&str, &str>, entry: &str, target: &str) -> bool {
+    let mut here: Vec<String> = Path::new(entry)
+        .parent()
+        .map(|parent| {
+            parent
+                .components()
+                .filter_map(|part| match part {
+                    Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                    Component::CurDir
+                    | Component::ParentDir
+                    | Component::Prefix(_)
+                    | Component::RootDir => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The components still to walk, the next one last.
+    let mut pending: Vec<String> = Vec::new();
+    if !push_target(&mut pending, target) {
         return true;
     }
-    let mut depth: i64 = Path::new(entry).parent().map_or(0, |parent| {
-        i64::try_from(parent.components().count()).unwrap_or(i64::MAX)
-    });
-    for part in target.components() {
-        match part {
-            Component::ParentDir => depth -= 1,
-            Component::Normal(_) => depth += 1,
-            Component::CurDir => {}
-            Component::Prefix(_) | Component::RootDir => return true,
-        }
-        if depth < 0 {
-            return true;
+    let mut hops = 0;
+    while let Some(part) = pending.pop() {
+        match part.as_str() {
+            "." | "" => {}
+            ".." => {
+                if here.pop().is_none() {
+                    return true;
+                }
+            }
+            name => {
+                here.push(name.to_owned());
+                if let Some(next) = by_path.get(here.join("/").as_str()) {
+                    hops += 1;
+                    if hops > LINK_HOPS {
+                        return true;
+                    }
+                    here.pop();
+                    if !push_target(&mut pending, next) {
+                        return true;
+                    }
+                }
+            }
         }
     }
     false
+}
+
+/// Put the components of the relative `target` on `stack`, its first
+/// component on top. `false` when it is absolute or carries a prefix.
+fn push_target(stack: &mut Vec<String>, target: &str) -> bool {
+    let mut parts = Vec::new();
+    for part in Path::new(target).components() {
+        match part {
+            Component::ParentDir => parts.push(String::from("..")),
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+            Component::CurDir => {}
+            Component::Prefix(_) | Component::RootDir => return false,
+        }
+    }
+    stack.extend(parts.into_iter().rev());
+    true
 }
 
 /// What the file at `path` (relative, `/`-separated) could do later.
