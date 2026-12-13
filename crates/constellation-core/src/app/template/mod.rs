@@ -319,6 +319,14 @@ pub enum Error {
         /// The source.
         source_text: String,
     },
+    /// A Git entry cannot be represented by a template.
+    #[error("unsupported Git template entry {entry}: {reason}")]
+    UnsupportedEntry {
+        /// Path in the source.
+        entry: String,
+        /// Why this entry cannot be used.
+        reason: &'static str,
+    },
     /// A link points outside the template.
     #[error("{entry} is a link to {target}, outside the template")]
     LinkEscapes {
@@ -421,6 +429,7 @@ impl Error {
             Self::BadRevision { .. } => "template_revision_invalid",
             Self::SourceMissing { .. } => "template_source_missing",
             Self::HoldsIdentity { .. } => "template_has_identity",
+            Self::UnsupportedEntry { .. } => "tree_entry_refused",
             Self::LinkEscapes { .. } => "template_link_escapes",
             Self::KindMissing => "template_kind_missing",
             Self::KindConflict { .. } => "template_kind_conflict",
@@ -442,6 +451,7 @@ impl Error {
             Self::NameReserved { .. }
             | Self::SourceDiffers { .. }
             | Self::HoldsIdentity { .. }
+            | Self::UnsupportedEntry { .. }
             | Self::LinkEscapes { .. }
             | Self::KindConflict { .. }
             | Self::DigestMismatch { .. }

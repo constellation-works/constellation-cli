@@ -52,6 +52,15 @@ impl FileTree for LocalTree {
         tree::remove_tree(dir)
     }
 
+    /// Remove a directory only if empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error when the directory cannot be removed.
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        tree::prune_empty(dir)
+    }
+
     fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
         tree::list(dir)
     }
@@ -183,15 +192,6 @@ impl Repository for LocalRepository {
         self.0.origin_url(repo)
     }
 
-    fn clone_at(
-        &self,
-        url: &str,
-        dest: &Path,
-        reference: Option<&str>,
-    ) -> Result<String, cw_base::Error> {
-        self.0.clone_at(url, dest, reference)
-    }
-
     fn fetch(
         &self,
         store: &Path,
@@ -223,9 +223,5 @@ impl Repository for LocalRepository {
 
     fn init(&self, repo: &Path, branch: &str) -> Result<(), cw_base::Error> {
         self.0.init(repo, branch)
-    }
-
-    fn fetch_commit(&self, url: &str, dest: &Path, commit: &str) -> Result<(), cw_base::Error> {
-        self.0.fetch_commit(url, dest, commit)
     }
 }

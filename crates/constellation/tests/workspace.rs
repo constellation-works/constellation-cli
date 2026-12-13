@@ -484,3 +484,120 @@ fn the_built_in_templates_are_the_trees_in_the_repository() {
         fs::read(templates.join("constellation-hub/CLAUDE.md")).unwrap()
     );
 }
+
+#[test]
+fn bare_git_template_preserves_links_and_checks_the_current_source() {
+    let world = World::new();
+    let repo = world.path("source");
+    let bare = world.path("templates.git");
+    world
+        .fx
+        .repository(&repo, &[("seed/README.md", "hello", false)]);
+    std::os::unix::fs::symlink("README.md", repo.join("seed/guide")).unwrap();
+    let revision = world.fx.repository(&repo, &[]);
+    world
+        .fx
+        .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
+    let url = format!("git+file://{}", bare.display());
+    let local = world.ok(&[
+        "template",
+        "register",
+        "local",
+        repo.join("seed").to_str().unwrap(),
+        "--kind",
+        "hub",
+    ]);
+    let remote = world.ok(&[
+        "template", "register", "remote", &url, "--subdir", "seed", "--kind", "hub",
+    ]);
+    assert_eq!(remote["revision"], revision);
+    assert_eq!(remote["digest"], local["digest"]);
+    let show = ["template", "show", "remote", "--check-source"];
+    assert_eq!(world.ok(&show)["source_changed"], false);
+    world
+        .fx
+        .repository(&repo, &[("seed/README.md", "edited", false)]);
+    world
+        .fx
+        .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
+    assert_eq!(world.ok(&show)["source_changed"], true);
+    let pin = format!("{url}#{revision}");
+    let pinned = world.ok(&[
+        "template", "register", "pinned", &pin, "--subdir", "seed", "--kind", "hub",
+    ]);
+    assert_eq!(pinned["digest"], local["digest"]);
+    std::os::unix::fs::symlink("../outside", repo.join("seed/escape")).unwrap();
+    world.fx.repository(&repo, &[]);
+    world
+        .fx
+        .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
+    assert_eq!(
+        world.fails(&[
+            "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
+        ]),
+        "template_link_escapes"
+    );
+}
+
+#[test]
+fn usage_and_failed_setup_have_readable_single_causes() {
+    let world = World::new();
+    let usage = world.run(&["hub", "init", "--wrong"]);
+    let text = String::from_utf8(usage.stderr).unwrap();
+    assert!(text.contains("\nUsage:") && !text.contains("\\n"), "{text}");
+    fs::write(world.orbit.join("fail-init"), "").unwrap();
+    let out = world.run(&["hub", "init", "workshop"]);
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        error.matches("base branch main does not exist").count(),
+        1,
+        "{error}"
+    );
+    assert!(error.contains("again"), "{error}");
+}
+
+#[test]
+fn only_generated_index_edits_count_as_unchanged() {
+    let world = World::new();
+    let init = ["hub", "init", "workshop"];
+    world.ok(&init);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let index = world.path("workshop/INDEX.md");
+    let before = read(&index);
+    let rerun = || {
+        let report = world.ok(&init);
+        let files = report["files"].as_array().unwrap();
+        files
+            .iter()
+            .find(|file| {
+                file["path"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("/workshop/INDEX.md")
+            })
+            .unwrap()["change"]
+            .clone()
+    };
+    assert_eq!(rerun(), "unchanged");
+    assert_eq!(read(&index), before);
+    fs::write(&index, format!("My notes\n{before}")).unwrap();
+    assert_eq!(rerun(), "kept");
+    assert!(read(&index).starts_with("My notes"));
+}
+
+#[test]
+fn git_errors_show_the_exit_code_and_diagnostic_as_text() {
+    let world = World::new();
+    let url = format!("git+file://{}", world.path("absent.git").display());
+    let out = world.run(&["template", "register", "missing", &url, "--kind", "hub"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        error.contains("exit code 128") && error.contains("absent.git"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("Some(") && !error.contains("\\n"),
+        "{error}"
+    );
+}

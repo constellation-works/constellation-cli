@@ -39,6 +39,8 @@ pub(super) fn upgrade(ctx: &Ctx<'_>, change: &Change) -> Result<ChangeReport, Er
 fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error> {
     let host = ctx.state();
     let plugin = &change.plugin;
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("inspect")?;
     let resolved = find::resolve(host, plugin)?;
     let record = host.store().read()?.plugin_installs().get(plugin)?;
     if mode == Mode::Upgrade && record.is_none() {
@@ -131,21 +133,30 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
     // Step 4, from the entry: refused before anything is fetched.
     refuse(&detail, &resolved)?;
     // Steps 2 and 3: fetch, compute the digest, and stop on a difference.
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("fetch")?;
     let files = stage(host, &detail, &staged)?;
     // Step 4 again, from the manifest the plugin itself carries.
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("manifest")?;
     if let Err(err) = refuse_manifest(&detail, orbit, &files) {
         host.tree().remove_tree(&staged)?;
         return Err(err);
     }
     // Step 5: the tool installs the verified bytes.
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("handoff")?;
     let handed = if use_upgrade {
         orbit::upgrade(host, orbit, &detail.entry.namespace, &staged)
     } else {
         orbit::add(host, orbit, &staged)
     };
     host.tree().remove_tree(&staged)?;
+    prune(host, &staged)?;
     handed?;
     // Step 6: the record.
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("record")?;
     let row = row(ctx, &detail);
     host.store().write(|tx| tx.plugin_installs().put(&row))?;
     let mut detail = detail;
@@ -262,6 +273,8 @@ fn stage(host: &Host, detail: &Detail, staged: &Path) -> Result<Vec<TreeFile>, E
     let fetched = source::fetch(host, &objects, &version.source, &version.revision);
     host.tree().remove_tree(&objects)?;
     let fetched = fetched?;
+    #[cfg(feature = "test-support")]
+    host.checkpoint("digest")?;
     if fetched.digest != version.digest {
         return Err(Error::DigestMismatch {
             plugin: format!("{} {}", detail.plugin, version.version),
@@ -326,4 +339,12 @@ fn row(ctx: &Ctx<'_>, detail: &Detail) -> PluginInstall {
         verified_at: now,
         installed_at: now,
     }
+}
+
+/// Leave other staged versions and other plugins alone.
+pub(super) fn prune(host: &Host, staged: &Path) -> Result<(), Error> {
+    for dir in staged.ancestors().skip(1).take(2) {
+        host.tree().prune_empty(dir)?;
+    }
+    Ok(())
 }

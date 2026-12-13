@@ -194,7 +194,7 @@ pub(super) fn directory_changed(host: &Host, row: &Template) -> Result<Option<bo
 }
 
 /// Read the source again, a Git one included, and say whether its digest
-/// is no longer the snapshot's. Writes only a staged clone, removed after.
+/// is no longer the snapshot's. Writes only a staged tree, removed after.
 fn source_moved(ctx: &Ctx<'_>, row: &Template) -> Result<Option<bool>, Error> {
     let host = ctx.state();
     let Some(Source::Git { url, .. }) = rule::parse_source(&row.source, None, None) else {
@@ -208,12 +208,14 @@ fn source_moved(ctx: &Ctx<'_>, row: &Template) -> Result<Option<bool>, Error> {
     host.tree()
         .ensure_dir(staging.parent().unwrap_or(&staging))?;
     let outcome = (|| -> Result<Option<Digest>, Error> {
-        host.repository()
-            .clone_at(&url, &staging, row.reference.as_deref())?;
-        let root = row
-            .subdir
-            .as_ref()
-            .map_or_else(|| staging.clone(), |sub| staging.join(sub));
+        super::register::stage_git(
+            host,
+            &staging,
+            &url,
+            row.reference.as_deref(),
+            row.subdir.as_deref(),
+        )?;
+        let root = staging.join("tree");
         match host.tree().entry(&root)? {
             TreeEntry::Dir => Ok(Some(host.tree().tree_digest(&root, TOOL_OWNED)?.digest)),
             TreeEntry::Missing

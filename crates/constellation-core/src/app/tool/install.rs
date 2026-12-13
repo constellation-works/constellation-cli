@@ -186,8 +186,14 @@ pub(super) fn put_version(
     report.verified_by = Some(key);
     let bin_dir = host.machine().bin_dir();
     host.tree().ensure_dir(&bin_dir)?;
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("link")?;
     host.tree().swap_link(&bin_dir.join(tool.name()), &binary)?;
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("registry")?;
     record(ctx, recipe, &report, &binary)?;
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("prune")?;
     prune(host, tool, version, current.as_ref())?;
     Ok(report)
 }
@@ -224,6 +230,8 @@ fn fetch(
             return Err(err);
         }
     };
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("unpack")?;
     let unpacked = host.tree().unpack(&bytes, dir);
     host.tree().remove_tree(&incoming)?;
     unpacked?;
@@ -249,6 +257,8 @@ fn fetch(
         });
     }
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("receipt")?;
     let receipt = Receipt {
         tool,
         version: version.clone(),

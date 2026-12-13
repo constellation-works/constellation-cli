@@ -414,3 +414,23 @@ fn cap_for(bytes: &[u8]) -> u64 {
         .unwrap_or(u64::MAX)
         .saturating_add(1)
 }
+
+/// Remove one empty scratch directory without touching concurrent contents.
+///
+/// # Errors
+///
+/// Returns an I/O error for failures other than missing or occupied directories.
+pub fn prune_empty(dir: &Path) -> std::result::Result<(), cw_base::Error> {
+    match fs::remove_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
+            ) =>
+        {
+            Ok(())
+        }
+        Err(err) => Err(io_error("remove empty directory", dir, err).into()),
+    }
+}

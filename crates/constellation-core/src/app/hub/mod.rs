@@ -849,7 +849,7 @@ pub enum Error {
     },
     /// A step after the check failed; earlier steps are kept.
     #[error(
-        "step {} ({}) failed: {source}; the workspace stays pending: fix it and \
+        "step {} ({}) failed: {cause}; the workspace stays pending: fix it and \
          run `{rerun}` again",
         step.number(), step.as_str()
     )]
@@ -859,7 +859,7 @@ pub enum Error {
         /// The command that resumes.
         rerun: String,
         /// Why.
-        source: Box<Error>,
+        cause: Box<Error>,
     },
     /// The template could not be used.
     #[error(transparent)]
@@ -899,7 +899,7 @@ impl Error {
             Self::DependencyCycle { .. } => "dependency_cycle",
             Self::HubCycle { .. } => "hub_cycle",
             Self::ConfirmRequired { .. } => "confirm_required",
-            Self::StepFailed { source, .. } => source.code(),
+            Self::StepFailed { cause, .. } => cause.code(),
             Self::Template(err) => err.code(),
             Self::Failed(err) => err.code(),
         }
@@ -934,7 +934,7 @@ impl Error {
                 Kind::NotFound
             }
             Self::OrbitFailed { .. } => Kind::Io,
-            Self::StepFailed { source, .. } => source.kind(),
+            Self::StepFailed { cause, .. } => cause.kind(),
             Self::Template(err) => err.kind(),
             Self::Failed(err) => err.kind(),
         }

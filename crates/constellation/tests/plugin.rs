@@ -269,6 +269,7 @@ fn the_right_digest_hands_the_staged_bytes_to_orbit_once_and_enables_nothing() {
         assert!(!calls.contains(refused), "{calls}");
     }
     assert!(!staged.exists(), "staging is cleared after the install");
+    assert!(!fx.root().join("staging/acme").exists());
 
     // Twice is once: no change, and Orbit is not asked to add again.
     let registry = fs::read(fx.root().join("registry.db")).unwrap();
@@ -426,4 +427,48 @@ fn walk_dirs(dir: &Path) -> Vec<std::path::PathBuf> {
         index += 1;
     }
     found
+}
+
+#[test]
+fn upgrades_and_uninstalls_prune_only_empty_staging_parents() {
+    let fx = Fixture::new();
+    ready(&fx);
+    let plugin = "acme/release-notes";
+    fx.ok(&[
+        "plugin",
+        "install",
+        plugin,
+        "--digest",
+        &listed_digest(&fx, plugin),
+        "--confirm",
+    ]);
+    let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+    let digest = fx.digest_of(&source, &revision);
+    let next = entry(
+        "release-notes",
+        "Draft release notes",
+        &[("1.3.0", &source, &revision, &digest)],
+    );
+    fx.repository(
+        &fx.elsewhere("catalogs/acme"),
+        &[("plugins/release-notes.toml", &next, false)],
+    );
+    fx.ok(&["catalog", "fetch", "acme"]);
+    let catalog = fx.root().join("staging/acme");
+    let sibling = catalog.join("other");
+    fs::create_dir_all(&sibling).unwrap();
+    fs::write(sibling.join("keep"), "keep").unwrap();
+    fx.ok(&[
+        "plugin",
+        "upgrade",
+        plugin,
+        "--digest",
+        &digest,
+        "--confirm",
+    ]);
+    assert!(!catalog.join("release-notes").exists());
+    fs::create_dir_all(catalog.join("release-notes")).unwrap();
+    fx.ok(&["plugin", "uninstall", plugin, "--confirm"]);
+    assert!(!catalog.join("release-notes").exists());
+    assert_eq!(fs::read_to_string(sibling.join("keep")).unwrap(), "keep");
 }

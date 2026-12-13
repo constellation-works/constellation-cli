@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-system library as it is: other programs under a deadline, Git, random bits and the release signature check."
 created_date: 2026-12-12
-updated_date: 2026-12-12
+updated_date: 2026-12-13
 ---
 
 # constellation-system
@@ -18,7 +18,7 @@ Why it is shaped this way is in the
   networked call, the proxy and certificate variables; a deadline; a cap
   on what it prints.
 - Git through the kit's `cw-git`: the branch, the head, the origin and a
-  shallow clone with hooks and submodules off; and a fetch into a bare
+  shallow fetch into a bare
   object store with no template, hooks, submodules or maintenance, read
   back from the objects without a checkout.
 - Random bits from the operating system, for ids.
@@ -46,7 +46,7 @@ touches no terminal or file; the full list is the table in
 ## Entry points
 
 - `Programs::new(vars).run(&call)`: one program, to its end.
-- `Git::new(search_path, vars)`: Git questions and the one clone.
+- `Git::new(search_path, vars)`: local queries and bare object fetches.
 - `ReleaseKeys::orbit().verify(list_name, list, signature, today)`: the key
   id that signed the list, or a refusal.
 - The `test-release-key` feature: trust the test key in `testdata/` beside
@@ -58,7 +58,7 @@ touches no terminal or file; the full list is the table in
 ```
 lib.rs               Exports programs, Git, entropy and release checks; imports error, git, program and release.
 program.rs           Runs another program to its end under a deadline; imports error.
-git.rs               Asks Git about a repository, clones one, and fetches one as data; imports error.
+git.rs               Queries local Git repositories and fetches remote trees as data; imports error.
 entropy.rs           Gives random bits from the operating system; imports error.
 release/             Checks a release checksum list's signature against the keys compiled in; imports error.
   mod.rs             ReleaseKey, ReleaseKeys, verify, checksum_for

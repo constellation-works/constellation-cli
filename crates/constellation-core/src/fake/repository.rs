@@ -11,7 +11,7 @@ use crate::port::Repository;
 
 /// Remote repositories held in memory, and the object stores fetched from
 /// them. A local question about a checkout (`head`, `branch`) knows no
-/// repository, and a clone fails.
+/// repository.
 #[derive(Debug, Default)]
 pub struct FakeRepository {
     state: Mutex<State>,
@@ -98,15 +98,6 @@ impl Repository for FakeRepository {
         )))
     }
 
-    fn clone_at(
-        &self,
-        url: &str,
-        _dest: &Path,
-        _reference: Option<&str>,
-    ) -> Result<String, cw_base::Error> {
-        Err(git_failed(format!("cannot clone {url}")))
-    }
-
     fn fetch(
         &self,
         store: &Path,
@@ -175,10 +166,6 @@ impl Repository for FakeRepository {
     /// Succeeds and records nothing: a fake tree has no `.git`.
     fn init(&self, _repo: &Path, _branch: &str) -> Result<(), cw_base::Error> {
         Ok(())
-    }
-
-    fn fetch_commit(&self, url: &str, _dest: &Path, _commit: &str) -> Result<(), cw_base::Error> {
-        Err(git_failed(format!("cannot fetch {url}")))
     }
 }
 

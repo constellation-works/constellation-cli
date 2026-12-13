@@ -60,8 +60,8 @@ pub enum Error {
     #[error("cannot run another program on this platform: only Linux and macOS are supported")]
     Unsupported,
     /// A Git call failed.
-    #[error(transparent)]
-    Git(#[from] cw_git::Error),
+    #[error("{}", git_message(.0))]
+    Git(cw_git::Error),
     /// The operating system gave no random bits.
     #[error("the operating system gave no random bits: {0}")]
     Entropy(String),
@@ -128,4 +128,25 @@ impl From<Error> for cw_base::Error {
     fn from(err: Error) -> Self {
         Self::new(err.kind(), err.code(), err)
     }
+}
+
+/// Keep Git's diagnostic on one line before the terminal escapes controls.
+fn git_message(err: &cw_git::Error) -> String {
+    if let cw_git::Error::Failed {
+        call, code, stderr, ..
+    } = err
+    {
+        let status = code.map_or_else(
+            || String::from("signal"),
+            |code| format!("exit code {code}"),
+        );
+        let detail = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        return format!("git {call} failed ({status}): {detail}");
+    }
+    err.to_string()
 }

@@ -26,7 +26,7 @@ summary: "Commands, files, identity, registry tables, tool, template and plugin 
 
 # Design: the Constellation CLI
 
-`constellation` is one Rust program that sets up a machine, its Hubs and their nodes, and installs the four tools. It records what it set up in a SQLite registry and reports what is still missing, so an agent can finish the job with the user. Terms follow DM-05: a **Hub** is a workspace that coordinates others, a **node** is a workspace taking part in a Hub.
+`constellation` is one Rust program that sets up a machine, its Hubs and their nodes, and manages verified releases. Orbit is the first supported release source. It records what it set up in a SQLite registry and reports what is still missing, so an agent can finish the job with the user. Terms follow DM-05: a **Hub** is a workspace that coordinates others, a **node** is a workspace taking part in a Hub.
 
 The examples use an invented user, Ada, with a Hub called `workshop`. Command output is illustrative.
 
@@ -497,6 +497,8 @@ Placeholders are filled only in the files `substitute` names. Without a manifest
 
 ### Snapshots
 
+Templates, catalogs and plugin sources use the same bare Git object reader. It fetches a commit without a checkout, content filters, hooks or submodule initialization. A template preserves relative links inside its selected subtree and refuses links outside it. Plugin roots refuse links. A source check uses temporary staging and leaves the snapshot mapping alone.
+
 A registered template is an unchanging snapshot. Registering reads the source once and from then on `init` uses only the snapshot.
 
 | Property | How it is met |
@@ -506,7 +508,7 @@ A registered template is an unchanging snapshot. Registering reads the source on
 | Immutable | The snapshot is stored under `templates/sha256-<digest>/` with every file read-only. Nothing edits it. A different tree gets a different directory |
 | Checked at use | `init` computes the snapshot's digest again before copying. A mismatch is refused as `template_corrupt` |
 | Offline reuse | `init` needs no network and never reads the source again |
-| Explicit refresh | The source is read again only by `template register <name> <source> --refresh`. It stores a new snapshot and points the name at it. Workspaces already made keep the digest they were made from |
+| Explicit refresh | Only the following command replaces the registered snapshot mapping after reading the source again: `template register <name> <source> --refresh`. It stores a new snapshot and points the name at it. Workspaces already made keep the digest they were made from |
 | Reproducible | A workspace records the template's name and digest in its `constellation.toml`. Registering the same commit on another machine gives the same digest, and `--digest sha256:<hex>` makes registration fail unless it does |
 
 A snapshot no name points to any more is deleted at the refresh or removal that orphaned it. Each snapshot keeps a small record beside it with its name, source, revision and digest, which is how the registry's `template` rows are rebuilt.
@@ -1067,11 +1069,15 @@ S1 comes first because `hub init` tells the user to run `tool install`, and a co
 | Can one workspace have two checkouts on one machine, as Orbit's owner and replica roles allow across hosts? The registry allows one path per id | A real case of two checkouts on one machine |
 | Must `constellation.toml` be committed in every node? Identity travels to another machine only if it is | Whether any node's owner objects to one small file at the root |
 | Should the Orbit workspace's name follow a Constellation rename? Today it is left alone | Use, once several workspaces have been renamed |
-| Is a ULID the right id, or should it be shorter to read aloud? | Preference. The format is one constant until the first id is written |
+| Should people get shorter aliases for workspace IDs? | IDs already persist as ULIDs with a `cws_` prefix. A shorter display name must preserve those IDs |
 
 ## What was checked
 
-Read from source and documentation on 2026-12-13. Nothing was installed or run.
+The local tests compare clean runs with retries after interruption at the Hub, node, plugin and tool installation steps. They use a temporary registry and fake tools. A separate test registers a subtree of a local bare Git repository, compares its digest with a directory, advances the branch and checks both the changed source and the original pin.
+
+The MCP tool `plugin_show` declares write access because `--source` stages files for inspection. Plugin installation passes verified files to Orbit once, removes its own staging tree and prunes only empty parent directories. An interrupted registry write resumes from the matching Orbit installation.
+
+The following table records the original design inputs from 2026-12-13.
 
 | Claim | Source |
 |---|---|
@@ -1086,4 +1092,4 @@ Read from source and documentation on 2026-12-13. Nothing was installed or run.
 | Orbit's plugin manifest fields, its grants, its sources and the absence of any registry or signature | Orbit's manifest model and plugin design, on the same working branch |
 | No third-party extension point in Canon, Scribe or Formation | Their plugin directories and design documents. For Formation and Scribe this is a search that found none |
 
-Not checked: which signature scheme Orbit's releases use and whether its key suits the other three tools; whether Canon's releases carry checksums at all; the exact JSON that `orbit workspace list --json` prints, on which binding by path depends; whether Orbit runs correctly from a directory outside `~/.orbit/bin`; and whether `orbit plugin validate` truly starts no plugin code, which its help and design state and which was not traced in source. Orbit was read on a working branch, so its command names should be confirmed on its integration branch before each stage.
+The CLI verifies a detached RSA PKCS#1 v1.5 signature over the SHA-256 checksum list with a compiled-in public key. Tests use fixture releases. Live signing, scheduler behavior and publication of the official catalog require separate verification.

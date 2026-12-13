@@ -210,6 +210,21 @@ impl FileTree for FakeTree {
         }
     }
 
+    /// Remove a directory only if empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error when the directory cannot be removed.
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        let mut nodes = self.nodes();
+        if matches!(nodes.get(dir), Some(Node::Dir))
+            && !nodes.keys().any(|path| path.parent() == Some(dir))
+        {
+            nodes.remove(dir);
+        }
+        Ok(())
+    }
+
     fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
         let nodes = self.nodes();
         match nodes.get(dir) {
