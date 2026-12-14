@@ -41,6 +41,15 @@ fn versions_order_by_number_then_release_after_pre_release() {
 }
 
 #[test]
+fn versions_order_pre_release_identifiers_per_semver() {
+    let parse = |text: &str| Version::from_str(text).unwrap();
+    assert!(parse("1.0.0-rc.9") < parse("1.0.0-rc.10"));
+    assert!(parse("1.0.0-alpha") < parse("1.0.0-alpha.1"));
+    assert!(parse("1.0.0-1") < parse("1.0.0-alpha"));
+    assert!(parse("1.0.0-alpha.18446744073709551616") > parse("1.0.0-alpha.9999999999999999999"));
+}
+
+#[test]
 fn digests_and_tools_round_trip_as_text() {
     let hex = "ab".repeat(32);
     let digest = Digest::from_str(&format!("sha256:{hex}")).unwrap();
