@@ -461,6 +461,20 @@ pub enum Error {
         /// The scoped home.
         scope: PathBuf,
     },
+    /// A scoped run was given an Orbit root that is a link, though to a place
+    /// inside its scope.
+    #[error(
+        "the Orbit root {} is a link, even if it leads inside the scope {}: \
+         set ORBIT_ROOT to a real directory inside the scope, or replace the link with one",
+        root.display(),
+        scope.display()
+    )]
+    OrbitRootLinked {
+        /// The Orbit root named, without a trailing separator.
+        root: PathBuf,
+        /// The scoped home.
+        scope: PathBuf,
+    },
     /// The tool refused or failed.
     #[error("`{command}` failed: {detail}")]
     OrbitFailed {
@@ -496,6 +510,7 @@ impl Error {
             Self::NotInstalled { .. } => "plugin_not_installed",
             Self::ConfirmRequired { .. } => "confirm_required",
             Self::OrbitOutsideScope { .. } => "plugin_orbit_outside_scope",
+            Self::OrbitRootLinked { .. } => "plugin_orbit_root_linked",
             Self::OrbitFailed { .. } => "orbit_failed",
             Self::Failed(err) => err.code(),
             Self::Catalog(err) => err.code(),
@@ -518,6 +533,7 @@ impl Error {
             | Self::ToolAbsent { .. }
             | Self::NamespaceTaken { .. }
             | Self::OrbitOutsideScope { .. }
+            | Self::OrbitRootLinked { .. }
             | Self::Installed { .. } => Kind::Refused,
             Self::OrbitFailed { .. } => Kind::Io,
             Self::Failed(err) => err.kind(),
