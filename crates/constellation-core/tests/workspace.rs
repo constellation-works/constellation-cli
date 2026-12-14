@@ -902,3 +902,63 @@ fn clean_resumed_hub_and_node_setup_leaves_zero_stage_files() {
         }
     }
 }
+
+/// `hub init workshop` at `/work`, with Orbit unless `without_orbit`.
+fn init_workshop(runtime: &Runtime, without_orbit: bool) -> Result<hub::SetupReport, String> {
+    let request = Box::new(hub::SetupRequest {
+        name: Some("workshop".parse().unwrap()),
+        without_orbit,
+        ..Default::default()
+    });
+    match hub::exec(runtime, &World::origin(), hub::Command::Init(request))
+        .settle()
+        .0
+    {
+        Ok(hub::Outcome::Set(report)) => Ok(*report),
+        Ok(_) => panic!("hub init did not return setup report"),
+        Err(err) => Err(err.code().to_owned()),
+    }
+}
+
+#[test]
+fn an_overlapping_retry_with_an_old_plan_leaves_a_ready_workspace_ready() {
+    use constellation_store::contract::StepState;
+
+    let world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    world.ready_orbit();
+    let first = init_workshop(&world.runtime, true).unwrap();
+    assert_eq!(first.state, StepState::Pending);
+
+    // The first retry reads the pending row; before it reserves, a second
+    // retry binds Orbit and marks the same workspace ready.
+    let second = Arc::new(std::sync::Mutex::new(None));
+    let recorded = Arc::clone(&second);
+    let home = world.home.clone();
+    let user_home = world.user_home.clone();
+    let path_dir = world.path_dir.clone();
+    let ports = world.fakes.ports();
+    world.runtime.state().before_setup_reserve(move |_| {
+        let machine =
+            Machine::new(&home, Some(&user_home), vec![path_dir]).with_cwd(Path::new("/work"));
+        let rival = Runtime::new(&home, Host::new(Store::open(&home), machine, ports))
+            .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)));
+        *recorded.lock().unwrap() = Some(init_workshop(&rival, false).unwrap());
+    });
+    // The first retry then fails at Orbit, before its own final write.
+    world.runtime.state().interrupt_once("orbit");
+    assert_eq!(
+        init_workshop(&world.runtime, false).unwrap_err(),
+        "interrupted_step"
+    );
+
+    let Some(second) = second.lock().unwrap().take() else {
+        panic!("the second retry ran");
+    };
+    assert_eq!(second.id, first.id);
+    assert_eq!(second.state, StepState::Ready);
+    let snapshot = world.runtime.state().store().read().unwrap();
+    let rows = snapshot.workspaces().all().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, first.id);
+    assert_eq!(rows[0].state, StepState::Ready);
+}

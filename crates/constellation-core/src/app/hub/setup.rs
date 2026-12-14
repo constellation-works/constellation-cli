@@ -131,6 +131,8 @@ fn run(
 
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("reserve")?;
+    #[cfg(feature = "test-support")]
+    ctx.state().setup_reserve_checkpoint();
     let reserved = reserve(ctx, &plan).map_err(failed(Step::Reserve))?;
     steps.push(StepReport {
         step: Step::Reserve,
@@ -985,10 +987,10 @@ fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<bool, Error> {
             },
             |row| row.origin,
         ),
-        state: plan
-            .existing
-            .as_ref()
-            .map_or(StepState::Pending, |row| row.state),
+        // Only a placeholder: the live row's state is read in the
+        // transaction below, since another retry may have moved it since
+        // `check` read `plan.existing`.
+        state: StepState::Pending,
         template: plan.pin.clone(),
         created_at: plan.existing.as_ref().map_or(now, |row| row.created_at),
         updated_at: now,
@@ -1000,6 +1002,12 @@ fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<bool, Error> {
             tx.workspaces().delete(old)?;
             changed = true;
         }
+        let desired = Workspace {
+            state: before
+                .by_id(&plan.id)
+                .map_or(StepState::Pending, |row| row.state),
+            ..desired.clone()
+        };
         let same = before.by_id(&plan.id).is_some_and(|row| {
             Workspace {
                 updated_at: row.updated_at,
