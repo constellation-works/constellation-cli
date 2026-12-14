@@ -30,6 +30,62 @@ pattern = re.compile(
 )
 token_re = re.compile(r"::|[A-Za-z_][A-Za-z0-9_]*|[{}(),;*]")
 
+def literal_end(text, index):
+    """Return the end of a Rust string, byte string, or character literal."""
+    length = len(text)
+    raw_prefix = 0
+    if text.startswith("br", index):
+        raw_prefix = 2
+    elif text[index] == "r":
+        raw_prefix = 1
+
+    if raw_prefix:
+        quote = index + raw_prefix
+        while quote < length and text[quote] == "#":
+            quote += 1
+        if quote < length and text[quote] == chr(34):
+            marker = chr(34) + text[index + raw_prefix:quote]
+            end = text.find(marker, quote + 1)
+            return length if end < 0 else end + len(marker)
+
+    if text.startswith("b" + chr(34), index) or text.startswith("b" + chr(39), index):
+        quote = index + 1
+    elif text[index] in (chr(34), chr(39)):
+        quote = index
+    else:
+        return None
+
+    delimiter = text[quote]
+    cursor = quote + 1
+    if delimiter == chr(34):
+        while cursor < length:
+            if text[cursor] == "\\":
+                cursor += 2
+            elif text[cursor] == chr(34):
+                return cursor + 1
+            else:
+                cursor += 1
+        return length
+
+    if cursor >= length or text[cursor] == "\n":
+        return None
+    if text[cursor] == "\\":
+        cursor += 1
+        if cursor >= length:
+            return None
+        if text[cursor] == "u" and cursor + 1 < length and text[cursor + 1] == "{":
+            end = text.find("}", cursor + 2)
+            if end < 0:
+                return None
+            cursor = end + 1
+        elif text[cursor] == "x":
+            cursor += 3
+        else:
+            cursor += 1
+    else:
+        cursor += 1
+    return cursor + 1 if cursor < length and text[cursor] == chr(39) else None
+
 def strip_comments(text):
     """Replace comments with spaces, keeping newlines so line numbers stay exact."""
     out = []
@@ -38,20 +94,30 @@ def strip_comments(text):
     while index < length:
         ch = text[index]
         nxt = text[index + 1] if index + 1 < length else ""
+        end = literal_end(text, index)
+        if end is not None:
+            out.append(text[index:end])
+            index = end
+            continue
         if ch == "/" and nxt == "/":
+            out.extend((" ", " "))
             index += 2
             while index < length and text[index] != "\n":
+                out.append(" ")
                 index += 1
             continue
         if ch == "/" and nxt == "*":
             depth = 1
+            out.extend((" ", " "))
             index += 2
             while index < length and depth > 0:
                 if index + 1 < length and text[index] == "/" and text[index + 1] == "*":
                     depth += 1
+                    out.extend((" ", " "))
                     index += 2
                 elif index + 1 < length and text[index] == "*" and text[index + 1] == "/":
                     depth -= 1
+                    out.extend((" ", " "))
                     index += 2
                 else:
                     out.append("\n" if text[index] == "\n" else " ")
