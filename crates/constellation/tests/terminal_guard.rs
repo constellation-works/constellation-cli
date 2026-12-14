@@ -21,6 +21,42 @@ use support::CommandDeadline;
 use support::script::copy_script;
 
 #[test]
+fn check_terminal_guard_ignores_import_examples_in_literals() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let root = temp.path();
+    let script = copy_script("check-terminal-guard.sh", root);
+    let source_dir = root.join("crates/constellation/src");
+    fs::create_dir_all(&source_dir).unwrap();
+    let source = source_dir.join("examples.rs");
+    fs::write(
+        &source,
+        r####"const EXAMPLE: &str = "/* use std::io::stdout; */";
+const RAW: &str = r###"// use std::io::stderr;
+use std::io::stdout;"###;
+const BYTES: &[u8] = b"use std::io::stderr;";
+"####,
+    )
+    .unwrap();
+    let out = temp.command(&script).output_with_deadline().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    fs::write(
+        &source,
+        "use std::io::{stdout, stderr};\nconst COLOR: &str = \"NO_COLOR\";\n",
+    )
+    .unwrap();
+    let out = temp.command(&script).output_with_deadline().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("examples.rs:1:"), "{stderr}");
+    assert!(stderr.contains("examples.rs:2:"), "{stderr}");
+}
+
+#[test]
 fn check_terminal_guard_catches_imported_stdout_and_stderr() {
     let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
     let root = temp.path();
