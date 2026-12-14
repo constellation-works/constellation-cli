@@ -182,6 +182,9 @@ pub(crate) struct TemplateRegisterPayload {
     pub(crate) result: &'static str,
     /// Whether the source has moved on from the snapshot.
     pub(crate) source_changed: Option<bool>,
+    /// The quoted command that takes a source that has moved on; text only.
+    #[serde(skip)]
+    pub(crate) refresh_command: Option<String>,
     /// The top-level directories left out: `.git` and `.orbit`.
     pub(crate) excluded: Vec<String>,
 }
@@ -215,6 +218,7 @@ impl From<&RegisterReport> for TemplateRegisterPayload {
             snapshot: report.snapshot.display().to_string(),
             result: report.result.as_str(),
             source_changed: report.source_changed,
+            refresh_command: report.refresh_command.clone(),
             excluded: report.excluded.clone(),
         }
     }
@@ -408,13 +412,13 @@ pub(super) fn register_text(report: &TemplateRegisterPayload) -> String {
     if !report.excluded.is_empty() {
         rows.push(vec![String::from("LEFT OUT"), report.excluded.join(", ")]);
     }
-    if report.source_changed == Some(true) && report.result == "unchanged" {
+    if report.source_changed == Some(true)
+        && report.result == "unchanged"
+        && let Some(command) = &report.refresh_command
+    {
         rows.push(vec![
             String::from("SOURCE"),
-            format!(
-                "has changed since the snapshot; run `constellation template register {} {} --refresh` to take it",
-                report.name, report.source
-            ),
+            format!("has changed since the snapshot; run `{command}` to take it"),
         ]);
     }
     aligned(&rows)
