@@ -137,11 +137,18 @@ workspace's id (`id_conflict`). An id that is not `cws_` followed by a
 26-character ULID makes the file `manifest_invalid`: the id is refused as the
 file is read, before it is compared with the registry. A well-formed id that
 differs from the registry's is `id_conflict`. For `manifest_invalid`, use the
-diagnostic's path and details. When the malformed id is the file's only defect,
-restoring only the workspace's original id repairs it. Confirm that id against
-the registry id that `hub list --json` or `node list --json` shows, then change
-only the id back and leave the rest of the file as it is. Otherwise, restore a
-valid manifest or fix its TOML syntax and supported schema. For `id_conflict`,
+diagnostic's path and details to open the manifest and identify the malformed
+field; a Hub manifest can contain several IDs. If `[workspace].id` is
+malformed, confirm the Hub or node's own id against its row in `hub list --json`
+or `node list --json`, then
+change only that field back. If a Hub's `[[node]].id` is malformed, use that
+member's node row; if a `[[node]].depends_on[].id` is malformed, use the row for
+the referenced workspace. Run those lookups in the same Constellation registry
+as the failed command: pass the same `--root <DIR>`, keep the same
+`CONSTELLATION_ROOT`, or use the same default root when neither was set. Do not
+replace a member or dependency id with the Hub's `[workspace].id`. Leave the
+rest of the file as it is. Otherwise, restore a valid manifest or fix its TOML
+syntax and supported schema. For `id_conflict`,
 compare the reported id with the registry id and, after confirming this is the
 intended workspace, change only the manifest's id to the registry id. Then run
 the command again. A Hub `init` rerun whose own manifest is missing rebuilds
