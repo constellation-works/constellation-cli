@@ -1336,6 +1336,190 @@ fn unscoped_binding_uses_the_users_orbit_root() {
     }
 }
 
+/// The command between backticks that an error's message says to run.
+fn named_remedy(stderr: &[u8]) -> (String, String) {
+    let error: serde_json::Value = serde_json::from_slice(stderr).expect("a JSON error");
+    let message = error["error"].as_str().unwrap().to_owned();
+    let command = message
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no command in {message}"))
+        .replace("<name>", "box")
+        .replace("<ABC>", "ABC");
+    (error["code"].as_str().unwrap().to_owned(), command)
+}
+
+/// The steps a `--json` report lists as commands.
+fn next_commands(report: &serde_json::Value) -> Vec<String> {
+    report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["command"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry() {
+    for flag in [false, true] {
+        let world = World::new();
+        let scope = world.fx.elsewhere("scope dir/x").with_file_name("my root");
+        support::prepare_scoped_orbit(&scope);
+        let registry = scope.join("orbit");
+        fs::remove_file(registry.join("config.toml")).unwrap();
+        // The private home's own Orbit is set up: a bare `orbit init` would
+        // not be the remedy for the registry this run needs.
+        assert!(world.fx.home().join(".orbit/config.toml").exists());
+        let quoted = format!("'{}'", registry.display());
+        let bind = |args: &[&str]| {
+            let mut all = vec!["--json"];
+            if flag {
+                all.extend(["--root", scope.to_str().unwrap()]);
+            }
+            all.extend_from_slice(args);
+            let mut command = world.fx.cmd(&all);
+            if !flag {
+                command.env("CONSTELLATION_ROOT", &scope);
+            }
+            command
+                .current_dir(&world.work)
+                .output_with_deadline()
+                .expect("run binary")
+        };
+
+        let blocked = bind(&["hub", "init", "workshop"]);
+        assert_ne!(blocked.status.code(), Some(0));
+        let (code, remedy) = named_remedy(&blocked.stderr);
+        assert_eq!(code, "orbit_not_ready");
+        assert_eq!(
+            remedy,
+            format!(
+                "orbit --root {quoted} init --non-interactive --machine-name box --task-prefix ABC"
+            )
+        );
+        assert!(
+            world
+                .fx
+                .orbit_calls(&world.orbit)
+                .iter()
+                .all(|call| !call.contains("workspace init"))
+        );
+
+        // The remedy runs as written, and the retry is no longer blocked.
+        let ran = world
+            .fx
+            .command("sh")
+            .args(["-c", &remedy])
+            .current_dir(&world.work)
+            .output_with_deadline()
+            .expect("run the remedy");
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert!(registry.join("config.toml").exists());
+        let made = bind(&["hub", "init", "workshop"]);
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+        let mcp = format!("orbit --root {quoted} workspace init --mcp    # in ");
+        assert!(
+            next_commands(&made)
+                .iter()
+                .any(|command| command.starts_with(&mcp)),
+            "{:?}",
+            next_commands(&made)
+        );
+        let node = bind(&["node", "init", "child", "--hub", "workshop"]);
+        assert!(
+            node.status.success(),
+            "{}",
+            String::from_utf8_lossy(&node.stderr)
+        );
+        let node: serde_json::Value = serde_json::from_slice(&node.stdout).unwrap();
+        assert!(
+            next_commands(&node)
+                .iter()
+                .any(|command| command.starts_with(&mcp))
+        );
+        let roots = world.fx.orbit_roots(&world.orbit);
+        assert!(
+            roots.iter().all(|root| root == registry.to_str().unwrap()),
+            "{roots:?}"
+        );
+    }
+}
+
+#[test]
+fn unscoped_orbit_setup_remedy_stays_bare() {
+    let world = World::new();
+    let ready = world.fx.home().join(".orbit/config.toml");
+    fs::remove_file(&ready).unwrap();
+    let bind = || {
+        world
+            .fx
+            .cmd(&["--json", "hub", "init", "ordinary"])
+            .env_remove("CONSTELLATION_ROOT")
+            .current_dir(&world.work)
+            .output_with_deadline()
+            .expect("run binary")
+    };
+    let blocked = bind();
+    assert_ne!(blocked.status.code(), Some(0));
+    let (code, remedy) = named_remedy(&blocked.stderr);
+    assert_eq!(code, "orbit_not_ready");
+    assert_eq!(
+        remedy,
+        "orbit init --non-interactive --machine-name box --task-prefix ABC"
+    );
+    let ran = world
+        .fx
+        .command("sh")
+        .args(["-c", &remedy])
+        .current_dir(&world.work)
+        .output_with_deadline()
+        .expect("run the remedy");
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert!(ready.exists());
+    let made = bind();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+    assert!(
+        next_commands(&made)
+            .iter()
+            .any(|command| command.starts_with("orbit workspace init --mcp    # in "))
+    );
+}
+
+#[test]
+fn scoped_name_taken_remedy_names_the_selected_registry() {
+    let world = World::new();
+    fs::write(world.orbit.join("workspaces.tsv"), "workshop\t/elsewhere\n").unwrap();
+    let out = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(out.status.code(), Some(0));
+    let (code, remedy) = named_remedy(&out.stderr);
+    assert_eq!(code, "orbit_name_taken");
+    assert_eq!(
+        remedy,
+        format!(
+            "orbit --root {} workspace init --name <other>",
+            world.fx.root().join("orbit").display()
+        )
+    );
+}
+
 #[test]
 fn missing_hub_manifest_recovers_registered_members_for_setup_and_update() {
     for update in [false, true] {

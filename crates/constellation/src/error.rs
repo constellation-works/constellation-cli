@@ -26,10 +26,6 @@ const HINTS: &[(&str, &str)] = &[
     ),
     ("orbit_absent", "constellation tool install orbit"),
     (
-        "orbit_not_ready",
-        "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
-    ),
-    (
         "tool_absent",
         "constellation tool install <tool>, or the tool's own install command",
     ),

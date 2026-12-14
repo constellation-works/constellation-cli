@@ -74,8 +74,8 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | Code | Meaning | Fix |
 |---|---|---|
 | `orbit_absent` | Orbit is not installed, and a Hub or node needs it to operate | `constellation tool install orbit` with the user's yes, or re-run with `--without-orbit` and bind later |
-| `orbit_not_ready` | Orbit is installed but its first run has not happened | Ask the user for a machine name and a task prefix (permanent), then `orbit init --non-interactive --machine-name <name> --task-prefix <ABC>` |
-| `orbit_name_taken` | Orbit uses the name at another path | Run `orbit workspace init --name <other>` in the workspace, then re-run; the CLI adopts it |
+| `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and a task prefix (permanent), then run the command the error names, filling the placeholders. In a `--root` or `CONSTELLATION_ROOT` run it is `orbit --root '<home>/orbit' init --non-interactive --machine-name <name> --task-prefix <ABC>` (the registry quoted as shown, or the run's `ORBIT_ROOT`), never the bare `orbit init`, which sets up `~/.orbit` and leaves the retry blocked; unscoped it is `orbit init ...` |
+| `orbit_name_taken` | Orbit uses the name at another path | Run the command the error names (`orbit workspace init --name <other>`, with the same `--root '<registry>'` in a scoped run) in the workspace, then re-run; the CLI adopts it |
 | `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
 | `name_taken`, `path_registered` | Another workspace holds the name or the path | Pick another name, or `update --name` the other one |
 | `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |

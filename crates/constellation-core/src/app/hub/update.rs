@@ -10,6 +10,7 @@ use constellation_store::tree::Entry as TreeEntry;
 use std::collections::BTreeMap;
 
 use super::book::{Book, Extras};
+use super::orbit;
 use super::setup::{hub_manifest, place, record_tools};
 use super::{Error, FieldChange, FileReport, Role, UpdateReport, UpdateRequest, file, rule};
 use crate::app::tool::{self, ToolState};
@@ -262,11 +263,12 @@ pub(crate) fn update(
     }
     let mut next = Vec::new();
     if !request.dry_run {
+        let orbit_mcp = orbit::command(host, "workspace init --mcp");
         for found in Extras::read(host, &row.id)?.tools {
             if found.state == StepState::Pending && found.tool != Tool::Formation {
                 next.push(Next::new(
                     Rank::WorkspaceTool,
-                    rule::tool_command(found.tool, &plan.row.path, ""),
+                    rule::tool_command(found.tool, &plan.row.path, "", &orbit_mcp),
                     format!("{}'s step in {} is not done", found.tool, plan.row.name),
                 ));
             }

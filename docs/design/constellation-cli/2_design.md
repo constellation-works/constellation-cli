@@ -241,7 +241,7 @@ A Hub's manifest names each node by id. The name beside it is for readers and fo
 | The Orbit workspace is renamed | `status` re-reads the binding by path. The Constellation id and name are unchanged |
 | The Orbit workspace is removed | The binding fails its check. The workspace keeps its identity and stops being operational |
 | Orbit already has a workspace at the path | It is adopted as the binding, whatever its name |
-| Orbit already uses the name at another path | Binding is refused with both paths. The user runs `orbit workspace init --name <other>` there, and the next run adopts it |
+| Orbit already uses the name at another path | Binding is refused with both paths. The user runs `orbit workspace init --name <other>` there (with `--root <registry>` in a scoped run), and the next run adopts it |
 
 **Identified and operational are separate states.** A workspace is *identified* once it has an id and a registry row. It is *operational* once Orbit is bound to it. Orbit is required for the second and has no part in the first ([Orbit and operational workspaces](#orbit-and-operational-workspaces)).
 
@@ -375,7 +375,7 @@ $ echo $?
 {"error": "Orbit is not installed, and a Hub needs it to operate", "code": "orbit_absent", "hint": "constellation tool install orbit"}
 ```
 
-When the program is installed but never initialised, the code is `orbit_not_ready` and the hint is the `orbit init` command with its two required flags.
+When the program is installed but never initialised, the code is `orbit_not_ready` and the message names the `orbit init` command with its two required flags. In a `--root` or `CONSTELLATION_ROOT` run the command carries `--root <registry>`, shell-quoted: the same registry binding checks (`ORBIT_ROOT` inside the home, else `<home>/orbit`), so following it never sets up the user's own `~/.orbit`. The `orbit workspace init --mcp` step after binding and the name-taken remedy are spelled the same way. Unscoped, the commands stay bare.
 
 `--without-orbit` is the explicit other path. The Hub gets its id, its files and its registry row, and step 5 is left undone.
 

@@ -332,7 +332,12 @@ fn detail(
             ));
             next.push(Next::new(
                 Rank::WorkspaceTool,
-                rule::tool_command(found.tool, &row.path, &update),
+                rule::tool_command(
+                    found.tool,
+                    &row.path,
+                    &update,
+                    &orbit::command(host, "workspace init --mcp"),
+                ),
                 format!("{}'s step in {} is not done", found.tool, row.name),
             ));
         }

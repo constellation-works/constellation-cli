@@ -26,7 +26,7 @@ use crate::app::template::{self, Entry, Resolved, Values};
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::{Next, Rank};
+use crate::next::{Next, Rank, shell_quote};
 
 /// What step 5 may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1336,6 +1336,7 @@ fn bind(ctx: &Ctx<'_>, plan: &Plan) -> Result<(StepResult, Option<String>, bool)
                         .repo_root
                         .clone()
                         .unwrap_or_else(|| String::from("an unknown path")),
+                    init: plan.orbit.command("workspace init --name <other>"),
                     here: plan.path.clone(),
                 });
             }
@@ -1470,7 +1471,12 @@ fn next_steps(
     if binding == Binding::Made {
         next.push(Next::new(
             Rank::WorkspaceTool,
-            rule::tool_command(Tool::Orbit, &plan.path, ""),
+            rule::tool_command(
+                Tool::Orbit,
+                &plan.path,
+                "",
+                &plan.orbit.command("workspace init --mcp"),
+            ),
             "gives agents Orbit's tools here; it edits client files you should review",
         ));
     }
@@ -1483,7 +1489,12 @@ fn next_steps(
         if row.state == StepState::Pending {
             next.push(Next::new(
                 Rank::WorkspaceTool,
-                rule::tool_command(row.tool, &plan.path, &update),
+                rule::tool_command(
+                    row.tool,
+                    &plan.path,
+                    &update,
+                    &plan.orbit.command("workspace init --mcp"),
+                ),
                 format!("{}'s step in {} is not done", row.tool, plan.name),
             ));
         }
@@ -1568,10 +1579,11 @@ fn dry_run(ctx: &Ctx<'_>, plan: &Plan) -> Result<SetupReport, Error> {
             Ok(known) => Some(match orbit::at_path(host, &known, &plan.path)? {
                 Some(found) => format!("adopt {}", found.id),
                 None if plan.mode == OrbitMode::AdoptOnly => String::from("Orbit has none here"),
-                None => format!(
-                    "orbit workspace init --name {} --base-branch {}",
-                    plan.name, plan.branch
-                ),
+                None => plan.orbit.command(&format!(
+                    "workspace init --name {} --base-branch {}",
+                    shell_quote(plan.name.as_str()),
+                    shell_quote(&plan.branch)
+                )),
             }),
             Err(err) => Some(err.to_string()),
         },

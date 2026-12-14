@@ -11,6 +11,7 @@ use std::time::Duration;
 use super::Error;
 use crate::app::tool::{self, ToolState};
 use crate::host::Host;
+use crate::next::shell_quote;
 
 /// How long an Orbit command may take.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -26,6 +27,9 @@ pub(super) struct Orbit {
     /// How far it is set up.
     pub(super) state: ToolState,
     root: Option<PathBuf>,
+    /// The registry a scoped run selects; `None` when Orbit's own default
+    /// applies and a bare `orbit` command reaches it.
+    scope: Option<PathBuf>,
 }
 
 impl Orbit {
@@ -42,12 +46,14 @@ impl Orbit {
         let root = crate::app::plugin::orbit::orbit_root(host).map_err(cw_base::Error::from)?;
         let status =
             tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
+        let scope = host.machine().scoped().then(|| root.clone()).flatten();
         Ok(Self {
             program: (status.state != ToolState::Absent)
                 .then_some(status.path)
                 .flatten(),
             state: status.state,
             root,
+            scope,
         })
     }
 
@@ -55,9 +61,21 @@ impl Orbit {
     pub(super) fn require(&self, role: &'static str) -> Result<&Path, Error> {
         match (&self.program, self.state) {
             (Some(program), ToolState::Ready) => Ok(program),
-            (Some(_), ToolState::Installed) => Err(Error::OrbitNotReady { role }),
+            (Some(_), ToolState::Installed) => Err(Error::OrbitNotReady {
+                role,
+                init: self
+                    .command("init --non-interactive --machine-name <name> --task-prefix <ABC>"),
+            }),
             (None, _) | (Some(_), ToolState::Absent) => Err(Error::OrbitAbsent { role }),
         }
+    }
+
+    /// `orbit <args>` as the user would type it to reach the registry this
+    /// run binds in: with `--root <dir>`, shell-quoted, when the run is
+    /// scoped (`--root` or `CONSTELLATION_ROOT`), so the remedy never lands
+    /// on the user's own `~/.orbit`.
+    pub(super) fn command(&self, args: &str) -> String {
+        scoped_command(self.scope.as_deref(), args)
     }
 
     /// Every workspace Orbit knows; `Err` with a reason when it cannot say.
@@ -110,10 +128,35 @@ impl Orbit {
                 detail = format!("exited {}", reply.code.unwrap_or(-1));
             }
             Err(Error::OrbitFailed {
-                action: format!("orbit workspace init --name {name} --base-branch {branch}"),
+                action: self.command(&format!(
+                    "workspace init --name {} --base-branch {}",
+                    shell_quote(name),
+                    shell_quote(branch)
+                )),
                 detail,
             })
         }
+    }
+}
+
+/// `orbit <args>` for the registry this run selects, as `Orbit::command`
+/// spells it, for a step that holds no `Orbit` (the `Host` suffices).
+pub(super) fn command(host: &Host, args: &str) -> String {
+    let scope = host
+        .machine()
+        .scoped()
+        .then(|| crate::app::plugin::orbit::scoped_root(host));
+    scoped_command(scope.as_deref(), args)
+}
+
+/// `orbit <args>`, naming `scope` as Orbit's `--root` when there is one.
+fn scoped_command(scope: Option<&Path>, args: &str) -> String {
+    match scope {
+        Some(root) => format!(
+            "orbit --root {} {args}",
+            shell_quote(&root.display().to_string())
+        ),
+        None => format!("orbit {args}"),
     }
 }
 
