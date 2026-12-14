@@ -6,6 +6,7 @@
 )]
 
 use std::fs;
+use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
@@ -280,6 +281,61 @@ fn files_are_written_when_they_differ_and_created_only_once() {
     assert_eq!(
         tree::read_file(&path, 10).unwrap().as_deref(),
         Some(&b"ab"[..])
+    );
+}
+
+#[test]
+fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() {
+    let temp = temp();
+    let path = temp.path().join("template.md");
+    let bytes = b"complete template contents\n";
+    let failed =
+        tree::create_shared_with_writer(&path, bytes, false, |file, staged, contents, _mode| {
+            file.write_all(&contents[..7])
+                .map_err(|source| crate::tree::io_error("write", staged, source))?;
+            Err(crate::tree::io_error(
+                "write",
+                staged,
+                io::Error::other("simulated interrupted template write"),
+            ))
+        });
+    assert!(failed.is_err());
+    assert_eq!(tree::entry(&path).unwrap(), Entry::Missing);
+
+    assert_eq!(
+        tree::create_shared(&path, bytes, false).unwrap(),
+        Change::Created
+    );
+    assert_eq!(
+        tree::read_shared(&path, 100).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+    assert_eq!(
+        tree::create_shared(&path, bytes, false).unwrap(),
+        Change::Unchanged
+    );
+}
+
+#[test]
+fn a_file_created_while_a_template_is_staged_is_kept() {
+    let temp = temp();
+    let path = temp.path().join("template.md");
+    let result = tree::create_shared_with_writer(
+        &path,
+        b"template contents\n",
+        false,
+        |file, staged, contents, _mode| {
+            file.write_all(contents)
+                .map_err(|source| crate::tree::io_error("write", staged, source))?;
+            fs::write(&path, b"concurrent user file\n")
+                .map_err(|source| crate::tree::io_error("write", &path, source))
+        },
+    );
+
+    assert_eq!(result.unwrap(), Change::Kept);
+    assert_eq!(
+        tree::read_shared(&path, 100).unwrap().as_deref(),
+        Some(&b"concurrent user file\n"[..])
     );
 }
 
