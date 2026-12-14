@@ -569,6 +569,7 @@ NEXT         bash scripts/init.sh {{name}} --kind cli
 | The template holds `.orbit/` or `.git/` | Those directories are left out of the snapshot and the digest, and the output lists them. They belong to Orbit and Git, which make their own in the new workspace |
 | A link in the template points outside it | Refused at registration. A link that stays inside the template is kept as a link |
 | `--digest` is given and the tree's digest differs | Refused. Nothing is stored |
+| The name is already registered from the same source, and `--digest` or `--revision` names another digest or commit than its snapshot's | Refused. Nothing is stored. Only `--refresh` reads the source again |
 | `hub init` names a `node` template, or the reverse | Refused, listing the templates of the right kind |
 | The template has no manifest and no `--kind` | Refused, asking for `--kind` |
 | A template file is also one `--tool` would write | The template's file stays. The other is skipped and reported, by the rule that an existing file is never overwritten |
