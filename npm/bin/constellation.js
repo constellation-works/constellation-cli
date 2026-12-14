@@ -238,24 +238,50 @@ function supervise(command, args) {
       else job.pollTimer = setTimeout(settle, POLL_MS);
     };
 
+    // Deliver the cancellation signal that waited for the leader to catch group
+    // signals. A no-op when none waits or the group was already swept.
+    const deliverHeld = () => {
+      if (job.swept || job.exited || child.pid === undefined || !job.held) return;
+      const signal = job.held;
+      job.held = null;
+      signalGroup(child.pid, signal);
+    };
+    // The grace period runs from the polite signal, so SIGKILL never comes first.
+    const armKill = () => {
+      clearTimeout(job.killTimer);
+      job.killTimer = setTimeout(sweep, graceMs());
+    };
+
     job.cancel = (signal) => {
       if (job.swept || job.exited || child.pid === undefined) return;
       if (job.cancelling) {
+        deliverHeld(); // a signal still waiting for readiness is not skipped
         sweep(); // a second signal escalates at once
         return;
       }
       job.cancelling = true;
-      if (job.ready) signalGroup(child.pid, signal);
-      else job.held = signal;
-      job.killTimer = setTimeout(sweep, graceMs());
+      if (job.ready) {
+        signalGroup(child.pid, signal);
+        armKill();
+      } else {
+        // Readiness is bounded by the grace period too: when it is overdue the
+        // polite signal goes out anyway, and only then does the kill deadline run.
+        job.held = signal;
+        job.killTimer = setTimeout(() => {
+          deliverHeld();
+          armKill();
+        }, graceMs());
+      }
       settle();
     };
 
     const onLine = (line) => {
       if (line === 'ready') {
         job.ready = true;
-        if (!job.swept && job.held) signalGroup(child.pid, job.held);
-        job.held = null;
+        if (job.held) {
+          deliverHeld();
+          armKill();
+        }
         return;
       }
       if (job.outcome) return;
