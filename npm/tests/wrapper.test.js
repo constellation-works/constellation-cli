@@ -79,8 +79,10 @@ test('without an installed binary the wrapper tries the installer and reports it
   fs.mkdirSync(path.join(root, 'bin'));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(WRAPPER, path.join(root, 'bin/constellation.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../scripts/cache-path.js'), path.join(root, 'scripts/cache-path.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(root, 'package.json'));
   fs.writeFileSync(path.join(root, 'scripts/install-binary.js'), 'console.error("installer ran"); process.exit(3);\n');
-  const env = { ...process.env, CONSTELLATION_BINARY: '' };
+  const env = { ...process.env, CONSTELLATION_BINARY: '', XDG_CACHE_HOME: path.join(root, 'cache') };
   let out;
   try {
     await promisify(execFile)(process.execPath, [path.join(root, 'bin/constellation.js'), '--version'], { env, timeout: 15000 });
@@ -91,4 +93,60 @@ test('without an installed binary the wrapper tries the installer and reports it
   assert.match(out.stderr, /binary not found, attempting download/);
   assert.match(out.stderr, /installer ran/);
   assert.match(out.stderr, /binary install failed\. Set CONSTELLATION_BINARY/);
+});
+
+test('lazy download runs a verified release from a read-only package and honors the override', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-readonly-'));
+  t.after(() => { fs.chmodSync(path.join(root, 'package'), 0o755); fs.rmSync(root, { recursive: true, force: true }); });
+  const pkg = path.join(root, 'package');
+  fs.mkdirSync(pkg);
+  fs.cpSync(path.resolve(__dirname, '../bin'), path.join(pkg, 'bin'), { recursive: true });
+  fs.cpSync(path.resolve(__dirname, '../scripts'), path.join(pkg, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(pkg, 'package.json'));
+  fs.chmodSync(pkg, 0o555);
+  const mock = path.join(root, 'mock.js');
+  fs.writeFileSync(mock, `
+    const https = require('node:https');
+    const { Readable } = require('node:stream');
+    const { EventEmitter } = require('node:events');
+    const crypto = require('node:crypto');
+    const fs = require('node:fs');
+    const binary = Buffer.from('#!/bin/sh\\nprintf "release:%s\\\\n" "$1"\\n');
+    https.get = (url, options, callback) => {
+      fs.appendFileSync(process.env.URL_LOG, url + '\\n');
+      const req = new EventEmitter(); req.setTimeout = () => req;
+      process.nextTick(() => {
+        const digest = crypto.createHash('sha256').update(binary).digest('hex');
+        const response = Readable.from([url.endsWith('.sha256') ? Buffer.from(process.env.BAD_DIGEST ? '0'.repeat(64) : digest) : binary]);
+        response.statusCode = 200; response.headers = {}; callback(response);
+      });
+      return req;
+    };
+  `);
+  const wrapper = path.join(pkg, 'bin/constellation.js');
+  const env = { PATH: process.env.PATH, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), NODE_OPTIONS: `--require=${mock}`, URL_LOG: path.join(root, 'urls') };
+  const invoke = async (args, extra = {}) => {
+    try {
+      const out = await promisify(execFile)(process.execPath, [wrapper, ...args], { env: { ...env, ...extra }, timeout: 15000 });
+      return { code: 0, ...out };
+    } catch (err) { return { code: err.code, stdout: err.stdout, stderr: err.stderr }; }
+  };
+  const bad = await invoke(['bad'], { BAD_DIGEST: '1' });
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /SHA-256 mismatch/);
+  assert.equal(bad.stdout, '');
+  const good = await invoke(['hello']);
+  assert.equal(good.code, 0, good.stderr);
+  assert.equal(good.stdout, 'release:hello\n');
+  const urls = fs.readFileSync(env.URL_LOG, 'utf8').trim().split('\n');
+  assert.equal(urls.length, 4);
+  assert.ok(urls.every((url) => url.includes(`/releases/download/v${require('../package.json').version}/`)));
+  const again = await invoke(['again']);
+  assert.equal(again.stdout, 'release:again\n');
+  assert.equal(fs.readFileSync(env.URL_LOG, 'utf8').trim().split('\n').length, 4);
+  const local = path.join(root, 'local');
+  fs.writeFileSync(local, '#!/bin/sh\necho override\n', { mode: 0o755 });
+  const override = await invoke([], { CONSTELLATION_BINARY: local });
+  assert.equal(override.code, 0);
+  assert.equal(override.stdout, 'override\n');
 });

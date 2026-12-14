@@ -63,6 +63,6 @@ test('the packed tarball holds exactly the runtime files', (t) => {
   assert.equal(row.version, pkg.version);
   assert.deepEqual(
     row.files.map((file) => file.path).sort(),
-    ['LICENSE', 'README.md', 'bin/constellation.js', 'package.json', 'scripts/install-binary.js']
+    ['LICENSE', 'README.md', 'bin/constellation.js', 'package.json', 'scripts/cache-path.js', 'scripts/install-binary.js']
   );
 });

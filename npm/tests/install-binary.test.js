@@ -197,6 +197,7 @@ async function postinstall(t, { platform, arch, handler }) {
   const root = scratch(t, 'constellation-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(path.resolve(__dirname, '../scripts/install-binary.js'), path.join(root, 'scripts/install-binary.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../scripts/cache-path.js'), path.join(root, 'scripts/cache-path.js'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
   const requests = [];
   const server = http.createServer((req, res) => {
