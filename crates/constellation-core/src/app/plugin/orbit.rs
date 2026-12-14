@@ -158,16 +158,22 @@ fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result
 
 /// The Orbit root a call runs with: the user's own, unless the run is
 /// scoped (STD-01 R28). A scoped run uses an `ORBIT_ROOT` that lies inside
-/// its home, else `<home>/orbit`, and refuses one outside it.
+/// its home, else `<home>/orbit`, and refuses one outside it. A root that is
+/// itself a link is refused however it is spelled (`link`, `link/`, `link/.`),
+/// whether the link leads outside the home or inside it.
 pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
     let machine = host.machine();
     if !machine.scoped() {
         return Ok(machine.dir(&ORBIT_ROOT));
     }
     let home = machine.home();
-    let root = machine
+    // Lexical spelling only: drop trailing separators and `.` so the final
+    // link check sees the same name for every spelling of one directory.
+    let root: PathBuf = machine
         .set_dir(&ORBIT_ROOT)
-        .map_or_else(|| home.join("orbit"), Path::to_path_buf);
+        .map_or_else(|| home.join("orbit"), Path::to_path_buf)
+        .components()
+        .collect();
     let outside = || Error::OrbitOutsideScope {
         root: root.clone(),
         scope: home.to_path_buf(),
@@ -180,16 +186,20 @@ pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
         return Err(outside());
     }
     let physical_home = physical_path(host, home)?.ok_or_else(&outside)?;
-    // Orbit will create its root itself. Do not hand it a final symlink.
+    let physical_root = physical_path(host, &root)?.ok_or_else(&outside)?;
+    if !physical_root.starts_with(&physical_home) {
+        return Err(outside());
+    }
+    // Orbit will create its root itself. Do not hand it a final symlink, even
+    // one that leads to a directory inside the home.
     if matches!(
         host.tree().entry(&root)?,
         constellation_store::tree::Entry::Link { .. }
     ) {
-        return Err(outside());
-    }
-    let physical_root = physical_path(host, &root)?.ok_or_else(&outside)?;
-    if !physical_root.starts_with(&physical_home) {
-        return Err(outside());
+        return Err(Error::OrbitRootLinked {
+            root: root.clone(),
+            scope: home.to_path_buf(),
+        });
     }
     Ok(Some(root))
 }

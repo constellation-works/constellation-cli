@@ -459,6 +459,45 @@ fn scoped_roots_cannot_escape_through_links_before_any_orbit_call() {
 }
 
 #[test]
+fn a_scoped_orbit_root_link_to_an_inside_directory_is_refused_in_every_spelling() {
+    for (default_root, suffix) in [
+        (false, ""),
+        (false, "/"),
+        (false, "//"),
+        (false, "/."),
+        (false, "/./"),
+        (true, ""),
+    ] {
+        let fx = Fixture::new();
+        let state = ready(&fx);
+        let real = fx.root().join("real-orbit");
+        fs::create_dir_all(&real).unwrap();
+        let link = fx
+            .root()
+            .join(if default_root { "orbit" } else { "linked" });
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let before = fx.all_orbit_calls(&state);
+        let mut cmd = fx.cmd(&["plugin", "list", "--json"]);
+        if !default_root {
+            cmd.env("ORBIT_ROOT", format!("{}{suffix}", link.display()));
+        }
+        let output = cmd.output_with_deadline().unwrap();
+        let case = format!("default {default_root} suffix {suffix:?}");
+        assert!(!output.status.success(), "{case}");
+        let error = json(&output.stderr);
+        assert_eq!(error["code"], "plugin_orbit_root_linked", "{case}");
+        let message = error["error"].as_str().unwrap_or_default();
+        assert!(message.contains("real directory"), "{case}: {message}");
+        assert!(!message.contains("is outside"), "{case}: {message}");
+        assert_eq!(
+            fx.all_orbit_calls(&state),
+            before,
+            "orbit was called: {case}"
+        );
+    }
+}
+
+#[test]
 fn a_scoped_install_honors_an_orbit_root_inside_the_scope() {
     let fx = Fixture::new();
     let state = ready(&fx);
