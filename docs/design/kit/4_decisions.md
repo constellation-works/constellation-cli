@@ -2,7 +2,7 @@
 title: Kit — Decisions
 owner: claude
 created_date: 2026-11-27
-updated_date: 2026-12-09
+updated_date: 2026-12-14
 last_validated: 2026-11-27
 status: Accepted
 feature: kit
@@ -43,7 +43,7 @@ supply-chain check is skipped, and without `cargo-nextest` the tests run
 under `cargo test`, each with a warning naming the install command. Under
 `CI=true` (set by GitHub Actions) either missing tool fails the gate, and CI
 installs both at pinned versions. `ci-fast` runs formatting, the structure
-checks and `standards-check`. Two checks stay out of it under STD-04@2 §R12
+checks, `standards-check` and the documentation checks (`docs-check`). Two checks stay out of it under STD-04@2 §R12
 because they need a build: the help and output goldens (`make goldens`) and
 Cargo.lock freshness (`--locked` on every cargo build).
 

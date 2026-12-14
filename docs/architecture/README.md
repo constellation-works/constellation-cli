@@ -1,8 +1,8 @@
 ---
 type: architecture
-summary: How one constellation invocation flows end to end through the three crates, with a page per crate.
+summary: How one constellation invocation flows end to end through the crates, with a page per crate.
 created_date: 2026-11-25
-updated_date: 2026-11-25
+updated_date: 2026-12-14
 ---
 
 # Architecture overview
@@ -17,6 +17,7 @@ in the feature design docs on the [feature board](../design/FEATURES.md).
 - [constellation](constellation.md): the binary, the command line and the MCP server.
 - [constellation-core](constellation-core.md): the apps and composition.
 - [constellation-store](constellation-store.md): the data directory and the database.
+- [constellation-system](constellation-system.md): the library for other programs under a deadline, Git, random bits and the release signature check.
 
 ## Data flow
 

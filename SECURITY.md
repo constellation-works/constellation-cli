@@ -2,7 +2,7 @@
 type: policy
 summary: How to report a security problem in constellation privately, what the report may cover, and the limits the tool knowingly has.
 created_date: 2026-11-25
-updated_date: 2026-11-25
+updated_date: 2026-12-14
 ---
 
 # Security
@@ -36,7 +36,8 @@ Out of scope, and reported where they live:
 A change that knowingly leaves a limit lists it here in the same change.
 
 - **One local user.** `constellation` acts with the authority of the user who
-  runs it and trusts that user. It opens no network socket, and its data
+  runs it and trusts that user. It opens no network socket itself; a fetch or
+  download runs `git` or `curl` as a child process. On Unix, its data
   directory is checked to be owner-only on every read and write; it is not
   built for a directory other users can write.
 - **No encryption at rest.** The database and the audit log are plain
@@ -45,6 +46,7 @@ A change that knowingly leaves a limit lists it here in the same change.
   it over stdio, with no authentication of its own, and every tool can do
   what the matching command can do, including the mutating ones. Give it
   only to a client you would let run the command line.
-- **The audit log fails open.** A mutating command whose audit line cannot
-  be written still completes and prints a warning; the log records
-  identifiers and error codes, never argument values.
+- **The audit log fails open after a command runs.** A mutating command whose
+  start line cannot be written is refused before it runs; one whose outcome
+  line cannot be appended still completes and prints a warning. The log
+  records identifiers and error codes, never argument values.
