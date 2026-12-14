@@ -4,10 +4,10 @@
 //! fetch each version's source to print the digest it should carry.
 
 use constellation_store::catalog::entry_pins;
-use constellation_store::contract::{Catalog, CatalogName, CatalogOrigin};
+use constellation_store::contract::{CatalogName, CatalogOrigin};
 use std::path::Path;
 
-use super::{AddReport, AddResult, CatalogState, DigestCheck, Error, data, rule, source};
+use super::{AddReport, AddResult, CatalogState, DigestCheck, Error, data, fetch, rule, source};
 use crate::composition::Ctx;
 use crate::host::Host;
 
@@ -56,44 +56,15 @@ pub(super) fn add(
             });
         }
     }
-    let home = host.machine().home();
-    host.tree().ensure_dir(&rule::catalogs_dir(home))?;
-    let store = rule::catalog_store(home, &name);
-    let fetched = fetch_into(host, &name, &store, &url);
-    let contents = match fetched.and_then(|revision| data::read(host, &store, &revision, false)) {
-        Ok(contents) => contents,
-        Err(err) => {
-            if existing.is_none() {
-                host.tree().remove_tree(&store)?;
-            }
-            return Err(err);
-        }
-    };
-    let now = ctx.now();
-    let row = Catalog {
-        name: name.clone(),
-        url: url.clone(),
-        origin: CatalogOrigin::ThirdParty,
-        revision: Some(contents.revision.clone()),
-        added_at: existing.as_ref().map_or(now, |row| row.added_at),
-        fetched_at: Some(now),
-    };
-    #[cfg(feature = "test-support")]
-    host.catalog_write_checkpoint();
-    host.store().write(|tx| {
-        let mut row = row.clone();
-        if let Some(current) = tx.catalogs().get(&name)? {
-            if rule::git_url(&current.url) != url {
-                return Err(Error::Exists {
-                    name: name.clone(),
-                    url: current.url,
-                }
-                .into());
-            }
-            row.added_at = current.added_at;
-        }
-        tx.catalogs().put(&row)
-    })?;
+    let (contents, _revision) = fetch::fetch_and_record(
+        ctx,
+        &name,
+        &url,
+        CatalogOrigin::ThirdParty,
+        existing.as_ref().map(|row| row.added_at),
+        existing.is_none(),
+        fetch::RecordMode::Add,
+    )?;
     Ok(AddReport {
         name,
         url,
@@ -101,23 +72,6 @@ pub(super) fn add(
         contents,
         digests: Vec::new(),
     })
-}
-
-/// Fetch the default branch of `url` into `store`.
-pub(super) fn fetch_into(
-    host: &Host,
-    name: &CatalogName,
-    store: &Path,
-    url: &str,
-) -> Result<String, Error> {
-    // Made here, private, before Git initializes the object store in it.
-    host.tree().ensure_dir(store)?;
-    host.repository()
-        .fetch(store, url, None)
-        .map_err(|err| Error::FetchFailed {
-            names: vec![name.to_string()],
-            detail: err.to_string(),
-        })
 }
 
 /// The dry run: everything `add` would check, and each version's digest,
@@ -147,7 +101,7 @@ fn check_in(
     scratch: &Path,
 ) -> Result<(super::Contents, Vec<DigestCheck>), Error> {
     let store = scratch.join("catalog");
-    let revision = fetch_into(host, name, &store, url)?;
+    let revision = fetch::fetch_into(host, name, &store, url)?;
     let contents = data::read(host, &store, &revision, false)?;
     let (_file, entries) = data::read_files(host, &store, &revision)?;
     let mut digests = Vec::new();
