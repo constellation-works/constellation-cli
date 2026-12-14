@@ -29,15 +29,6 @@ function fail(message, status = 1) {
 let current = null;
 let cancelledBy = null;
 
-// Signal a whole process group. A group that is already gone is not an error.
-function signalGroup(pgid, signal) {
-  try {
-    process.kill(-pgid, signal);
-  } catch (err) {
-    if (err.code !== 'ESRCH') throw err;
-  }
-}
-
 // The group leader the wrapper actually spawns. It runs the job as its own
 // child inside the leader's group and reports on fd 3, a pipe the job and its
 // descendants inherit. It then stays alive, unreaped, until the wrapper sweeps
@@ -201,6 +192,7 @@ function supervise(command, args) {
       outcome: null, // how the job ended, as the leader reported it
       drained: false, // nothing but the leader holds the group any more
       cancelling: false,
+      swept: false,
       killTimer: null,
     };
 
@@ -209,7 +201,12 @@ function supervise(command, args) {
     // be killed before its own cleanup has ended them. A no-op once the leader
     // is gone.
     const sweep = () => {
-      if (!job.exited && child.pid !== undefined) killJob(child.pid, job.cancelling);
+      // The outcome, pipe EOF and close can all arrive before child exit.
+      // A second SIGKILL can hit an already dying group (EPERM on macOS).
+      if (job.swept || job.exited || child.pid === undefined) return;
+      job.swept = true;
+      clearTimeout(job.killTimer);
+      killJob(child.pid, job.cancelling);
     };
     // Once the job has ended: sweep at once, or on cancellation wait for the
     // rest of the group to leave within the grace period.
@@ -218,7 +215,7 @@ function supervise(command, args) {
     };
 
     job.cancel = (signal) => {
-      if (job.exited || child.pid === undefined) return;
+      if (job.swept || job.exited || child.pid === undefined) return;
       if (job.cancelling) {
         sweep(); // a second signal escalates at once
         return;
@@ -233,7 +230,7 @@ function supervise(command, args) {
     const onLine = (line) => {
       if (line === 'ready') {
         job.ready = true;
-        if (job.held) signalGroup(child.pid, job.held);
+        if (!job.swept && job.held) signalGroup(child.pid, job.held);
         job.held = null;
         return;
       }
