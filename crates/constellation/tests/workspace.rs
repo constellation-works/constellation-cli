@@ -1677,6 +1677,35 @@ fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_writes() {
 }
 
 #[test]
+fn hub_init_rerun_refuses_a_malformed_id_until_the_original_is_restored() {
+    let world = World::new();
+    let hub = world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    let id = hub["id"].as_str().unwrap().to_owned();
+    let path = world.path("workshop/constellation.toml");
+    let original = read(&path);
+    let malformed = original.replace(&format!("id = \"{id}\""), "id = \"bad\"");
+    assert_ne!(malformed, original, "the id line was not found");
+    fs::write(&path, &malformed).unwrap();
+    let tree_before = tree(&world.path("workshop"));
+    let registry_before = registry(&world);
+
+    let out = world.run(&["--json", "hub", "init", "workshop", "--without-orbit"]);
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "manifest_invalid", "{error}");
+    assert_eq!(read(&path), malformed, "the manifest was rewritten");
+    assert_eq!(tree(&world.path("workshop")), tree_before);
+    assert_eq!(registry(&world), registry_before);
+
+    // Only the id changes back; the rest of the otherwise valid file is kept.
+    let restored = malformed.replace("id = \"bad\"", &format!("id = \"{id}\""));
+    fs::write(&path, &restored).unwrap();
+    assert_eq!(read(&path), original);
+    let retried = world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    assert_eq!(retried["id"].as_str(), Some(id.as_str()));
+}
+
+#[test]
 fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     let world = World::new();
     let hub_dir = template_dir(&world);
