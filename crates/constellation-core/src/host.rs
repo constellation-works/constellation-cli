@@ -120,6 +120,8 @@ pub struct Host {
     fault: std::sync::Mutex<Option<&'static str>>,
     #[cfg(feature = "test-support")]
     before_catalog_write: CatalogWriteHook,
+    #[cfg(feature = "test-support")]
+    before_plugin_record: CatalogWriteHook,
 }
 
 impl Host {
@@ -134,6 +136,8 @@ impl Host {
             fault: std::sync::Mutex::default(),
             #[cfg(feature = "test-support")]
             before_catalog_write: CatalogWriteHook::default(),
+            #[cfg(feature = "test-support")]
+            before_plugin_record: CatalogWriteHook::default(),
         }
     }
 
@@ -177,6 +181,29 @@ impl Host {
     pub(crate) fn catalog_write_checkpoint(&self) {
         let action = self
             .before_catalog_write
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(action) = action {
+            action(&self.store);
+        }
+    }
+
+    /// Run a test action after Orbit accepts a plugin and before its record.
+    #[cfg(feature = "test-support")]
+    pub fn before_plugin_record(&self, action: impl FnOnce(&Store) + Send + 'static) {
+        *self
+            .before_plugin_record
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(action));
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn plugin_record_checkpoint(&self) {
+        let action = self
+            .before_plugin_record
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -32,6 +32,12 @@ use crate::repository::{self, Snapshot, Tx};
 /// How long a writer waits for another writer before refusing (STD-03 R7).
 const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
 
+/// A guard serializing plugin handoff and catalog removal across processes.
+#[derive(Debug)]
+pub struct CatalogPluginGuard {
+    _lock: cw_fs::Lock,
+}
+
 /// A store rooted at one data directory.
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -56,6 +62,23 @@ impl Store {
     pub(crate) fn with_lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = wait;
         self
+    }
+
+    /// Serialize plugin handoff and catalog removal. Acquire this before any
+    /// registry transaction; release it only after the operation completes.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unsafe store or a lock that cannot be acquired in time.
+    pub fn catalog_plugin_guard(&self) -> std::result::Result<CatalogPluginGuard, cw_base::Error> {
+        self.prepare_root()?;
+        let lock = cw_fs::Lock::acquire(
+            &self.root.join("catalog-plugin.lock"),
+            "plugin handoff or catalog removal",
+            self.lock_wait,
+        )
+        .map_err(Error::from)?;
+        Ok(CatalogPluginGuard { _lock: lock })
     }
 
     /// The database, `<root>/registry.db`. Public for the apps, which name it

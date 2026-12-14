@@ -74,7 +74,7 @@ pub use repository::{
     MembershipsMut, OrbitBindings, OrbitBindingsMut, PluginInstalls, PluginInstallsMut, Snapshot,
     Templates, TemplatesMut, ToolInstalls, ToolInstallsMut, Tx, Workspaces, WorkspacesMut,
 };
-pub use store::Store;
+pub use store::{CatalogPluginGuard, Store};
 
 #[cfg(test)]
 mod tests;
