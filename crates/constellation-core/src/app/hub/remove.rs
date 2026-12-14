@@ -65,6 +65,10 @@ pub(crate) fn remove(
                 }
                 return Ok(report(role, &row, forgotten, files, dry_run));
             };
+            // Read and validate the Hub manifest before forgetting any registry
+            // record, so a malformed or unreadable manifest leaves the node
+            // and its membership behind for a retry.
+            let mut found = hub_manifest(host, &book, hub)?;
             forgotten.push(format!("membership in {}", hub.name));
             if is_hub {
                 if !dry_run {
@@ -79,7 +83,6 @@ pub(crate) fn remove(
                     host.store().write(|tx| tx.workspaces().delete(&row.id))?;
                 }
             }
-            let mut found = hub_manifest(host, &book, hub)?;
             let before = found.nodes.len();
             file::drop_node(&mut found.nodes, &row.id);
             files.extend(file::write_hub(
