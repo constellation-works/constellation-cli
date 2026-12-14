@@ -164,8 +164,11 @@ pub struct ListedRow {
     pub listing: ListedCatalog,
     /// The name it is added under here, when a known catalog has its address.
     pub added_as: Option<CatalogName>,
-    /// The command that adds it.
+    /// The command that adds it; empty when `problem` is set.
     pub command: String,
+    /// Why its address cannot be added, when it cannot: no command is
+    /// suggested for it.
+    pub problem: Option<String>,
 }
 
 /// What `add` did.

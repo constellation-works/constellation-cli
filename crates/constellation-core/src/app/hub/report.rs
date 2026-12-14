@@ -17,7 +17,7 @@ use super::{
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::{Next, Rank};
+use crate::next::{Next, Rank, shell_quote};
 
 /// Every Hub with its nodes, every workspace in no Hub, and the steps they
 /// suggest.
@@ -222,6 +222,7 @@ fn detail(
             Some(problems.join("; ")),
         ));
         let mut missing = Vec::new();
+        let mut refused = Vec::new();
         let rows = host.store().read()?.templates().all()?;
         for listed in &found.templates {
             let held = rows
@@ -229,35 +230,41 @@ fn detail(
                 .any(|known| known.name == listed.name && known.digest == listed.digest);
             if !held {
                 missing.push(listed.name.to_string());
-                let mut source = listed.source.clone();
-                if let Some(relative) = source.strip_prefix("./") {
-                    source = row.path.join(relative).display().to_string();
-                }
-                if let Some(revision) = &listed.revision {
-                    source = format!("{source}#{revision}");
-                }
-                let subdir = listed
-                    .subdir
-                    .as_ref()
-                    .map_or_else(String::new, |subdir| format!(" --subdir {subdir}"));
-                next.push(Next::new(
-                    Rank::Missing,
-                    host.machine().command(&format!(
-                        "template register {} {source}{subdir} --digest {}",
-                        listed.name, listed.digest
+                match rule::template_operands(
+                    &row.path,
+                    &listed.source,
+                    listed.revision.as_deref(),
+                    listed.subdir.as_deref(),
+                ) {
+                    Ok(operands) => next.push(Next::new(
+                        Rank::Missing,
+                        host.machine().command(&format!(
+                            "template register {} {operands} --digest {}",
+                            listed.name, listed.digest
+                        )),
+                        format!("{}'s manifest lists the template {}", row.name, listed.name),
                     )),
-                    format!("{}'s manifest lists the template {}", row.name, listed.name),
-                ));
+                    Err(reason) => refused.push(format!("{} ({reason})", listed.name)),
+                }
             }
         }
         if !found.templates.is_empty() {
             checks.push(check(
                 "template",
                 missing.is_empty(),
-                Some(format!(
-                    "not registered here with the listed digest: {}",
-                    missing.join(", ")
-                )),
+                Some(if refused.is_empty() {
+                    format!(
+                        "not registered here with the listed digest: {}",
+                        missing.join(", ")
+                    )
+                } else {
+                    format!(
+                        "not registered here with the listed digest: {}; no command is \
+                         suggested for: {}",
+                        missing.join(", "),
+                        refused.join("; ")
+                    )
+                }),
             ));
         }
     } else if own.is_some() {
@@ -473,11 +480,13 @@ fn absent_node(
     let register = |path: &Path| {
         host.machine().command(&format!(
             "node register {} --hub {}",
-            path.display(),
+            shell_quote(&path.display().to_string()),
             hub.name
         ))
     };
-    match (&place, present, &node.remote) {
+    let remote_problem = node.remote.as_deref().and_then(rule::remote_problem);
+    let remote = node.remote.as_deref().filter(|_| remote_problem.is_none());
+    match (&place, present, remote) {
         (Some(place), true, _) => next.push(Next::new(
             Rank::Missing,
             register(place),
@@ -489,8 +498,9 @@ fn absent_node(
         (Some(place), false, Some(remote)) => next.push(Next::new(
             Rank::Missing,
             format!(
-                "git clone {remote} {} && {}",
-                place.display(),
+                "git clone -- {} {} && {}",
+                shell_quote(remote),
+                shell_quote(&place.display().to_string()),
                 register(place)
             ),
             format!(
@@ -507,6 +517,24 @@ fn absent_node(
                 hub.name, node.name
             ),
         )),
+    }
+    let mut checks = vec![check(
+        "path",
+        false,
+        Some(match &place {
+            Some(place) if present => format!("{} is not registered here", place.display()),
+            Some(place) => format!("{} is missing", place.display()),
+            None => String::from("not on this machine"),
+        }),
+    )];
+    if let Some(reason) = remote_problem {
+        checks.push(check(
+            "remote",
+            false,
+            Some(format!(
+                "the manifest's remote is not cloned from here: {reason}"
+            )),
+        ));
     }
     Ok(WorkspaceDetail {
         id: node.id.clone(),
@@ -527,15 +555,7 @@ fn absent_node(
         needed_by: Vec::new(),
         tools: Vec::new(),
         labels: Vec::new(),
-        checks: vec![check(
-            "path",
-            false,
-            Some(match &place {
-                Some(place) if present => format!("{} is not registered here", place.display()),
-                Some(place) => format!("{} is missing", place.display()),
-                None => String::from("not on this machine"),
-            }),
-        )],
+        checks,
         nodes: Vec::new(),
     })
 }

@@ -207,8 +207,11 @@ pub(crate) struct ListedPayload {
     pub(crate) url: String,
     /// The name it is added under here, when it is.
     pub(crate) added_as: Option<String>,
-    /// The command that adds it.
+    /// The command that adds it; empty when `problem` is given.
     pub(crate) command: String,
+    /// Why its address cannot be added, when it cannot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) problem: Option<String>,
 }
 
 impl From<&ListedRow> for ListedPayload {
@@ -219,6 +222,7 @@ impl From<&ListedRow> for ListedPayload {
             url: row.listing.url.clone(),
             added_as: row.added_as.as_ref().map(ToString::to_string),
             command: row.command.clone(),
+            problem: row.problem.clone(),
         }
     }
 }

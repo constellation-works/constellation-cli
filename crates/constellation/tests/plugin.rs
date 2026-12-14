@@ -419,6 +419,66 @@ fn a_bare_name_resolves_only_in_the_official_catalog() {
 }
 
 #[test]
+fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let official = fx
+        .elsewhere("catalogs/x")
+        .with_file_name("")
+        .join("official");
+    let mut listed = String::from("schema = 1\n");
+    for (name, url) in [
+        ("acme", ACME_URL),
+        ("option", "--upload-pack=touch-pwned"),
+        ("spaced", "https://example.com/x.git; touch pwned"),
+        ("newline", "https://example.com/x.git\ntouch pwned"),
+        ("helper", "ext::sh -c touch% pwned"),
+        ("meta", "https://example.com/$(touch${IFS}pwned)`id`;x.git"),
+    ] {
+        listed.push_str(&format!(
+            "\n[[catalog]]\nname = \"{name}\"\nowner = \"Someone\"\nurl = {url:?}\n"
+        ));
+    }
+    fx.repository(&official, &[("listed.toml", &listed, false)]);
+    fx.ok(&["catalog", "fetch", "official"]);
+
+    let rows = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
+    let commands: Vec<(&str, &str, bool)> = rows["listed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["name"].as_str().unwrap(),
+                row["command"].as_str().unwrap(),
+                row["problem"].is_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            (
+                "acme",
+                "constellation catalog add acme https://example.com/acme/plugins.git",
+                false
+            ),
+            ("option", "", true),
+            ("spaced", "", true),
+            ("newline", "", true),
+            ("helper", "", true),
+            (
+                "meta",
+                "constellation catalog add meta 'https://example.com/$(touch${IFS}pwned)`id`;x.git'",
+                false
+            ),
+        ]
+    );
+}
+
+#[test]
 fn reads_write_nothing() {
     let fx = Fixture::new();
     ready(&fx);

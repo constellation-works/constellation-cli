@@ -660,6 +660,169 @@ fn reads_write_nothing() {
     assert!(!world.path("lab").exists());
 }
 
+/// A `[[node]]` of a Hub's manifest for a node this machine has not
+/// registered, as a hostile clone could write it.
+fn ghost_node(id: &str, name: &str, remote: &str) -> String {
+    format!(
+        "\n[[node]]\nid = \"cws_01JF4T7Q2M8XK3V9B6N5RDWH{id}\"\nname = \"{name}\"\n\
+         path = \"codebases/{name}\"\nremote = {remote:?}\n"
+    )
+}
+
+/// A `[[template]]` of a Hub's manifest that this machine has not registered.
+fn listed_template(name: &str, source: &str, revision: &str, subdir: &str) -> String {
+    let revision = if revision.is_empty() {
+        String::new()
+    } else {
+        format!("revision = {revision:?}\n")
+    };
+    let subdir = if subdir.is_empty() {
+        String::new()
+    } else {
+        format!("subdir = {subdir:?}\n")
+    };
+    format!(
+        "\n[[template]]\nname = \"{name}\"\nkind = \"node\"\nsource = {source:?}\n{revision}{subdir}\
+         digest = \"sha256:{}\"\n",
+        "0".repeat(64)
+    )
+}
+
+#[test]
+fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let path = world.path("workshop/constellation.toml");
+    let commit = "2b51a84dd46992aa072bab79bdcb19720c7e7bae";
+    let mut manifest = read(&path);
+    for (id, name, remote) in [
+        ("AA", "opt-flag", "--upload-pack=touch-pwned"),
+        ("AB", "spaced", "https://example.com/x.git; touch pwned"),
+        ("AC", "newline", "https://example.com/x.git\ntouch pwned"),
+        ("AD", "helper", "ext::sh -c touch% pwned"),
+        (
+            "AE",
+            "meta",
+            "https://example.com/$(touch${IFS}pwned)`id`;x.git",
+        ),
+        ("AF", "plain", "https://example.com/plain.git"),
+    ] {
+        manifest.push_str(&ghost_node(id, name, remote));
+    }
+    for (name, source, revision, subdir) in [
+        ("escape", "./../../etc", "", ""),
+        ("absolute", "./", "", "/etc"),
+        (
+            "spaced",
+            "git+https://example.com/t.git; touch pwned",
+            "",
+            "",
+        ),
+        ("option", "git+--upload-pack=touch-pwned", "", ""),
+        (
+            "branch",
+            "git+https://example.com/t.git",
+            "main; touch pwned",
+            "",
+        ),
+        ("up", "git+https://example.com/t.git", "", "../x"),
+        ("dash", "git+https://example.com/t.git", "", "-x"),
+        (
+            "meta",
+            "git+https://example.com/$(touch${IFS}pwned).git",
+            commit,
+            "a b",
+        ),
+        ("inside", "./templates/service", "", ""),
+    ] {
+        manifest.push_str(&listed_template(name, source, revision, subdir));
+    }
+    fs::write(&path, manifest).unwrap();
+
+    let status = world.ok(&["status"]);
+    let commands: Vec<&str> = status["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["command"].as_str().unwrap())
+        .collect();
+    let hub = world.path("workshop");
+    let hub = hub.canonicalize().unwrap();
+    let hub = hub.display();
+    let wanted = [
+        format!(
+            "git clone -- 'https://example.com/$(touch${{IFS}}pwned)`id`;x.git' {hub}/codebases/meta \
+             && constellation node register {hub}/codebases/meta --hub workshop"
+        ),
+        format!(
+            "git clone -- https://example.com/plain.git {hub}/codebases/plain \
+             && constellation node register {hub}/codebases/plain --hub workshop"
+        ),
+        format!(
+            "constellation template register meta \
+             'git+https://example.com/$(touch${{IFS}}pwned).git#{commit}' --subdir 'a b' \
+             --digest sha256:{}",
+            "0".repeat(64)
+        ),
+        format!(
+            "constellation template register inside {hub}/templates/service \
+             --digest sha256:{}",
+            "0".repeat(64)
+        ),
+    ];
+    for command in &wanted {
+        assert!(
+            commands.contains(&command.as_str()),
+            "{command}\nmissing from {commands:#?}"
+        );
+    }
+    let offered: Vec<&&str> = commands
+        .iter()
+        .filter(|command| command.contains("git clone") || command.contains("template register"))
+        .collect();
+    assert_eq!(
+        offered.len(),
+        wanted.len(),
+        "a refused value still got a command: {commands:#?}"
+    );
+    let shown = world.ok(&["hub", "show", "workshop"]);
+    let remote_problems: Vec<&str> = shown["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|node| {
+            node["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|check| check["check"] == "remote" && check["ok"] == false)
+        })
+        .map(|node| node["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        remote_problems,
+        ["opt-flag", "spaced", "newline", "helper"],
+        "{shown}"
+    );
+    let template_check = shown["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "template")
+        .unwrap();
+    let detail = template_check["detail"].as_str().unwrap();
+    for refused in [
+        "escape", "absolute", "spaced", "option", "branch", "up", "dash",
+    ] {
+        assert!(
+            detail.contains(&format!("{refused} (")),
+            "{refused} not reported in {detail}"
+        );
+    }
+    assert!(!detail.contains("meta ("), "{detail}");
+    assert!(!detail.contains("inside ("), "{detail}");
+}
+
 #[test]
 fn remove_forgets_the_records_and_register_restores_the_id() {
     let world = World::new();

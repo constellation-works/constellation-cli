@@ -67,3 +67,22 @@ pub fn ordered(mut steps: Vec<Next>) -> Vec<Next> {
     });
     steps
 }
+
+/// `text` as one POSIX shell word: unchanged when it holds only characters
+/// no shell reads specially, else in single quotes with each `'` written
+/// `'\''`. A command in a step is run by the user or an agent, so a value
+/// from a manifest or a listing never reaches it unquoted.
+#[must_use]
+pub fn shell_quote(text: &str) -> String {
+    let plain = |ch: char| {
+        ch.is_ascii_alphanumeric()
+            || matches!(
+                ch,
+                '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-' | '#'
+            )
+    };
+    if !text.is_empty() && !text.starts_with('#') && text.chars().all(plain) {
+        return text.to_owned();
+    }
+    format!("'{}'", text.replace('\'', "'\\''"))
+}

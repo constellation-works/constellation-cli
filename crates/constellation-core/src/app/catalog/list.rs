@@ -6,6 +6,7 @@ use constellation_store::tree::Entry;
 
 use super::{CatalogState, CatalogStatus, Error, ListedRow, data, rule};
 use crate::host::Host;
+use crate::next::shell_quote;
 
 /// Every known catalog: the official one first, then the others by name.
 pub(super) fn list(host: &Host) -> Result<Vec<CatalogStatus>, Error> {
@@ -78,13 +79,20 @@ pub(super) fn listed(host: &Host) -> Result<Vec<ListedRow>, Error> {
                 .iter()
                 .find(|status| rule::git_url(&status.url) == rule::git_url(&listing.url))
                 .map(|status| status.name.clone());
-            let command = host
-                .machine()
-                .command(&format!("catalog add {} {}", listing.name, listing.url));
+            let problem = rule::check_url(&listing.url);
+            let command = match &problem {
+                Some(_) => String::new(),
+                None => host.machine().command(&format!(
+                    "catalog add {} {}",
+                    listing.name,
+                    shell_quote(&listing.url)
+                )),
+            };
             ListedRow {
                 listing,
                 added_as,
                 command,
+                problem,
             }
         })
         .collect())

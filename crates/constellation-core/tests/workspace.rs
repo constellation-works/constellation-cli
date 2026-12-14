@@ -234,6 +234,7 @@ fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
             &World::origin(),
             hub::Command::Init(Box::new(hub::SetupRequest {
                 name: Some(name.parse().unwrap()),
+                path: Some(format!("/work space/{name}")),
                 without_orbit: name == "workshop",
                 ..Default::default()
             })),
@@ -249,7 +250,7 @@ fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
         &world.runtime,
         &World::origin(),
         node::Command::Register(Box::new(hub::SetupRequest {
-            path: Some(String::from("/work/workshop")),
+            path: Some(String::from("/work space/workshop")),
             hub: Some(String::from("portfolio")),
             without_orbit: true,
             ..Default::default()
@@ -269,7 +270,7 @@ fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
         .collect();
     assert_eq!(
         steps,
-        ["constellation hub init workshop --path /work/workshop"],
+        ["constellation hub init workshop --path '/work space/workshop'"],
         "{:?}",
         report.next
     );
@@ -285,7 +286,7 @@ fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
     // The printed command is accepted and resumes the setup.
     let request = hub::SetupRequest {
         name: Some("workshop".parse().unwrap()),
-        path: Some(String::from("/work/workshop")),
+        path: Some(String::from("/work space/workshop")),
         without_orbit: true,
         ..Default::default()
     };

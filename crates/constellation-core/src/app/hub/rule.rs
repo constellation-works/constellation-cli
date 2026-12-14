@@ -5,6 +5,10 @@
 use constellation_store::contract::{Dependency, ManifestNode, Membership, Tool, WorkspaceId};
 use std::path::{Component, Path, PathBuf};
 
+use crate::app::catalog::rule::check_url;
+use crate::app::template::{is_commit, subdir_ok};
+use crate::next::shell_quote;
+
 /// The line that opens `INDEX.md`'s generated block.
 pub(super) const INDEX_BEGIN: &str = "<!-- constellation:nodes:begin -->";
 
@@ -180,18 +184,61 @@ pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
 
 /// The command that does a tool's workspace step, for the user.
 pub(super) fn tool_command(tool: Tool, path: &Path, update: &str) -> String {
+    let place = shell_quote(&path.display().to_string());
     match tool {
-        Tool::Orbit => format!("orbit workspace init --mcp    # in {}", path.display()),
-        Tool::Scribe => format!(
-            "scribe init --provider <claude-code|codex> --target {}",
-            path.display()
-        ),
+        Tool::Orbit => format!("orbit workspace init --mcp    # in {place}"),
+        Tool::Scribe => format!("scribe init --provider <claude-code|codex> --target {place}"),
         Tool::Canon => format!(
-            "canon adopt <ids> --canon-url <url>    # in {}, then canon sync and canon check",
-            path.display()
+            "canon adopt <ids> --canon-url <url>    # in {place}, then canon sync and canon check"
         ),
         Tool::Formation => update.to_owned(),
     }
+}
+
+/// Why a manifest node's `remote` is not a Git address to clone from, or
+/// `None` when it is: an address `catalog add` would take.
+pub(super) fn remote_problem(remote: &str) -> Option<String> {
+    check_url(remote)
+}
+
+/// The operands of `template register` for a manifest's `[[template]]`, each
+/// one shell-quoted, or why they cannot be written safely.
+///
+/// A `./` source is read relative to the Hub and may not leave it; any other
+/// source must be an address or an absolute path, the revision a full commit
+/// id, and the subdirectory a place inside the source.
+pub(super) fn template_operands(
+    hub: &Path,
+    source: &str,
+    revision: Option<&str>,
+    subdir: Option<&str>,
+) -> Result<String, String> {
+    let mut source = match source.strip_prefix("./") {
+        Some(relative) if relative.is_empty() || subdir_ok(relative) => {
+            hub.join(relative).display().to_string()
+        }
+        Some(_) => return Err(String::from("its source leaves the Hub or is not a place")),
+        None => match check_url(source) {
+            Some(reason) => return Err(format!("its source is refused: {reason}")),
+            None => source.to_owned(),
+        },
+    };
+    if let Some(revision) = revision {
+        if !is_commit(revision) {
+            return Err(String::from("its revision is not a full commit id"));
+        }
+        source = format!("{source}#{revision}");
+    }
+    let mut operands = shell_quote(&source);
+    if let Some(subdir) = subdir {
+        if !subdir_ok(subdir) || subdir.starts_with('-') || subdir.chars().any(char::is_control) {
+            return Err(String::from(
+                "its subdirectory is not a place inside the source",
+            ));
+        }
+        operands = format!("{operands} --subdir {}", shell_quote(subdir));
+    }
+    Ok(operands)
 }
 
 /// `tools` without Orbit, which every workspace uses and none lists, in

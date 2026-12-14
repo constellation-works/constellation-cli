@@ -860,13 +860,10 @@ pub(super) fn rerun(
         Role::Node => hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name)),
         Role::Hub => String::new(),
     };
+    let place = crate::next::shell_quote(&path.display().to_string());
     let args = match how {
-        How::Init => format!(
-            "{} init {name}{hub} --path {}",
-            role.as_str(),
-            path.display()
-        ),
-        How::Register => format!("{} register {}{hub}", role.as_str(), path.display()),
+        How::Init => format!("{} init {name}{hub} --path {place}", role.as_str()),
+        How::Register => format!("{} register {place}{hub}", role.as_str()),
     };
     host.machine().command(&args)
 }
@@ -1404,11 +1401,8 @@ fn next_steps(
 
 /// The command that commits a new tree.
 pub(super) fn commit_command(path: &Path, name: &WorkspaceName) -> String {
-    format!(
-        "git -C {} add -A && git -C {} commit -m \"Start {name}\"",
-        path.display(),
-        path.display()
-    )
+    let place = crate::next::shell_quote(&path.display().to_string());
+    format!("git -C {place} add -A && git -C {place} commit -m \"Start {name}\"")
 }
 
 /// The report of a dry run: what each step would do, and every file.

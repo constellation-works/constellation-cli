@@ -42,8 +42,8 @@ Why it is shaped this way is in the feature design docs listed on the
   their local implementations.
 - [fake/](../../crates/constellation-core/src/fake/): fakes of every port, for
   this crate's tests and other crates' (`test-support`).
-- [next.rs](../../crates/constellation-core/src/next.rs): `Next`, `Rank` and
-  `ordered`.
+- [next.rs](../../crates/constellation-core/src/next.rs): `Next`, `Rank`,
+  `ordered` and `shell_quote`, which every command a step prints passes its values through.
 - [composition.rs](../../crates/constellation-core/src/composition.rs): `start`,
   the `Runtime`, and the home-directory resolution.
 - [environment.rs](../../crates/constellation-core/src/environment.rs):
