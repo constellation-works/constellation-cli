@@ -20,8 +20,8 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::PathBuf;
 
-use crate::composition::{APP, Ctx, Runtime};
-use crate::host::{Host, ORBIT_ROOT};
+use crate::composition::{Ctx, Runtime};
+use crate::host::{APP, Host, ORBIT_ROOT};
 use crate::next::{Next, Rank};
 use install::Mode;
 use rule::Owner;

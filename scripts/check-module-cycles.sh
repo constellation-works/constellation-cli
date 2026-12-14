@@ -169,12 +169,68 @@ def extract_paths(path):
         found.add(tuple(match.split("::")))
     return found
 
-def resolve_path(mod_path, segs):
+def root_reexports(paths, modules):
+    """Map root public bindings to their source paths, including grouped aliases."""
+    bindings = {}
+    def tree(tokens, pos, prefix):
+        path = list(prefix)
+        while pos < len(tokens):
+            token = tokens[pos]
+            if token == "{":
+                pos += 1
+                while pos < len(tokens) and tokens[pos] != "}":
+                    pos = tree(tokens, pos, path)
+                    if pos < len(tokens) and tokens[pos] == ",":
+                        pos += 1
+                return pos + 1
+            if token in (",", "}", ";"):
+                break
+            if token == "::":
+                pos += 1
+                continue
+            if token == "as":
+                if path and pos + 1 < len(tokens):
+                    bindings[tokens[pos + 1]] = tuple(path)
+                return pos + 2
+            if token == "*":
+                return pos + 1
+            if token != "self":
+                path.append(token)
+            pos += 1
+            if pos < len(tokens) and tokens[pos] not in ("::", "as"):
+                break
+        if path:
+            bindings[path[-1]] = tuple(path)
+        return pos
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        text = strip_comments_and_strings(open(path, encoding="utf-8").read())
+        for match in re.finditer(r"\bpub\s+use\s+([^;]+);", text):
+            tree(TOKEN.findall(match.group(1)), 0, [])
+    def resolve(name, seen):
+        if name in modules:
+            return (name,)
+        if name in seen or name not in bindings:
+            return ()
+        path = bindings[name]
+        if path and path[0] == "crate":
+            path = path[1:]
+        if not path:
+            return ()
+        base = resolve(path[0], seen | {name})
+        return base + path[1:] if base else ()
+    return {name: resolve(name, set()) for name in bindings}
+
+def resolve_path(mod_path, segs, reexports):
     if not segs:
         return None
     head = segs[0]
     if head == "crate":
-        return segs[1:]
+        path = segs[1:]
+        if path and path[0] in reexports and reexports[path[0]]:
+            return reexports[path[0]] + path[1:]
+        return path
     if head == "self":
         return mod_path + segs[1:]
     if head == "super":
@@ -266,12 +322,14 @@ if not crate_list:
 
 for crate, src in crate_list:
     cache = {}
+    modules = set(units(src, {"lib.rs", "main.rs"}))
+    reexports = root_reexports([os.path.join(src, root) for root in ("lib.rs", "main.rs")], modules)
     def resolved_for(path):
         if path not in cache:
             mod_path = file_mod_path(src, path)
             out = set()
             for segs in extract_paths(path):
-                resolved = resolve_path(mod_path, segs)
+                resolved = resolve_path(mod_path, segs, reexports)
                 if resolved:
                     out.add(resolved)
             cache[path] = out

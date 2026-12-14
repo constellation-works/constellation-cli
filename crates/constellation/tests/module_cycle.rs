@@ -65,3 +65,30 @@ fn check_module_cycles_catches_grouped_imports_and_deep_sibling_cycles() {
         assert!(stderr.contains(expected), "{expected}: {stderr}");
     }
 }
+
+#[test]
+fn check_module_cycles_resolves_root_reexports() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let root = temp.path();
+    let script = copy_script("check-module-cycles.sh", root);
+    let src = root.join("crates/demo/src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("lib.rs"),
+        "mod alpha; mod beta; pub use beta::{Item as Alias};\n",
+    )
+    .unwrap();
+    fs::write(src.join("alpha.rs"), "use crate::Alias;\n").unwrap();
+    fs::write(src.join("beta.rs"), "use crate::alpha::Other;\n").unwrap();
+    let out = temp.command(&script).output_with_deadline().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("alpha -> beta -> alpha"), "{stderr}");
+    fs::write(src.join("beta.rs"), "pub struct Item;\n").unwrap();
+    let out = temp.command(&script).output_with_deadline().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

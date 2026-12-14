@@ -274,3 +274,28 @@ fn check_architecture_map_rejects_missing_and_unlinked_component_pages() {
         "{stderr}"
     );
 }
+
+#[test]
+fn check_architecture_map_detects_sibling_via_root_reexport() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let root = temp.path();
+    let script = architecture_fixture(root);
+    let main = root.join("crates/demo/src/main.rs");
+    let source = fs::read_to_string(&main).unwrap();
+    fs::write(
+        &main,
+        format!("{source}\npub use output::{{Item as Alias}};\n"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("crates/demo/src/cli.rs"),
+        "//! The flags; imports no sibling modules.\nuse crate::Alias;\n",
+    )
+    .unwrap();
+    let (code, stderr) = run_architecture_map(&temp, &script);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("demo::cli") && stderr.contains("output"),
+        "{stderr}"
+    );
+}

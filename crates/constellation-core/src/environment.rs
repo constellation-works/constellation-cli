@@ -1,4 +1,4 @@
-//! Captures the process environment once; imports host.
+//! Captures the process environment once using the application name; imports host.
 //!
 //! The one read of the process environment (STD-02 R7: no read of the
 //! environment lives in the CLI crate).
@@ -20,14 +20,14 @@
 
 use cw_app::Env;
 
-use crate::host::PWD;
+use crate::host::{APP, PWD};
 
 /// The process environment, captured once, with `PWD` set to the current
 /// directory (left unset when it cannot be read). Call it only from
 /// `main`; a test builds its `Env` with `Env::from_vars`.
 #[must_use]
 pub fn capture_env() -> Env {
-    let name = PWD.name_for(crate::APP);
+    let name = PWD.name_for(APP);
     let cwd = std::env::current_dir().ok();
     Env::from_vars(
         std::env::vars_os()

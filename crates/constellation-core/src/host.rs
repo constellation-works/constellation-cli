@@ -1,4 +1,4 @@
-//! Holds what every command runs against: the registry, the machine and the ports; imports port.
+//! Holds the application name, registry, machine and ports; imports port.
 //!
 //! [`Host`] is the runtime's state: the registry ([`Store`]), the facts of
 //! this machine and invocation ([`Machine`]) and the ports ([`Ports`]). A
@@ -19,6 +19,9 @@ use crate::port::{
     Entropy, FileTree, LocalEntropy, LocalRepository, LocalRunner, LocalTree, LocalVerifier,
     Repository, Runner, Verifier,
 };
+
+/// The application name used to resolve configuration and paths.
+pub const APP: &str = "constellation";
 
 /// `PATH`: where tools are looked up, and the search path every program the
 /// CLI runs gets.
@@ -221,9 +224,7 @@ impl Ports {
         };
         let program_vars = pick(&mut Programs::allowed_names());
         let git_vars = pick(&mut Programs::allowed_names().chain(GIT_VARS.iter().copied()));
-        let search_path = env
-            .var(PATH.name_for(crate::APP).as_str())
-            .map(ToOwned::to_owned);
+        let search_path = env.var(PATH.name_for(APP).as_str()).map(ToOwned::to_owned);
         Self {
             tree: Arc::new(LocalTree),
             runner: Arc::new(LocalRunner(Programs::new(program_vars))),
@@ -253,9 +254,9 @@ impl Machine {
     /// when it or `CONSTELLATION_ROOT` named the home (STD-01 R28).
     #[must_use]
     pub fn from_env(env: &Env, home: &Path, root_flag: Option<&Path>) -> Self {
-        let scoped = root_flag.is_some() || env.app(crate::APP).root().is_some();
+        let scoped = root_flag.is_some() || env.app(APP).root().is_some();
         let search_path = env
-            .var(PATH.name_for(crate::APP).as_str())
+            .var(PATH.name_for(APP).as_str())
             .map(|value| {
                 std::env::split_paths(value)
                     .filter(|dir| dir.is_absolute())
@@ -272,13 +273,13 @@ impl Machine {
         ]
         .iter()
         .filter_map(|var| {
-            let value = env.var(var.name_for(crate::APP).as_str())?;
+            let value = env.var(var.name_for(APP).as_str())?;
             let path = PathBuf::from(value);
             path.is_absolute().then_some((var_key(var), path))
         })
         .collect();
         let cwd = env
-            .var(PWD.name_for(crate::APP).as_str())
+            .var(PWD.name_for(APP).as_str())
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute());
         Self {
@@ -422,7 +423,7 @@ impl Machine {
 
 /// The key a variable's directory is kept under: its name.
 fn var_key(var: &EnvVar) -> String {
-    var.name_for(crate::APP)
+    var.name_for(APP)
 }
 
 /// The release target of the running binary.

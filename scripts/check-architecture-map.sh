@@ -345,6 +345,59 @@ def expand_use_trees(text):
             index += 1
     return paths
 
+def root_reexports(paths, modules):
+    """Map root public bindings to their source paths, including grouped aliases."""
+    bindings = {}
+    def tree(tokens, pos, prefix):
+        path = list(prefix)
+        while pos < len(tokens):
+            token = tokens[pos]
+            if token == "{":
+                pos += 1
+                while pos < len(tokens) and tokens[pos] != "}":
+                    pos = tree(tokens, pos, path)
+                    if pos < len(tokens) and tokens[pos] == ",":
+                        pos += 1
+                return pos + 1
+            if token in (",", "}", ";"):
+                break
+            if token == "::":
+                pos += 1
+                continue
+            if token == "as":
+                if path and pos + 1 < len(tokens):
+                    bindings[tokens[pos + 1]] = tuple(path)
+                return pos + 2
+            if token == "*":
+                return pos + 1
+            if token != "self":
+                path.append(token)
+            pos += 1
+            if pos < len(tokens) and tokens[pos] not in ("::", "as"):
+                break
+        if path:
+            bindings[path[-1]] = tuple(path)
+        return pos
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        text = strip_comments_and_strings(open(path, encoding="utf-8").read())
+        for match in re.finditer(r"\bpub\s+use\s+([^;]+);", text):
+            tree(TOKEN.findall(match.group(1)), 0, [])
+    def resolve(name, seen):
+        if name in modules:
+            return (name,)
+        if name in seen or name not in bindings:
+            return ()
+        path = bindings[name]
+        if path and path[0] == "crate":
+            path = path[1:]
+        if not path:
+            return ()
+        base = resolve(path[0], seen | {name})
+        return base + path[1:] if base else ()
+    return {name: resolve(name, set()) for name in bindings}
+
 def crate_refs(path):
     try:
         text = strip_comments_and_strings(open(path, encoding="utf-8").read())
@@ -424,6 +477,7 @@ for crate in crates:
         if path:
             needs_doc(path, f"{name}::{module}")
     sibling_names = set(modules.keys())
+    reexports = root_reexports(crate["roots"], sibling_names)
     for doc, lineno, field, sentence in documented_rows[name]:
         unit_label, mod_name, doc_path, files = unit_files(crate, field)
         if doc_path and os.path.isfile(doc_path):
@@ -436,7 +490,9 @@ for crate in crates:
         siblings = sibling_names if mod_name is None else (sibling_names - {mod_name})
         referenced = set()
         for src_file in files:
-            referenced |= (crate_refs(src_file) & siblings)
+            refs = crate_refs(src_file)
+            referenced |= (refs & siblings)
+            referenced |= {reexports[ref][0] for ref in refs if ref in reexports and reexports[ref] and reexports[ref][0] in siblings}
         for target in sorted(referenced - allowed):
             fail(f"{doc}:{lineno}: `{unit_label}` references `crate::{target}`, which its row omits from its `imports` clause")
 

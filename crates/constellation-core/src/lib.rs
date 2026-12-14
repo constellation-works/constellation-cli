@@ -1,4 +1,4 @@
-//! Exports the apps, host, ports and runtime; imports composition and environment.
+//! Exports the apps, host, ports and runtime; imports composition, environment and host.
 //!
 //! The constellation apps as a library.
 //!
@@ -59,10 +59,11 @@ pub mod host;
 pub mod next;
 pub mod port;
 
-pub use composition::{APP, Runtime, State, start};
+pub use composition::{Runtime, State, start};
 pub use constellation_store::contract;
 pub use constellation_store::tree::Change;
 pub use cw_app::env;
 pub use cw_app::{AuditWarning, Env, EnvVar, Finished, Origin, Surface};
 pub use cw_base::{Error, Kind};
 pub use environment::capture_env;
+pub use host::APP;
