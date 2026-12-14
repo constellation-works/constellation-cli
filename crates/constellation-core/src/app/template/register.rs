@@ -73,6 +73,7 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
             });
         }
         if !request.refresh {
+            pinned_as_asked(&request, row, &source)?;
             return unchanged(host, row, &source);
         }
     }
@@ -88,6 +89,34 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
         host.tree().remove_tree(&staging)?;
     }
     outcome
+}
+
+/// Refuse to report `unchanged` for a registered name whose digest or Git
+/// commit is not the one `--digest` or `--revision` asked for: only
+/// `--refresh` reads the source again.
+fn pinned_as_asked(
+    request: &RegisterRequest,
+    row: &Template,
+    source: &Source,
+) -> Result<(), Error> {
+    if let Some(expected) = &request.digest
+        && *expected != row.digest
+    {
+        return Err(Error::DigestMismatch {
+            expected: expected.clone(),
+            actual: row.digest.clone(),
+        });
+    }
+    if let (Source::Git { .. }, Some(given)) = (source, &request.revision)
+        && row.revision.as_ref() != Some(given)
+    {
+        return Err(Error::RevisionDiffers {
+            name: row.name.clone(),
+            recorded: row.revision.clone().unwrap_or_default(),
+            given: given.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// The report for a name already registered from this source: a directory
