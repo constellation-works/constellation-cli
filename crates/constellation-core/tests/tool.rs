@@ -19,8 +19,19 @@ use constellation_core::app::tool::{
 };
 use constellation_core::contract::{Tool, Version};
 use std::str::FromStr;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use support::World;
+
+/// How long a worker may take to say it started.
+const STARTED_DEADLINE: Duration = Duration::from_secs(5);
+
+/// How long a mutation is watched for finishing while it should be blocked.
+const HELD_WINDOW: Duration = Duration::from_millis(300);
+
+/// How long a mutation may take to finish once nothing blocks it.
+const FINISH_DEADLINE: Duration = Duration::from_secs(5);
 
 /// A way to make one step of an install fail.
 type Failure = Box<dyn Fn(&World)>;
@@ -496,12 +507,10 @@ fn a_dry_run_install_writes_nothing() {
     assert_eq!(world.downloads(), 0);
 }
 
-#[test]
-fn mutations_wait_for_the_tool_lock_before_touching_installed_state() {
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    for command in [
+/// The four commands that mutate a managed tool, each of which must own the
+/// tool's lock first.
+fn mutations() -> [Command; 4] {
+    [
         Command::Install {
             tool: Tool::Orbit,
             version: Some(Version::from_str("0.61.0").unwrap()),
@@ -522,41 +531,118 @@ fn mutations_wait_for_the_tool_lock_before_touching_installed_state() {
             confirm: true,
             dry_run: false,
         },
-    ] {
-        let world = World::new();
-        world.publish("0.60.0");
-        install(&world, Some("0.60.0")).unwrap();
-        world.publish("0.61.0");
-        world.server.lock().unwrap().latest = String::from("0.61.0");
-        let before_tree = world.fakes.tree.describe();
-        let before_rows = world.rows();
-        let guard = cw_fs::Lock::acquire(
+    ]
+}
+
+/// Run `command` on a worker thread while the test either holds Orbit's tool
+/// lock (`hold`) or does not, and list every way it broke the locking
+/// contract: finished or changed installed state before the lock was
+/// released, finished before the release, or failed afterwards.
+///
+/// With `hold` false nothing blocks the worker, which is what a mutation
+/// that bypassed acquisition looks like: [`a_mutation_that_skips_the_lock_is_caught`]
+/// checks that this function reports it, so the regression below does not
+/// rest on the worker being scheduled inside its watch window.
+///
+/// Both queues hold one message and each side sends once, so a send never
+/// meets a full queue; if one did (a second send), the sender refuses by
+/// panicking instead of waiting. Every wait on the worker has a deadline.
+fn lock_violations(command: Command, hold: bool, window: Duration) -> Vec<String> {
+    let world = World::new();
+    world.publish("0.60.0");
+    install(&world, Some("0.60.0")).unwrap();
+    world.publish("0.61.0");
+    world.server.lock().unwrap().latest = String::from("0.61.0");
+    let before_tree = world.fakes.tree.describe();
+    let before_rows = world.rows();
+    let guard = hold.then(|| {
+        cw_fs::Lock::acquire(
             &world.home.join("tool-orbit.lock"),
             "test holder",
             Duration::from_secs(1),
         )
-        .unwrap();
-        std::thread::scope(|scope| {
-            let (started_tx, started_rx) = mpsc::channel();
-            let (done_tx, done_rx) = mpsc::channel();
-            let world_ref = &world;
-            scope.spawn(move || {
-                started_tx.send(()).unwrap();
-                done_tx.send(run(world_ref, command)).unwrap();
-            });
-            started_rx.recv().unwrap();
-            let premature = done_rx.recv_timeout(Duration::from_millis(300));
-            assert_eq!(world.fakes.tree.describe(), before_tree);
-            assert_eq!(world.rows(), before_rows);
-            drop(guard);
-            assert!(
-                premature.is_err(),
-                "mutation completed while the lock was held"
-            );
-            done_rx
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap();
+        .unwrap()
+    });
+    let mut violations = Vec::new();
+    std::thread::scope(|scope| {
+        let guard = guard;
+        let (started_tx, started_rx) = mpsc::sync_channel::<()>(1);
+        let (done_tx, done_rx) = mpsc::sync_channel::<(Instant, Result<Outcome, Error>)>(1);
+        let world_ref = &world;
+        scope.spawn(move || {
+            started_tx.try_send(()).expect("start queue is full");
+            let result = run(world_ref, command);
+            done_tx
+                .try_send((Instant::now(), result))
+                .expect("done queue is full");
         });
+        if started_rx.recv_timeout(STARTED_DEADLINE).is_err() {
+            violations.push(String::from("the worker did not start in time"));
+        }
+        let mut finished = done_rx.recv_timeout(window).ok();
+        if finished.is_some() {
+            violations.push(String::from(
+                "the mutation finished while the lock was held",
+            ));
+        }
+        if world.fakes.tree.describe() != before_tree {
+            violations.push(String::from(
+                "the file tree changed while the lock was held",
+            ));
+        }
+        if world.rows() != before_rows {
+            violations.push(String::from("the registry changed while the lock was held"));
+        }
+        let released = Instant::now();
+        drop(guard);
+        let Some((at, result)) = finished
+            .take()
+            .or_else(|| done_rx.recv_timeout(FINISH_DEADLINE).ok())
+        else {
+            violations.push(String::from(
+                "the mutation did not finish after the release",
+            ));
+            return;
+        };
+        if hold && at < released {
+            violations.push(String::from("the mutation finished before the release"));
+        }
+        if let Err(err) = result {
+            violations.push(format!("the mutation failed: {err}"));
+        }
+    });
+    violations
+}
+
+#[test]
+fn mutations_wait_for_the_tool_lock_before_touching_installed_state() {
+    for command in mutations() {
+        let label = format!("{command:?}");
+        assert_eq!(
+            lock_violations(command, true, HELD_WINDOW),
+            Vec::<String>::new(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn a_mutation_that_skips_the_lock_is_caught() {
+    // Nothing holds the lock, so each mutation runs at once, as one that
+    // never acquired it would. The watch window is long enough that the
+    // worker's scheduling cannot hide it.
+    for command in mutations() {
+        let label = format!("{command:?}");
+        let violations = lock_violations(command, false, FINISH_DEADLINE);
+        for expected in [
+            "the mutation finished while the lock was held",
+            "the file tree changed while the lock was held",
+            "the registry changed while the lock was held",
+        ] {
+            assert!(
+                violations.iter().any(|found| found == expected),
+                "{label}: {expected:?} not reported in {violations:?}"
+            );
+        }
     }
 }
