@@ -114,17 +114,24 @@ the registry, create the tree (`init` only: `git init` and the template's
 files, never over an existing file), reconcile `constellation.toml` and,
 for a node, its entry in the Hub's `constellation.toml` manifest, sync the
 Hub's generated `INDEX.md` block when present, bind Orbit (`orbit workspace
-init`, or adopt Orbit's workspace at the path), record the tools, and mark
-it `ready`. Hub `init` creates `INDEX.md` when it is missing. Node `init`
-and `register`, and Hub `register`, leave a missing index absent; every form
+init`, or adopt Orbit's workspace at the path), record the tools, and set
+the state according to the binding. Hub `init` creates `INDEX.md` when it is
+missing. Node `init` and `register`, and Hub `register`, leave a missing index absent; every form
 leaves an existing index without generated markers alone. Node entries go
 in the Hub manifest, while the index reflects them only when its generated
 block is present. Hub `register` also restores eligible existing node directories listed
 in its manifest, adopting an Orbit workspace already at each path without
-creating one when none exists. Nothing is committed. A step that fails
-leaves the workspace `pending` with its id; running the same command again
-finishes it, and running it twice changes nothing. A rerun of `init` for
-the same workspace refuses before changing anything when its own
+creating one when none exists. Nothing is committed. Checks can refuse setup
+before reservation (for example, when a registration path is missing), so no
+new registry row or id is reserved in that case. After a new workspace is
+reserved, a failure before the final state update leaves its row `pending`
+with its id. On a retry, reservation preserves an existing row's state, so
+an interrupted retry can leave it `pending` or `ready`. Once the underlying
+failure is fixed, rerunning the command resumes setup. Successful setup marks
+the workspace `ready` when it has an Orbit binding; without a binding, it
+remains `pending` until a later setup binds it. For example, a new workspace
+set up with `--without-orbit` is `pending`. A rerun of `init` for the same
+workspace refuses before changing anything when its own
 `constellation.toml` is malformed (`manifest_invalid`) or holds another
 workspace's id (`id_conflict`): fix the file to the id the registry holds,
 then run it again. A Hub `init` rerun whose own manifest is missing rebuilds
