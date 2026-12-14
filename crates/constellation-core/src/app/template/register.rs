@@ -15,6 +15,7 @@ use super::rule::{self, Source};
 use super::{Error, RegisterReport, RegisterRequest, RegisterResult};
 use crate::composition::Ctx;
 use crate::host::Host;
+use crate::next::shell_quote;
 
 /// The tree read from a source, checked and hashed.
 struct Read {
@@ -122,8 +123,28 @@ fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterRep
         snapshot: snapshot_dir(host, &row.digest),
         result: RegisterResult::Unchanged,
         source_changed,
+        refresh_command: (source_changed == Some(true)).then(|| refresh_command(host, row)),
         excluded: Vec::new(),
     })
+}
+
+/// `template register <name> <source> [--subdir <dir>] --refresh` for
+/// `row`, each value shell-quoted and the run's `--root` kept, so the
+/// command refreshes this registration as written (STD-02 R26, STD-01 R28).
+fn refresh_command(host: &Host, row: &Template) -> String {
+    let mut args = format!(
+        "template register {} {}",
+        shell_quote(row.name.as_str()),
+        shell_quote(&row.source)
+    );
+    if let Some(subdir) = &row.subdir {
+        // A value that starts with `-` is joined to its flag, so the parser
+        // cannot read it as a flag of its own.
+        let join = if subdir.starts_with('-') { '=' } else { ' ' };
+        args.push_str(&format!(" --subdir{join}{}", shell_quote(subdir)));
+    }
+    args.push_str(" --refresh");
+    host.machine().command(&args)
 }
 
 /// Read the source into a checked tree: a directory as it is, a Git
@@ -261,6 +282,7 @@ fn store(
             (true, true) => RegisterResult::WouldRefresh,
         },
         source_changed: existing.map(|row| row.digest != read.digest),
+        refresh_command: None,
         excluded: read.excluded.clone(),
     };
     if request.dry_run {

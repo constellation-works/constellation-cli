@@ -575,6 +575,81 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
 }
 
 #[test]
+fn the_suggested_refresh_takes_a_subdir_or_spaced_source_as_written() {
+    let world = World::new();
+    // The suggestion names `constellation`, so the binary is on `PATH` by
+    // that name, as it is for a user.
+    std::os::unix::fs::symlink(support::BIN, world.fx.bin().join("constellation")).unwrap();
+    let root = world.fx.root();
+    let root = root.to_str().unwrap();
+    for (name, place, subdir) in [
+        ("seeded", "templates/seeded", Some("seed")),
+        ("spaced", "my templates/it's here", None),
+    ] {
+        let source = world.path(place);
+        let dir = subdir.map_or_else(|| source.clone(), |sub| source.join(sub));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("constellation-template.toml"),
+            "schema = 1\nkind = \"node\"\nsummary = \"Refreshed\"\nsubstitute = []\nnext = []\n",
+        )
+        .unwrap();
+        fs::write(dir.join("README.md"), "first\n").unwrap();
+        let mut register = vec!["--root", root, "template", "register", name];
+        register.push(source.to_str().unwrap());
+        if let Some(subdir) = subdir {
+            register.extend_from_slice(&["--subdir", subdir]);
+        }
+        let first = world.ok(&register);
+        fs::write(dir.join("README.md"), "second\n").unwrap();
+
+        let out = world.run(&register);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        let command = text
+            .split('`')
+            .nth(1)
+            .unwrap_or_else(|| panic!("no suggested command in {text}"));
+        assert!(command.ends_with(&format!("--root {root}")), "{command}");
+        if subdir.is_some() {
+            assert!(command.contains("--subdir seed --refresh"), "{command}");
+        } else {
+            assert!(
+                command.contains("/my templates/it'\\''s here'"),
+                "{command}"
+            );
+        }
+
+        let ran = world
+            .fx
+            .command("sh")
+            .args(["-c", command])
+            .current_dir(&world.work)
+            .output_with_deadline()
+            .expect("run the suggested command");
+        assert_eq!(
+            ran.status.code(),
+            Some(0),
+            "`{command}` failed: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        let shown = world.ok(&["--root", root, "template", "show", name]);
+        assert_ne!(
+            shown["digest"], first["digest"],
+            "`{command}` did not refresh"
+        );
+        let again = world.ok(&register);
+        assert_eq!(again["result"], "unchanged");
+        assert_eq!(again["source_changed"], false);
+    }
+}
+
+#[test]
 fn a_template_holding_identity_or_an_escaping_link_is_refused() {
     let world = World::new();
     let dir = template_dir(&world);
