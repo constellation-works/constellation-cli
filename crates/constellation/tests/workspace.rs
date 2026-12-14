@@ -223,6 +223,38 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
 }
 
 #[test]
+fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let lantern = world.ok(&["node", "init", "lantern", "--hub", "workshop"]);
+    let hub = world.path("workshop");
+    let occupied = hub.join("codebases/toolkit");
+    fs::rename(&occupied, world.path("saved-toolkit")).unwrap();
+    fs::write(&occupied, "ordinary file").unwrap();
+
+    let other = world.fx.elsewhere("homes/file-node");
+    let root = other.to_str().unwrap();
+    let registered = world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    let nodes = registered["nodes"].as_array().unwrap();
+    let file_node = nodes.iter().find(|node| node["name"] == "toolkit").unwrap();
+    assert_eq!(file_node["result"], "missing");
+    let eligible = nodes.iter().find(|node| node["name"] == "lantern").unwrap();
+    assert_eq!(eligible["result"], "registered");
+    assert_eq!(eligible["id"], lantern["id"]);
+
+    let shown = world.ok(&["--root", root, "hub", "show", "workshop"]);
+    let nodes = shown["nodes"].as_array().unwrap();
+    let file_node = nodes.iter().find(|node| node["name"] == "toolkit").unwrap();
+    assert_eq!(file_node["identified"], false);
+    assert_eq!(file_node["operational"], false);
+    let eligible = nodes.iter().find(|node| node["name"] == "lantern").unwrap();
+    assert_eq!(eligible["id"], lantern["id"]);
+    assert_eq!(eligible["identified"], true);
+    assert_eq!(fs::read(&occupied).unwrap(), b"ordinary file");
+}
+
+#[test]
 fn hub_register_refuses_manifest_paths_through_an_external_link() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);

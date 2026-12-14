@@ -75,7 +75,11 @@ pub(super) fn node_place(
             let Ok(suffix) = place.strip_prefix(probe) else {
                 return Ok(None);
             };
-            let candidate = resolved.join(suffix);
+            let candidate = if suffix.as_os_str().is_empty() {
+                resolved
+            } else {
+                resolved.join(suffix)
+            };
             return Ok((candidate != root).then_some(candidate));
         }
         if matches!(
