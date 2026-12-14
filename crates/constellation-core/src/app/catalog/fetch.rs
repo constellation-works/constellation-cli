@@ -13,11 +13,11 @@ use crate::host::Host;
 
 /// Validation to preserve for each caller when recording a fetched catalog.
 #[derive(Clone, Copy)]
-pub(super) enum RecordMode {
+pub(super) enum RecordMode<'a> {
     /// Adding may update an existing row if it still refers to the same URL.
     Add,
     /// Fetching requires the catalog row to remain consistent with its status.
-    Fetch,
+    Fetch(&'a CatalogStatus),
 }
 
 /// Fetch `name`, or every known catalog.
@@ -103,7 +103,7 @@ fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> 
         &status.url,
         status.origin,
         status.added_at,
-        RecordMode::Fetch,
+        RecordMode::Fetch(status),
     )?;
     let unchanged =
         status.state == CatalogState::Fetched && status.revision.as_deref() == Some(&revision);
@@ -135,7 +135,7 @@ pub(super) fn fetch_and_record(
     url: &str,
     origin: CatalogOrigin,
     added_at: Option<OffsetDateTime>,
-    record_mode: RecordMode,
+    record_mode: RecordMode<'_>,
 ) -> Result<(Contents, String), Error> {
     let host = ctx.state();
     let home = host.machine().home();
@@ -191,7 +191,7 @@ pub(super) fn fetch_and_record(
                     row.added_at = current.added_at;
                 }
             }
-            RecordMode::Fetch => match current {
+            RecordMode::Fetch(status) => match current {
                 Some(current) if rule::git_url(&current.url) != rule::git_url(url) => {
                     return Err(Error::Exists {
                         name: name.clone(),
@@ -214,7 +214,11 @@ pub(super) fn fetch_and_record(
                     }
                     .into());
                 }
-                Some(current) if Some(current.added_at) != added_at => {
+                Some(current)
+                    if Some(current.added_at) != added_at
+                        || current.revision != status.revision
+                        || current.fetched_at != status.fetched_at =>
+                {
                     return Err(Error::Changed { name: name.clone() }.into());
                 }
                 Some(_) | None => {}

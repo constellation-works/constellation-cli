@@ -475,6 +475,85 @@ fn remove_refuses_an_install_recorded_before_its_write() {
 }
 
 #[test]
+fn fetch_rejects_a_revision_recorded_before_its_write() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    let competing_revision = "b".repeat(40);
+    let recorded_revision = competing_revision.clone();
+    world.runtime.state().before_catalog_write(move |store| {
+        store
+            .write(|tx| {
+                let mut row = tx.catalogs().get(&"acme".parse().unwrap())?.unwrap();
+                row.revision = Some(recorded_revision);
+                tx.catalogs().put(&row)
+            })
+            .unwrap();
+    });
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: Some("acme".parse().unwrap()),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_changed");
+    let row = world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .catalogs()
+        .get(&"acme".parse().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.revision.as_deref(), Some(competing_revision.as_str()));
+}
+
+#[test]
+fn fetch_reports_unchanged_and_new_revisions_without_competition() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    let fetch = || {
+        let catalog::Outcome::Fetched(items) = catalog::exec(
+            &world.runtime,
+            &World::origin(),
+            catalog::Command::Fetch {
+                name: Some("acme".parse().unwrap()),
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0
+        .unwrap() else {
+            panic!("not a fetch")
+        };
+        items
+    };
+    let first = fetch();
+    assert_eq!(first[0].result, catalog::FetchResult::Unchanged);
+    let previous = first[0].to.clone();
+    let revision = world.fakes.repository.publish(
+        URL,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"acme\"\nowner = \"New Owner\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    let second = fetch();
+    assert_eq!(second[0].result, catalog::FetchResult::Fetched);
+    assert_eq!(second[0].from, previous);
+    assert_eq!(second[0].to.as_deref(), Some(revision.as_str()));
+}
+
+#[test]
 fn fetch_refuses_a_catalog_removed_before_its_write() {
     let world = World::new();
     publish_catalog(&world);
