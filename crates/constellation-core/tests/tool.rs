@@ -18,10 +18,15 @@ use constellation_core::app::tool::{
     self, Command, InstallResult, Outcome, Source, Target, ToolState, UpgradeAction,
 };
 use constellation_core::contract::{Tool, Version};
+use std::path::Path;
+use std::process::{Command as Process, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use support::World;
+
+/// Where a probe child records its grandchild, in the child's own `TMPDIR`.
+const GRANDCHILD_PID: &str = "grandchild.pid";
 
 /// A way to make one step of an install fail.
 type Failure = Box<dyn Fn(&World)>;
@@ -589,46 +594,135 @@ fn lock_probe(bypass: bool) {
     }
 }
 
+/// Starts a long sleeper in the child's process group and records its id.
+/// Written then renamed, so a parent never reads half a number.
+fn start_grandchild() {
+    let pid = Process::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+        .id();
+    let dir = std::env::temp_dir();
+    std::fs::write(dir.join("grandchild.tmp"), pid.to_string()).unwrap();
+    std::fs::rename(dir.join("grandchild.tmp"), dir.join(GRANDCHILD_PID)).unwrap();
+}
+
 /// This entry point is only invoked by the parent test in a disposable child.
 #[test]
 fn lock_probe_child() {
     match std::env::var("CONSTELLATION_LOCK_PROBE").as_deref() {
         Ok("real") => lock_probe(false),
         Ok("bypass") => lock_probe(true),
-        Ok("hang") => std::thread::scope(|scope| {
-            scope.spawn(std::thread::park);
-        }),
+        Ok("hang") => {
+            start_grandchild();
+            std::thread::scope(|scope| {
+                scope.spawn(std::thread::park);
+            });
+        }
+        // Exits cleanly and leaves its grandchild behind.
+        Ok("leak") => start_grandchild(),
         _ => {}
     }
 }
 
-/// The child owns the entire worker and its fixture. A wedged worker cannot
-/// trap a scoped join or fixture teardown in the parent process.
-fn run_probe(mode: &str, deadline: Duration) -> Result<(), String> {
-    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
-    let executable = std::env::current_exe().unwrap();
-    let mut child = temp
-        .command(executable)
+/// Runs the probe child under the kit's supervisor: its own process group, a
+/// deadline, SIGTERM then a bounded grace then SIGKILL, a sweep of the group
+/// and a reap on every exit path, and a drop guard for an unwind (STD-03 R4,
+/// R12, R13). The child owns the entire worker and its fixture, so a wedged
+/// worker cannot trap a scoped join or fixture teardown in the parent.
+fn supervise(
+    temp: &cw_testkit::TempRoot,
+    program: &Path,
+    mode: &str,
+    deadline: Duration,
+) -> Result<cw_supervise::Outcome, cw_supervise::Error> {
+    let mut command = temp.command(program);
+    command
         .arg("--exact")
         .arg("lock_probe_child")
         .arg("--nocapture")
         .env("CONSTELLATION_LOCK_PROBE", mode)
-        .env("TMPDIR", temp.path())
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    loop {
-        match child.try_wait().unwrap() {
-            Some(status) if status.success() => return Ok(()),
-            Some(status) => return Err(format!("probe {mode} failed: {status}")),
-            None if start.elapsed() >= deadline => {
-                child.kill().unwrap();
-                child.wait().unwrap();
-                return Err(format!("probe {mode} exceeded its deadline"));
-            }
-            None => std::thread::sleep(Duration::from_millis(10)),
+        .env("TMPDIR", temp.path());
+    cw_supervise::Run::new(command, deadline)
+        .combined(cw_supervise::Cap::truncate(64 << 10))
+        .grace(Duration::from_millis(200))
+        .run()
+}
+
+/// How a probe ended, as the parent test's verdict.
+fn verdict(mode: &str, outcome: &cw_supervise::Outcome) -> Result<(), String> {
+    if !outcome.swept {
+        return Err(format!("probe {mode} left its group unswept"));
+    }
+    match &outcome.end {
+        cw_supervise::End::Exited(status) if status.success() => Ok(()),
+        cw_supervise::End::Exited(status) => Err(format!(
+            "probe {mode} failed: {status}\n{}",
+            String::from_utf8_lossy(&outcome.stdout.bytes)
+        )),
+        cw_supervise::End::TimedOut => Err(format!("probe {mode} exceeded its deadline")),
+        other @ (cw_supervise::End::OutputLimit | cw_supervise::End::Interrupted(_)) => {
+            Err(format!("probe {mode} ended early: {other:?}"))
         }
     }
+}
+
+fn run_probe(mode: &str, deadline: Duration) -> Result<(), String> {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let executable = std::env::current_exe().unwrap();
+    let outcome = supervise(&temp, &executable, mode, deadline)
+        .map_err(|err| format!("probe {mode} could not run: {err}"))?;
+    verdict(mode, &outcome)
+}
+
+/// The grandchild the probe recorded, if it got that far.
+fn recorded_grandchild(temp: &cw_testkit::TempRoot) -> Option<u32> {
+    std::fs::read_to_string(temp.path().join(GRANDCHILD_PID))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Whether the process is running. A zombie is dead, and nothing may reap it
+/// here if the host has no init that does.
+fn is_alive(pid: u32) -> bool {
+    let reply = Process::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&reply.stdout);
+    let state = state.trim();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+/// Waits a bounded time for a signalled process to disappear.
+fn is_gone_soon(pid: u32) -> bool {
+    let start = Instant::now();
+    while is_alive(pid) {
+        if start.elapsed() >= Duration::from_secs(5) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// Supervises `mode` until its grandchild is recorded. A first deadline too
+/// short for a loaded host to start the child only retries with a longer one.
+fn supervise_until_recorded(mode: &str, deadlines: &[Duration]) -> (cw_supervise::Outcome, u32) {
+    for deadline in deadlines {
+        let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let outcome = supervise(&temp, &executable, mode, *deadline).unwrap();
+        if let Some(pid) = recorded_grandchild(&temp) {
+            return (outcome, pid);
+        }
+    }
+    panic!("probe {mode} never recorded its grandchild");
 }
 
 #[test]
@@ -643,6 +737,39 @@ fn a_mutation_that_skips_the_lock_is_caught() {
 
 #[test]
 fn a_stuck_worker_is_terminated_with_its_child() {
-    let result = run_probe("hang", Duration::from_millis(200));
-    assert_eq!(result.unwrap_err(), "probe hang exceeded its deadline");
+    let deadlines = [
+        Duration::from_millis(500),
+        Duration::from_secs(2),
+        Duration::from_secs(10),
+    ];
+    let (outcome, grandchild) = supervise_until_recorded("hang", &deadlines);
+    assert_eq!(
+        verdict("hang", &outcome).unwrap_err(),
+        "probe hang exceeded its deadline"
+    );
+    assert!(
+        is_gone_soon(grandchild),
+        "the timeout left grandchild {grandchild} running"
+    );
+}
+
+#[test]
+fn a_probe_that_exits_early_leaves_nothing_behind() {
+    let (outcome, grandchild) = supervise_until_recorded("leak", &[Duration::from_secs(15)]);
+    verdict("leak", &outcome).unwrap();
+    assert!(
+        is_gone_soon(grandchild),
+        "the early exit left grandchild {grandchild} running"
+    );
+}
+
+#[test]
+fn a_probe_that_cannot_start_is_reported_without_panicking() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let missing = temp.path().join("no-such-probe");
+    let err = supervise(&temp, &missing, "real", Duration::from_secs(1)).unwrap_err();
+    assert!(
+        matches!(err, cw_supervise::Error::Spawn { .. }),
+        "unexpected {err:?}"
+    );
 }
