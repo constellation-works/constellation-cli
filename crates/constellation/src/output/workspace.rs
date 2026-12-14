@@ -173,7 +173,7 @@ impl From<&SetupReport> for SetupPayload {
             hub: report.hub.as_ref().map(ToString::to_string),
             template: report.template.as_ref().map(PinPayload::from),
             state: report.state.as_str(),
-            identified: !report.dry_run,
+            identified: report.identified,
             operational: report.orbit.is_some(),
             orbit: report.orbit.clone(),
             steps: report.steps.iter().map(StepPayload::from).collect(),

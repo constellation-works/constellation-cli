@@ -444,6 +444,8 @@ pub struct SetupReport {
     pub orbit: Option<String>,
     /// `pending` or `ready`.
     pub state: StepState,
+    /// It has an id and a registry row.
+    pub identified: bool,
     /// For `hub register`: the nodes its manifest lists.
     pub nodes: Vec<NodeFound>,
     /// What to run next.
