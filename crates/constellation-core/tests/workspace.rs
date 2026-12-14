@@ -4,7 +4,7 @@
 
 mod support;
 
-use constellation_core::app::{hub, node, template};
+use constellation_core::app::{hub, node, status, template};
 use constellation_core::contract::{Digest, TemplateKind, Tool};
 use std::path::{Path, PathBuf};
 
@@ -220,4 +220,83 @@ fn template_kind_mismatch_renders_on_one_line() {
         message.contains("alpha, beta"),
         "the message lists the known templates, got: {message:?}"
     );
+}
+
+/// The `hub` verb takes no `--hub`, so a pending Hub inside another Hub is
+/// resumed by the form that setup accepts, and `status` prints that one.
+#[test]
+fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
+    let mut world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    world.ready_orbit();
+    let init = |world: &World, name: &str| {
+        hub::exec(
+            &world.runtime,
+            &World::origin(),
+            hub::Command::Init(Box::new(hub::SetupRequest {
+                name: Some(name.parse().unwrap()),
+                without_orbit: name == "workshop",
+                ..Default::default()
+            })),
+        )
+        .settle()
+        .0
+        .unwrap();
+    };
+    init(&world, "portfolio");
+    world.second_identity();
+    init(&world, "workshop");
+    node::exec(
+        &world.runtime,
+        &World::origin(),
+        node::Command::Register(Box::new(hub::SetupRequest {
+            path: Some(String::from("/work/workshop")),
+            hub: Some(String::from("portfolio")),
+            without_orbit: true,
+            ..Default::default()
+        })),
+    )
+    .settle()
+    .0
+    .unwrap();
+
+    let (shown, _) = status::exec(&world.runtime, &World::origin(), status::Command::Show).settle();
+    let status::Outcome::Shown(report) = shown.unwrap();
+    let steps: Vec<&str> = report
+        .next
+        .iter()
+        .map(|next| next.command.as_str())
+        .filter(|command| command.starts_with("constellation hub ") && command.contains("workshop"))
+        .collect();
+    assert_eq!(
+        steps,
+        ["constellation hub init workshop --path /work/workshop"],
+        "{:?}",
+        report.next
+    );
+    assert!(
+        report
+            .next
+            .iter()
+            .all(|next| !next.command.contains("hub init") || !next.command.contains("--hub")),
+        "no hub command is printed with --hub: {:?}",
+        report.next
+    );
+
+    // The printed command is accepted and resumes the setup.
+    let request = hub::SetupRequest {
+        name: Some("workshop".parse().unwrap()),
+        path: Some(String::from("/work/workshop")),
+        without_orbit: true,
+        ..Default::default()
+    };
+    hub::exec(
+        &world.runtime,
+        &World::origin(),
+        hub::Command::Init(Box::new(request)),
+    )
+    .settle()
+    .0
+    .unwrap();
+    let snapshot = world.runtime.state().store().read().unwrap();
+    assert_eq!(snapshot.memberships().all().unwrap().len(), 1);
 }
