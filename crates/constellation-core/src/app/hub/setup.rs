@@ -844,8 +844,11 @@ pub(super) fn place_of(host: &Host, absolute: &Path) -> Result<PathBuf, Error> {
     Ok(absolute)
 }
 
-/// The command that resumes this setup.
-fn rerun(
+/// The command that resumes a setup of `name` at `path`, made by `how` as
+/// `role`. Only `node init` and `node register` take `--hub`: a Hub is
+/// resumed by the `hub` form, which keeps the membership already recorded
+/// when it sits in another Hub.
+pub(super) fn rerun(
     host: &Host,
     role: Role,
     how: How,
@@ -853,7 +856,10 @@ fn rerun(
     path: &Path,
     hub: Option<&Workspace>,
 ) -> String {
-    let hub = hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name));
+    let hub = match role {
+        Role::Node => hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name)),
+        Role::Hub => String::new(),
+    };
     let args = match how {
         How::Init => format!(
             "{} init {name}{hub} --path {}",
