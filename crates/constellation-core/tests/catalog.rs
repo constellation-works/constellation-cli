@@ -752,6 +752,50 @@ fn concurrent_first_official_fetch_reports_retryable_change() {
 }
 
 #[test]
+fn bulk_fetch_reports_state_change_detail_for_recovery() {
+    let world = World::new();
+    let url = catalog::rule::OFFICIAL_URL;
+    world.fakes.repository.publish(
+        url,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"official\"\nowner = \"Official\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    world.runtime.state().before_catalog_write(|store| {
+        let row = constellation_store::contract::Catalog {
+            name: CatalogName::official(),
+            url: catalog::rule::OFFICIAL_URL.into(),
+            origin: constellation_store::contract::CatalogOrigin::Official,
+            revision: None,
+            added_at: time::OffsetDateTime::UNIX_EPOCH,
+            fetched_at: None,
+        };
+        store.write(|tx| tx.catalogs().put(&row)).unwrap();
+    });
+
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: None,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    let detail = error.to_string();
+
+    assert_eq!(error.code(), "catalog_fetch_failed");
+    assert_eq!(world.fakes.repository.fetches().len(), 1);
+    assert!(detail.contains("catalog official changed during the operation"));
+    assert!(detail.contains("constellation catalog show official"));
+    assert!(detail.contains("retry"));
+}
+
+#[test]
 fn same_address_replacement_is_preserved_by_fetch_and_remove() {
     for remove in [false, true] {
         let world = World::new();
