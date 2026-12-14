@@ -78,7 +78,22 @@ pub(super) fn add(
         added_at: existing.as_ref().map_or(now, |row| row.added_at),
         fetched_at: Some(now),
     };
-    host.store().write(|tx| tx.catalogs().put(&row))?;
+    #[cfg(feature = "test-support")]
+    host.catalog_write_checkpoint();
+    host.store().write(|tx| {
+        let mut row = row.clone();
+        if let Some(current) = tx.catalogs().get(&name)? {
+            if rule::git_url(&current.url) != url {
+                return Err(Error::Exists {
+                    name: name.clone(),
+                    url: current.url,
+                }
+                .into());
+            }
+            row.added_at = current.added_at;
+        }
+        tx.catalogs().put(&row)
+    })?;
     Ok(AddReport {
         name,
         url,

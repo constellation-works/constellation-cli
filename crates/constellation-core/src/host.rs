@@ -96,6 +96,20 @@ pub const MACHINE_VARS: &[EnvVar] = &[
 /// needs to reach a remote as the user.
 const GIT_VARS: &[&str] = &["HOME", "USER", "SSH_AUTH_SOCK", "GIT_SSH_COMMAND"];
 
+#[cfg(feature = "test-support")]
+type CatalogWriteAction = Box<dyn FnOnce(&Store) + Send>;
+
+#[cfg(feature = "test-support")]
+#[derive(Default)]
+struct CatalogWriteHook(std::sync::Mutex<Option<CatalogWriteAction>>);
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for CatalogWriteHook {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CatalogWriteHook")
+    }
+}
+
 /// What every command runs against.
 #[derive(Debug)]
 pub struct Host {
@@ -104,6 +118,8 @@ pub struct Host {
     ports: Ports,
     #[cfg(feature = "test-support")]
     fault: std::sync::Mutex<Option<&'static str>>,
+    #[cfg(feature = "test-support")]
+    before_catalog_write: CatalogWriteHook,
 }
 
 impl Host {
@@ -116,6 +132,8 @@ impl Host {
             ports,
             #[cfg(feature = "test-support")]
             fault: std::sync::Mutex::default(),
+            #[cfg(feature = "test-support")]
+            before_catalog_write: CatalogWriteHook::default(),
         }
     }
 
@@ -143,6 +161,29 @@ impl Host {
             ));
         }
         Ok(())
+    }
+
+    /// Run a test action immediately before the next catalog write.
+    #[cfg(feature = "test-support")]
+    pub fn before_catalog_write(&self, action: impl FnOnce(&Store) + Send + 'static) {
+        *self
+            .before_catalog_write
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(action));
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn catalog_write_checkpoint(&self) {
+        let action = self
+            .before_catalog_write
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(action) = action {
+            action(&self.store);
+        }
     }
 
     /// The registry.

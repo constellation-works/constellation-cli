@@ -34,8 +34,38 @@ pub(super) fn remove(
         });
     }
     if !dry_run {
-        host.store()
-            .write(|tx| tx.catalogs().delete(name).map(|_removed| ()))?;
+        #[cfg(feature = "test-support")]
+        host.catalog_write_checkpoint();
+        host.store().write(|tx| {
+            let current = tx.catalogs().get(name)?.ok_or_else(|| Error::Unknown {
+                name: name.clone(),
+                known: Vec::new(),
+            })?;
+            if rule::git_url(&current.url) != rule::git_url(&status.url)
+                || Some(current.added_at) != status.added_at
+            {
+                return Err(Error::Exists {
+                    name: name.clone(),
+                    url: current.url,
+                }
+                .into());
+            }
+            let plugins: Vec<String> = tx
+                .plugin_installs()
+                .all()?
+                .iter()
+                .filter(|install| &install.catalog == name)
+                .map(|install| install.plugin_ref().to_string())
+                .collect();
+            if !plugins.is_empty() {
+                return Err(Error::InUse {
+                    name: name.clone(),
+                    plugins,
+                }
+                .into());
+            }
+            tx.catalogs().delete(name).map(|_removed| ())
+        })?;
         host.tree()
             .remove_tree(&rule::catalog_store(host.machine().home(), name))?;
     }

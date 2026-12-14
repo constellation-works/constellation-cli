@@ -84,6 +84,15 @@ impl<'a> CatalogsMut<'a> {
         Self { conn, path }
     }
 
+    /// Every valid catalog as this write sees it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Catalogs::all`].
+    pub fn all(&self) -> std::result::Result<Vec<Catalog>, cw_base::Error> {
+        Catalogs::new(Some(self.conn), self.path).all()
+    }
+
     /// The valid catalog named `name` as this write sees it.
     ///
     /// # Errors
