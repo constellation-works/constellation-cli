@@ -1,0 +1,51 @@
+name: Publish npm package
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified tag to npm
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.repository == 'constellation-works/constellation-cli' && github.event.repository.private == false && github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "26.14.0", package-manager-cache: false }
+      - name: Check published assets and install the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern 'constellation-*' --dir dist
+          bash scripts/check-release.sh
+          npm test --prefix npm
+          bash scripts/smoke-npm.sh
+  publish:
+    if: inputs.publish
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "26.14.0", package-manager-cache: false }
+      - run: npm publish --access public --provenance
+        working-directory: npm

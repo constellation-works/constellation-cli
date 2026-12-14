@@ -1,0 +1,70 @@
+name: Release binaries
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    uses: ./.github/workflows/ci.yml
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build native executable with the repository toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --bin constellation --target "$TARGET"
+          mkdir dist
+          asset="constellation-$TARGET"
+          cp "target/$TARGET/release/constellation" "dist/$asset"
+          bash scripts/smoke-npm.sh "$PWD/dist/$asset"
+          shasum -a 256 < "dist/$asset" | cut -d ' ' -f 1 > "dist/$asset.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.event.repository.private == false && github.repository == 'constellation-works/constellation-cli'
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the tag and publish all four targets together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/check-release.sh
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
