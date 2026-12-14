@@ -244,7 +244,7 @@ fn a_plugin_digest_is_the_tree_digest_of_its_plugin_root() {
     let root = temp.path().join("root");
     constellation_store::tree::materialize(&root, &files).unwrap();
     let walked = constellation_store::digest::tree(&root, &[]).unwrap();
-    let computed: Digest = source::digest_of(&files);
+    let computed: Digest = constellation_store::digest::of_files(&files, &[]);
     assert_eq!(computed, walked.digest);
     assert!(std::fs::metadata(root.join("bin/run")).is_ok());
 }

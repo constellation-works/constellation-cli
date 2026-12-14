@@ -23,10 +23,11 @@
 //! tree did not hold them, and the result lists the ones it found.
 
 use sha2::{Digest as _, Sha256};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::contract::Digest;
-use crate::tree::{self, Walked, WalkedKind};
+use crate::tree::{self, TreeFile, Walked, WalkedKind};
 
 /// The top-level directories a template's snapshot and digest leave out:
 /// they belong to Git and Orbit, which make their own in a new workspace.
@@ -70,6 +71,43 @@ pub fn tree(root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error>
         digest: of_entries(walk.entries),
         excluded: walk.excluded,
     })
+}
+
+/// The directories `paths` imply: every proper prefix of each `/`-separated
+/// path, sorted and without repeats.
+#[must_use]
+pub fn implied_dirs<'a>(paths: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut dirs = BTreeSet::new();
+    for path in paths {
+        for (at, _) in path.match_indices('/') {
+            dirs.insert(path[..at].to_owned());
+        }
+    }
+    dirs
+}
+
+/// The digest of the tree that `files` would make if written under an empty
+/// root with the empty directories `dirs` (as [`tree`] would walk it): each
+/// file, each directory its path implies, and each of `dirs`.
+#[must_use]
+pub fn of_files(files: &[TreeFile], dirs: &[&str]) -> Digest {
+    let mut all = implied_dirs(files.iter().map(|file| file.path.as_str()));
+    all.extend(dirs.iter().map(|dir| (*dir).to_owned()));
+    let mut entries: Vec<Walked> = files
+        .iter()
+        .map(|file| Walked {
+            path: file.path.clone(),
+            kind: WalkedKind::File {
+                executable: file.executable,
+                sha256: sha256(&file.bytes),
+            },
+        })
+        .collect();
+    entries.extend(all.into_iter().map(|path| Walked {
+        path,
+        kind: WalkedKind::Dir,
+    }));
+    of_entries(entries)
 }
 
 /// The digest of a walked tree.
