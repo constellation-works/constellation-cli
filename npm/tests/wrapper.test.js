@@ -290,6 +290,86 @@ test('a descendant that outlives the cancelled child is killed within the grace 
   await assertGone(grandchild);
 });
 
+// A stand-in for the native binary as cw-supervise runs it: the work is a
+// subprocess in its own, subordinate process group. On the polite signal the
+// native cleans up in order (it ends the subordinate group, then exits), but
+// only after `cleanupMs`, so an escalation inside that window kills the native
+// before its cleanup has run and the wrapper must still settle the work.
+function supervisedNative(t, cleanupMs) {
+  const { root, binary } = fixtureBinary(t, 'exec "$NODE_BIN" "$NATIVE_SCRIPT"');
+  const script = path.join(root, 'native.js');
+  fs.writeFileSync(
+    script,
+    [
+      "const { spawn } = require('node:child_process');",
+      "const fs = require('node:fs');",
+      "const work = spawn('sh', ['-c', 'sleep 300 & echo $! > \"$GRANDFILE\"; wait'], { detached: true, stdio: 'ignore' });",
+      'fs.writeFileSync(process.env.WORKFILE, String(work.pid));',
+      'fs.writeFileSync(process.env.LEADFILE, String(process.pid));',
+      "process.on('SIGTERM', () => {",
+      '  setTimeout(() => {',
+      "    try { process.kill(-work.pid, 'SIGKILL'); } catch {}",
+      '    process.exit(0);',
+      `  }, ${cleanupMs});`,
+      '});',
+      'setInterval(() => {}, 1000);',
+      '',
+    ].join('\n')
+  );
+  const files = { work: path.join(root, 'work'), grand: path.join(root, 'grand'), lead: path.join(root, 'lead') };
+  const env = {
+    CONSTELLATION_BINARY: binary,
+    NODE_BIN: process.execPath,
+    NATIVE_SCRIPT: script,
+    WORKFILE: files.work,
+    GRANDFILE: files.grand,
+    LEADFILE: files.lead,
+  };
+  return { env, files };
+}
+
+async function startSupervisedNative(t, cleanupMs, graceMs) {
+  const { env, files } = supervisedNative(t, cleanupMs);
+  const started = startWrapper(t, WRAPPER, [], { ...env, CONSTELLATION_WRAPPER_GRACE_MS: graceMs });
+  const pids = {
+    work: await waitFor('subordinate group leader pid', () => readPid(files.work)),
+    grand: await waitFor('subordinate descendant pid', () => readPid(files.grand)),
+    lead: await waitFor('native pid', () => readPid(files.lead)),
+  };
+  return { ...started, pids };
+}
+
+test('escalation when the grace period ends settles native work in a subordinate group', async (t) => {
+  // The native needs far longer to clean up than the grace period allows.
+  const { child, ended, pids } = await startSupervisedNative(t, 60000, '300');
+  const started = Date.now();
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGKILL', 'the native was forcibly ended, and the wrapper reports that');
+  assert.ok(Date.now() - started < 5000, 'cancellation completes within a bounded interval');
+  await assertGone(pids.lead, pids.work, pids.grand);
+});
+
+test('a second signal escalates before native cleanup and still settles its subordinate group', async (t) => {
+  const { child, ended, pids } = await startSupervisedNative(t, 60000, '60000');
+  child.kill('SIGTERM');
+  await sleep(100); // the native is cleaning up; the grace period is far from over
+  assert.ok(isAlive(pids.work) && isAlive(pids.grand), 'cleanup has not ended the subordinate group yet');
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGKILL');
+  await assertGone(pids.lead, pids.work, pids.grand);
+});
+
+test('native cleanup that finishes inside the grace period keeps the native status', async (t) => {
+  const { child, ended, pids } = await startSupervisedNative(t, 50, '5000');
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, null);
+  assert.equal(out.code, 0, 'the native left on its own, so its own status is reported');
+  await assertGone(pids.lead, pids.work, pids.grand);
+});
+
 test('cancelling during the lazy install reaches the installer and its descendants', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-lazy-cancel-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -332,7 +412,7 @@ test('cancelling during the lazy install reaches the installer and its descendan
 // leader. The fake records every signal with whether the leader was already
 // reaped, so the ordering of cleanup against the release of the leader's
 // identity can be asserted without real processes.
-async function clockWrapper(grace) {
+async function clockWrapper(grace, processes = []) {
   const vm = require('node:vm');
   const { EventEmitter } = require('node:events');
   const fakeProcess = new EventEmitter();
@@ -355,10 +435,23 @@ async function clockWrapper(grace) {
   child.pid = 42;
   const lines = new EventEmitter();
   child.stdio = [null, null, null, lines];
+  // The process table the wrapper reads: [pid, ppid, pgid] per process.
+  const fakeFs = Object.create(fs);
+  fakeFs.existsSync = (file) => file === '/proc/self/stat' || fs.existsSync(file);
+  fakeFs.readdirSync = (dir, ...rest) =>
+    dir === '/proc' ? processes.map(([pid]) => String(pid)) : fs.readdirSync(dir, ...rest);
+  fakeFs.readFileSync = (file, ...rest) => {
+    const entry = processes.find(([pid]) => `/proc/${pid}/stat` === file);
+    return entry ? `${entry[0]} (fake (job) x) S ${entry[1]} ${entry[2]} 0 0` : fs.readFileSync(file, ...rest);
+  };
   const timers = new Map();
   let nextId = 0;
   const context = {
-    require: (name) => name === 'node:child_process' ? { spawn: () => child } : require(name),
+    require: (name) => {
+      if (name === 'node:child_process') return { spawn: () => child };
+      if (name === 'node:fs') return fakeFs;
+      return require(name);
+    },
     __dirname: path.dirname(WRAPPER), process: fakeProcess,
     Date: class extends Date { static now() { return now; } },
     setTimeout: (callback, delay) => { const id = ++nextId; timers.set(id, { callback, at: now + delay }); return id; },
@@ -474,4 +567,50 @@ test('grace override accepts timer bounds and rejects malformed values', async (
     clock.advance(expected);
     assert.equal(sigkills(clock)[0].at, expected, value);
   }
+});
+
+test('escalation signals what the job owns in subordinate groups first, and only that', async () => {
+  const clock = await clockWrapper('400', [
+    [42, 1, 42], // the group leader
+    [43, 42, 42], // the native job, in the leader's group
+    [50, 43, 50], // native work in its own subordinate group
+    [51, 50, 50], // a member of that group
+    [60, 51, 60], // a nested group below it
+    [70, 43, 71], // a descendant in a group whose leader is not part of the tree
+    [80, 1, 80], // unrelated
+    [81, 80, 80],
+  ]);
+  clock.cancel();
+  clock.advance(400);
+  assert.deepEqual(
+    clock.signals.map((entry) => [entry.pid, entry.signal]),
+    [[-42, 'SIGTERM'], [-50, 'SIGKILL'], [-60, 'SIGKILL'], [-42, 'SIGKILL']]
+  );
+  await clock.reap(null, 'SIGKILL');
+  clock.cancel();
+  clock.advance(10000);
+  assert.equal(clock.signals.length, 4, 'no group is signalled once the leader is reaped');
+  assert.deepEqual(
+    clock.selfSignals.filter((entry) => !entry.afterReap).map((entry) => [entry.pid, entry.signal]),
+    [[70, 'SIGKILL']],
+    'a lone descendant is signalled by pid before the reap, never afterwards'
+  );
+});
+
+test('a second signal escalates immediately and reaches subordinate groups', async () => {
+  const clock = await clockWrapper('60000', [[42, 1, 42], [43, 42, 42], [50, 43, 50]]);
+  clock.cancel();
+  assert.deepEqual(clock.signals.map((entry) => entry.signal), ['SIGTERM']);
+  clock.cancel();
+  assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal]), [
+    [-42, 'SIGTERM'],
+    [-50, 'SIGKILL'],
+    [-42, 'SIGKILL'],
+  ]);
+});
+
+test('a job that ends normally is swept without searching for subordinate groups', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42], [50, 42, 50]]);
+  clock.ended(0, null);
+  assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal]), [[-42, 'SIGKILL']]);
 });
