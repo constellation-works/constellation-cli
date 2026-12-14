@@ -20,5 +20,9 @@ that whole group; anything still running after a 5 second grace period gets
 milliseconds from 0 through 2147483647; invalid or out-of-range values fall
 back to 5000).
 Processes left
-behind by a finished invocation are killed before the wrapper exits. The
-wrapper exits with the native exit code, or by the signal that ended it.
+behind by a finished invocation are killed before the wrapper exits. The group
+is led by a small supervising Node process that stays unreaped until that sweep
+is done, so the wrapper never signals a group whose leader it already reaped.
+The native executable also inherits one extra open descriptor (fd 3) that the
+supervisor uses to tell when the group has emptied. The wrapper exits with the
+native exit code, or by the signal that ended it.
