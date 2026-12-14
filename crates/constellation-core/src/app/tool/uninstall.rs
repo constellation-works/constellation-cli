@@ -11,6 +11,7 @@ use crate::composition::Ctx;
 /// Remove the link, then the tool's directory under `tools/`, then the
 /// row.
 pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UninstallReport, Error> {
+    let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     for other in Tool::ALL {

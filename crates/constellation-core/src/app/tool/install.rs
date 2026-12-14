@@ -42,6 +42,7 @@ pub(super) fn install(
     version: Option<Version>,
     mode: Mode,
 ) -> Result<InstallReport, Error> {
+    let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     let target = manageable(host, &recipe)?;

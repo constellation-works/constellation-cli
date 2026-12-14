@@ -647,3 +647,16 @@ fn list(host: &Host) -> Result<Vec<ToolStatus>, Error> {
         .map(|tool| probe::probe(host, tool))
         .collect()
 }
+
+// Plans are read-only; applying a change owns the tool until completion.
+fn mutation_guard(
+    ctx: &Ctx<'_>,
+    tool: Tool,
+    mode: Mode,
+) -> Result<Option<constellation_store::ToolGuard>, Error> {
+    if mode == Mode::Apply {
+        Ok(Some(ctx.state().store().tool_guard(tool)?))
+    } else {
+        Ok(None)
+    }
+}
