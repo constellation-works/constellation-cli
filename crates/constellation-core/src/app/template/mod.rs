@@ -219,6 +219,9 @@ pub struct RegisterReport {
     pub result: RegisterResult,
     /// For an unchanged registration: whether the source has moved on.
     pub source_changed: Option<bool>,
+    /// For an unchanged registration whose source has moved on: the
+    /// command that takes it, runnable as written (STD-02 R26).
+    pub refresh_command: Option<String>,
     /// The top-level directories left out of the snapshot.
     pub excluded: Vec<String>,
 }

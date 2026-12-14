@@ -833,3 +833,94 @@ fn a_receipt_reads_back_as_written() {
     let err = receipt::parse_receipt(Path::new("r"), b"{}").unwrap_err();
     assert_eq!(err.code(), "receipt_invalid");
 }
+
+#[test]
+fn temporary_record_inspection_errors_are_reported_and_preserved() {
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    struct Fields(String);
+    impl Visit for Fields {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            use std::fmt::Write as _;
+            write!(self.0, "{}={value:?} ", field.name()).unwrap();
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    for operation in [
+        "initial",
+        "identity",
+        "file",
+        "file_final",
+        "lock",
+        "committed",
+        "staged",
+        "missing",
+        "live",
+    ] {
+        let temp = temp();
+        let dir = temp.path().join("workspace");
+        let journal = temp.path().join("journal");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&journal).unwrap();
+        fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+        let token = "00112233445566778899aabbccddeeff";
+        let record = journal.join(format!(".tmp.{token}"));
+        let bytes = b"template\n";
+        let original = owner_record(&dir, token, bytes);
+        fs::write(&record, &original).unwrap();
+        let live_file = if operation == "live" {
+            let file = fs::File::open(&record).unwrap();
+            file.lock().unwrap();
+            Some(file)
+        } else {
+            None
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = Capture(Arc::clone(&events));
+        tree::TMP_FAILURE.with(|failure| failure.set((operation != "live").then_some(operation)));
+        let result = tracing::subscriber::with_default(subscriber, || {
+            tree::create_shared(&dir.join("template.md"), bytes, false, &journal)
+        });
+        tree::TMP_FAILURE.with(|failure| failure.set(None));
+        assert_eq!(result.unwrap(), Change::Created);
+        assert_eq!(fs::read(&record).unwrap(), original);
+        let events = events.lock().unwrap();
+        if operation == "missing" || operation == "live" {
+            assert!(events.is_empty(), "{operation}: {events:?}");
+            drop(live_file);
+            continue;
+        }
+        let cause = if operation == "lock" {
+            "injected lock failure"
+        } else {
+            "injected inspection failure"
+        };
+        assert!(
+            events
+                .iter()
+                .any(|event| event.contains(cause) && event.contains(record.to_str().unwrap())),
+            "{operation}: {events:?}"
+        );
+    }
+}
