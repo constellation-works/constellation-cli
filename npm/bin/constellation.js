@@ -10,11 +10,13 @@ const PKG_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BIN = path.join(PKG_ROOT, 'binaries', 'constellation');
 const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const POLL_MS = 25;
+const MAX_TIMER_MS = 2147483647;
 
 // Bounded wait between the polite signal and SIGKILL on cancellation.
 function graceMs() {
-  const parsed = Number.parseInt(process.env.CONSTELLATION_WRAPPER_GRACE_MS || '', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 5000;
+  const value = process.env.CONSTELLATION_WRAPPER_GRACE_MS || '';
+  const parsed = Number(value);
+  return /^\d+$/.test(value) && parsed <= MAX_TIMER_MS ? parsed : 5000;
 }
 
 function fail(message, status = 1) {
@@ -65,7 +67,10 @@ function supervise(command, args) {
       }
       job.cancelling = true;
       signalGroup(child.pid, signal);
-      job.killTimer = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), graceMs());
+      job.killTimer = setTimeout(() => {
+        if (job.finish) job.finish();
+        else signalGroup(child.pid, 'SIGKILL');
+      }, graceMs());
     };
 
     child.on('error', (err) => {
@@ -76,19 +81,20 @@ function supervise(command, args) {
 
     child.on('exit', (code, signal) => {
       job.exited = true;
-      clearTimeout(job.killTimer);
       const pgid = child.pid;
       const finish = () => {
+        clearTimeout(job.killTimer);
+        clearTimeout(job.pollTimer);
         signalGroup(pgid, 'SIGKILL'); // sweep any survivor
         current = null;
         resolve({ code, signal });
       };
+      job.finish = finish;
       if (!job.cancelling) return finish();
-      // Cancelled: give the rest of the group the grace period to leave.
-      const deadline = Date.now() + graceMs();
+      // The original cancellation timer bounds the remaining group wait.
       const poll = () => {
-        if (job.force || !groupAlive(pgid) || Date.now() >= deadline) return finish();
-        setTimeout(poll, POLL_MS);
+        if (job.force || !groupAlive(pgid)) return finish();
+        job.pollTimer = setTimeout(poll, POLL_MS);
       };
       poll();
     });
