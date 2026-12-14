@@ -317,6 +317,32 @@ fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() 
 }
 
 #[test]
+fn a_template_file_whose_name_fills_the_component_limit_is_created() {
+    let temp = temp();
+    let dir = temp.path().join("templates");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("a".repeat(255));
+    let bytes = b"long name template\n";
+    assert_eq!(
+        tree::create_shared(&path, bytes, false).unwrap(),
+        Change::Created
+    );
+    assert_eq!(
+        tree::read_shared(&path, 100).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+    assert_eq!(
+        tree::create_shared(&path, bytes, false).unwrap(),
+        Change::Unchanged
+    );
+    let names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, [path.file_name().unwrap()]);
+}
+
+#[test]
 fn a_file_created_while_a_template_is_staged_is_kept() {
     let temp = temp();
     let path = temp.path().join("template.md");
