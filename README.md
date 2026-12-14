@@ -15,6 +15,19 @@ This project is pre-1.0.
 
 ## Quick start
 
+Install the packaged binary (recommended for users):
+
+```sh
+npm install --global @orbit-tools/constellation
+```
+
+This downloads the matching native executable from the GitHub release and
+checks its SHA-256 sidecar before installing. The sidecar detects corruption;
+it shares the release's trust boundary and is not a signature. This is
+separate from Orbit's own releases, which stay signed and are verified by
+`constellation tool install orbit`.
+
+Or build from source with Cargo (for contributors working from a checkout).
 Prerequisites: a Rust toolchain with Cargo and a checkout of this repository.
 
 ```sh

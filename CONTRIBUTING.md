@@ -9,11 +9,13 @@ updated_date: 2026-11-25
 
 ## Setup
 
-Install Rust through rustup, Git, Make, Python 3 and `jq` (the
-dependency-direction gate reads `cargo metadata` with it). Rustup installs
+Install Rust through rustup, Git, Make, Python 3, `jq` (the
+dependency-direction gate reads `cargo metadata` with it) and Node.js.
+Rustup installs
 the toolchain that [`rust-toolchain.toml`](rust-toolchain.toml) pins, with
 rustfmt and Clippy. The [CI workflow](.github/workflows/ci.yml) reads that
-pin and pins the cargo-deny and cargo-nextest versions.
+pin and pins the cargo-deny and cargo-nextest versions. It runs the npm
+gates on Node.js 26.14.0 (the package itself requires Node.js 18 or later).
 
 ## Required checks
 
@@ -25,8 +27,15 @@ make ci-fast          # formatting, structure and source style, docs and standar
 make ci-lint          # Clippy and cargo-deny
 make test             # nextest and doctests
 make goldens          # compare help and output from the built binary
+npm test --prefix npm # npm wrapper unit tests
+bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"  # packed install smoke check
 make ci               # run all gates
 ```
+
+Both CI jobs in the Linux and macOS matrix run `make ci` followed by the
+npm wrapper tests (`npm test --prefix npm`) and the packed install smoke
+check (`bash scripts/smoke-npm.sh`), so run all three locally before handing
+a change over.
 
 After an intended help or output change, run `make goldens UPDATE=1`
 and review the diff. After a design stage or next step changes, run
