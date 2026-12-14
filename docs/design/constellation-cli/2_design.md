@@ -215,7 +215,7 @@ A Hub's manifest names each node by id. The name beside it is for readers and fo
 | Situation | What happens to identity |
 |---|---|
 | The repository is cloned on a second machine | The clone carries `constellation.toml`. `register` there reads the same id |
-| The registry is lost or the machine is rebuilt | `hub register` on each Hub restores the nodes whose manifest `path` is inside the Hub, with the ids the manifests give them. A node with no `path` is restored by `node register <path> --hub`, matched by remote. A node with a refused `path` gets no id from its entry |
+| The registry is lost or the machine is rebuilt | `hub register` on each Hub restores each node whose manifest `path` resolves inside the Hub to a directory that exists on this machine, with the id the manifest gives it. A node with no `path` is not restored by `hub register`. When its clone's Git `origin` equals the entry's `remote` exactly, `constellation node register <path> --hub <hub>` restores it with that id. A node with a refused `path` gets no id from its entry. A node with no `path`, a refused `path` or an absent directory is reported as `missing`; an absent directory is restored by a later `hub register` once it exists |
 | The checkout moves to another directory | The id is in the moved directory. `register` at the new place, or `update --path`, sees the id already recorded at a path that no longer exists and re-points the row |
 | The workspace is renamed | `update --name` rewrites the name in the workspace, in its Hub's manifest and in the registry. The id is unchanged |
 | A node changes Hub, or leaves one | `node update --hub` or `node remove` edits manifests and the registry. The id stays in the workspace |
@@ -887,8 +887,8 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | `init` targets a directory that is not empty | Refused, pointing at `register` |
 | A file `init` would write already exists (only on a re-run) | Identical: skipped. Different: kept and reported as `kept`. Never overwritten |
 | Two commands at once | The second waits ten seconds for the home directory's lock, then fails with `busy` |
-| `registry.db` is lost | `init`, then `hub register` on each Hub. Ids, nodes, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots |
-| A manifest names a node that is not on this machine | The node is listed with `path` failing. Nothing is cloned ([what waits](#what-waits)) |
+| `registry.db` is lost | `init`, then `hub register` on each Hub. Hub ids, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots. Nodes come back under the rule in the row above: a contained directory that exists is restored by `hub register`, and a pathless node needs `constellation node register <path> --hub <hub>` once its clone's Git `origin` matches its `remote` |
+| A manifest names a node that is not on this machine | The node is reported as `missing` and not written, whether it has no `path`, a refused one, or a directory that is not there. Nothing is cloned ([what waits](#what-waits)) |
 | A download fails its signature or its checksum | The download is deleted and nothing is installed. The version in use is unchanged |
 | A new tool version will not start or reports another version | It is left unlinked under `tools/` and reported. The version in use is unchanged |
 | A plugin's fetched bytes do not match its digest | The fetch is deleted. The tool is never called |
@@ -954,7 +954,7 @@ constellation hub register ~/workshop
 constellation status
 ```
 
-`hub register` reads the Hub's id and its nodes from `constellation.toml`. `toolkit` and `lantern` sit inside the Hub, so each is matched to its own file and recorded with the same id as on the first machine. A node kept elsewhere is listed with `path` failing until `node register <path> --hub workshop` points at it. Orbit is bound by path where it knows the workspace. The same three commands restore a machine whose `registry.db` was deleted.
+`hub register` reads the Hub's id and its nodes from `constellation.toml`. `toolkit` and `lantern` sit inside the Hub, so each is matched to its own file and recorded with the same id as on the first machine. A node kept elsewhere has no `path` in the manifest, so `hub register` reports it as `missing`; `constellation node register <path> --hub workshop` restores it once its clone's Git `origin` equals the manifest's `remote`. Orbit is bound by path where it knows the workspace. The same three commands restore a machine whose `registry.db` was deleted, except that a node kept elsewhere also needs its `node register` line.
 
 ### Two Hubs, a division and a shared dependency
 
