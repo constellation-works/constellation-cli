@@ -48,6 +48,7 @@ Its template baseline and kind are recorded in [`template.toml`](template.toml).
 - [Configuration](docs/usage.md#configuration) for flags, environment variables and defaults.
 - [Architecture](ARCHITECTURE.md) for the crate layout and dependency rules.
 - [Feature board](docs/design/FEATURES.md) for design documents and their delivery stages.
+- [Release guide](RELEASING.md) for GitHub and npm distribution.
 - [Changelog](CHANGELOG.md) for release history.
 
 ## Contributing

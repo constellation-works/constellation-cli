@@ -1,20 +1,20 @@
 name: ci
 on:
-  # Off while the repository is private: the operator set no CI checks or
-  # gates until it goes public (2026-12-13). `make ci` is the local gate.
-  # When it goes public, restore:
-  #   push: { branches: [agent-main] }
-  #   pull_request:
+  push:
+    branches: [agent-main, main]
+  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 # One run per branch or pull request: a newer push cancels the run it
 # supersedes, except on agent-main, where every merged commit keeps its run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/agent-main' }}
 jobs:
   ci:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +37,7 @@ jobs:
       # Full history, so make ci's template-version check finds
       # origin/agent-main and its merge base on a pull request too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - name: Read the pinned toolchain
         id: toolchain
         run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >>"$GITHUB_OUTPUT"
@@ -47,10 +47,17 @@ jobs:
       - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with: { tool: "cargo-nextest@0.9.136,cargo-deny@0.19.9" }
       - run: make ci
+        env:
+          NEXTEST_TEST_THREADS: "6"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "26.14.0", package-manager-cache: false }
+      - run: npm test --prefix npm
+      - run: bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"
 
   # The oldest Rust the code supports (`rust-version` in Cargo.toml) still
   # builds every target; the pinned toolchain above is newer.
   msrv:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
