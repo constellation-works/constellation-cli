@@ -8,7 +8,7 @@ use constellation_store::tree::Change;
 use std::path::Path;
 
 use super::rule;
-use super::{FileChange, FileReport};
+use super::{Error, FileChange, FileReport};
 use crate::host::Host;
 
 /// The most bytes `INDEX.md` or `AGENTS.md` may hold for the CLI to edit.
@@ -155,9 +155,10 @@ pub(super) fn formation_house(
     host: &Host,
     dir: &Path,
     dry_run: bool,
-) -> Result<Vec<FileReport>, cw_base::Error> {
+) -> Result<Vec<FileReport>, Error> {
     let mut out = Vec::new();
     let house = dir.join(rule::FORMATION_HOUSE);
+    stays_inside(host, dir, &house)?;
     let change = if dry_run {
         planned(host, &house, rule::FORMATION_HOUSE_TEXT.as_bytes())?
     } else {
@@ -195,6 +196,40 @@ pub(super) fn formation_house(
         });
     }
     Ok(out)
+}
+
+/// Refuse `path` when the part of it that exists resolves outside `root`:
+/// a link in `docs` or `docs/domain` must not carry a write out of the
+/// workspace (STD-05 R6). Only existing parts are resolved; the missing
+/// names are appended as spelled.
+fn stays_inside(host: &Host, root: &Path, path: &Path) -> Result<(), Error> {
+    let Some(inside) = host.tree().canonical(root)? else {
+        return Ok(());
+    };
+    let mut probe = path.to_path_buf();
+    loop {
+        if let Some(resolved) = host.tree().canonical(&probe)? {
+            if resolved.starts_with(&inside) {
+                return Ok(());
+            }
+            return Err(Error::PathLeavesWorkspace {
+                path: path.to_path_buf(),
+                resolved,
+                root: root.to_path_buf(),
+            });
+        }
+        // A dangling link is not "missing": resolve what it points at.
+        if let constellation_store::tree::Entry::Link { .. } = host.tree().entry(&probe)? {
+            return Err(Error::PathLeavesWorkspace {
+                path: path.to_path_buf(),
+                resolved: probe,
+                root: root.to_path_buf(),
+            });
+        }
+        if !probe.pop() || probe == root {
+            return Ok(());
+        }
+    }
 }
 
 /// Whether any of `markers` is in `dir`.

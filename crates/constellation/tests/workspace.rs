@@ -26,6 +26,10 @@ use std::process::Output;
 
 use support::{CommandDeadline, Fixture};
 
+/// Chained links that each stay inside a tree by their spelling, and
+/// together leave it: `sub/up` is the root, so `docs` is the root's parent.
+const CHAINED: [(&str, &str); 2] = [("sub/up", ".."), ("docs", "sub/up/..")];
+
 /// A fixture with Orbit installed and set up, and a work directory.
 struct World {
     fx: Fixture,
@@ -401,6 +405,132 @@ fn a_template_holding_identity_or_an_escaping_link_is_refused() {
         ]),
         "template_name_reserved"
     );
+}
+
+#[test]
+fn chained_and_cyclic_links_that_leave_a_template_are_refused() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    let source = dir.to_str().unwrap();
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    for (link, target) in CHAINED {
+        std::os::unix::fs::symlink(target, dir.join(link)).unwrap();
+    }
+    assert_eq!(
+        world.fails(&["template", "register", "studio", source]),
+        "template_link_escapes"
+    );
+    // The same chain, deeper: every hop stays inside by its spelling.
+    fs::remove_file(dir.join("docs")).unwrap();
+    fs::create_dir_all(dir.join("a/b/c")).unwrap();
+    std::os::unix::fs::symlink("../../..", dir.join("a/b/c/up")).unwrap();
+    std::os::unix::fs::symlink("a/b/c/up/../../../..", dir.join("docs")).unwrap();
+    assert_eq!(
+        world.fails(&["template", "register", "studio", source]),
+        "template_link_escapes"
+    );
+    // A cycle never resolves.
+    fs::remove_file(dir.join("docs")).unwrap();
+    fs::remove_file(dir.join("a/b/c/up")).unwrap();
+    std::os::unix::fs::symlink("two", dir.join("one")).unwrap();
+    std::os::unix::fs::symlink("one", dir.join("two")).unwrap();
+    assert_eq!(
+        world.fails(&["template", "register", "studio", source]),
+        "template_link_escapes"
+    );
+    assert!(!world.path("gallery").exists());
+}
+
+#[test]
+fn links_between_files_inside_a_template_still_register_and_materialize() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    fs::write(dir.join("AGENTS.md"), "# agents\n").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", dir.join("CLAUDE.md")).unwrap();
+    // A link that goes up and back down is still inside.
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    std::os::unix::fs::symlink("..", dir.join("sub/up")).unwrap();
+    std::os::unix::fs::symlink("sub/up/AGENTS.md", dir.join("GEMINI.md")).unwrap();
+    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+    world.ok(&["hub", "init", "gallery", "--template", "studio"]);
+    let gallery = world.path("gallery");
+    assert_eq!(read(&gallery.join("CLAUDE.md")), "# agents\n");
+    assert_eq!(read(&gallery.join("GEMINI.md")), "# agents\n");
+    assert!(
+        fs::symlink_metadata(gallery.join("CLAUDE.md"))
+            .unwrap()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn a_git_template_with_chained_links_that_leave_it_is_refused() {
+    let world = World::new();
+    let repo = world.path("source");
+    let bare = world.path("templates.git");
+    world.fx.repository(
+        &repo,
+        &[
+            ("seed/README.md", "hello", false),
+            ("seed/sub/keep", "x", false),
+        ],
+    );
+    for (link, target) in CHAINED {
+        std::os::unix::fs::symlink(target, repo.join("seed").join(link)).unwrap();
+    }
+    world.fx.repository(&repo, &[]);
+    world
+        .fx
+        .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
+    let url = format!("git+file://{}", bare.display());
+    assert_eq!(
+        world.fails(&[
+            "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
+        ]),
+        "template_link_escapes"
+    );
+    // The same chain inside a tree that is only the subdirectory is fine
+    // while it stays in: `sub/up` alone points at the root.
+    fs::remove_file(repo.join("seed/docs")).unwrap();
+    world.fx.repository(&repo, &[]);
+    world
+        .fx
+        .git(&repo, &["push", "-f", bare.to_str().unwrap(), "HEAD:main"]);
+    world.ok(&[
+        "template", "register", "safe", &url, "--subdir", "seed", "--kind", "hub",
+    ]);
+}
+
+#[test]
+fn the_formation_house_file_is_never_written_through_a_link_out_of_the_workspace() {
+    let world = World::new();
+    let formation = world.fx.bin().join("formation");
+    fs::create_dir_all(world.fx.bin()).unwrap();
+    fs::write(&formation, "#!/bin/sh\necho formation 1.0.0\n").unwrap();
+    fs::set_permissions(&formation, fs::Permissions::from_mode(0o755)).unwrap();
+    world.ok(&["hub", "init", "workshop"]);
+    let hub = world.path("workshop");
+    let outside = world.path("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::remove_dir_all(hub.join("docs")).unwrap();
+    std::os::unix::fs::symlink("../outside", hub.join("docs")).unwrap();
+    assert_eq!(
+        world.fails(&["hub", "update", "workshop", "--tool", "formation"]),
+        "path_leaves_workspace"
+    );
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    // The link is the final part of `docs/domain`, and dangling.
+    fs::remove_file(hub.join("docs")).unwrap();
+    fs::create_dir_all(hub.join("docs")).unwrap();
+    std::os::unix::fs::symlink("../../outside/absent", hub.join("docs/domain")).unwrap();
+    assert_eq!(
+        world.fails(&["hub", "update", "workshop", "--tool", "formation"]),
+        "path_leaves_workspace"
+    );
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    fs::remove_file(hub.join("docs/domain")).unwrap();
+    world.ok(&["hub", "update", "workshop", "--tool", "formation"]);
+    assert!(hub.join("docs/domain/formation-house.md").exists());
 }
 
 #[test]

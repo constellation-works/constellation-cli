@@ -78,6 +78,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |
 | `id_conflict` | A Hub's manifest and the directory's own `constellation.toml` disagree | Show the user both ids; nothing is rewritten until they choose |
 | `manifest_differs` | A flag disagrees with the workspace's own `constellation.toml` | Drop the flag, or change the file with `update` |
+| `path_leaves_workspace` | A link inside the workspace (such as `docs`) leads out of it, so the Formation house file was not written | Show the user the link; remove or repoint it, then run the command again |
 | `target_not_empty` | `init` was pointed at a directory with content | Use `register` for an existing directory |
 | `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
 | `dependency_unknown`, `dependency_cycle`, `hub_cycle` | A dependency or a parent Hub would be unknown or circular | Show the user the chain the error names |
@@ -92,7 +93,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `template_name_reserved` | Names starting `constellation-` belong to the built-in templates | Pick another name |
 | `template_source_differs` | The name is registered from another source | Pick another name, or `template remove` the old one with the user's yes |
 | `template_has_identity` | The source holds a `constellation.toml`: it is a copied workspace | Register a directory that is a template, not a workspace |
-| `template_link_escapes` | A link in the source points outside it | Show the user the link; it is refused |
+| `template_link_escapes` | A link in the source points outside it, directly or through other links, or links loop | Show the user the link; it is refused |
 | `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
 | `template_digest_mismatch` | The tree's digest is not the one `--digest` named | Do not register it; the source is not what was shared |
 
