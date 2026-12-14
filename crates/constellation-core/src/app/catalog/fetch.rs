@@ -128,7 +128,8 @@ fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> 
 /// The catalog's object guard is held from the read that decides who owns
 /// the store until the row is recorded, so no removal or other first fetch
 /// changes the store meanwhile. A first fetch that fails leaves nothing
-/// behind; a later one keeps what was fetched before.
+/// behind; a later one, and an add that retries an existing row, keeps what
+/// the store held before.
 pub(super) fn fetch_and_record(
     ctx: &Ctx<'_>,
     name: &CatalogName,
@@ -140,14 +141,18 @@ pub(super) fn fetch_and_record(
     let host = ctx.state();
     let home = host.machine().home();
     let _guard = host.store().catalog_object_guard(name)?;
-    // Under the guard, a store no row records a revision for is this
-    // attempt's: nothing published to it, and no one else may fetch into it.
-    let fresh = host
-        .store()
-        .read_before_write()?
-        .catalogs()
-        .get(name)?
-        .is_none_or(|row| row.revision.is_none());
+    // Under the guard, read who owns the store. A failed attempt removes the
+    // store only when it created it: `add` has no row for the name, `fetch`
+    // has none or one that never recorded a revision (a first fetch). An
+    // existing row from `add` is a catalog whose directory this attempt did
+    // not create, even when it records no revision, so a failure keeps it.
+    let fresh = {
+        let row = host.store().read_before_write()?.catalogs().get(name)?;
+        match record_mode {
+            RecordMode::Add => row.is_none(),
+            RecordMode::Fetch(_) => row.is_none_or(|row| row.revision.is_none()),
+        }
+    };
     host.tree().ensure_dir(&rule::catalogs_dir(home))?;
     let store = rule::catalog_store(home, name);
     #[cfg(feature = "test-support")]

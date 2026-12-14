@@ -986,3 +986,53 @@ fn a_failed_first_fetch_keeps_objects_another_attempt_published() {
         }
     }
 }
+
+#[test]
+fn a_failed_add_retry_keeps_an_existing_catalog_without_a_revision() {
+    let world = World::new();
+    // A valid pending third-party row: no revision, and objects at its path
+    // that this attempt did not create. Nothing is published at its address.
+    let name: CatalogName = "acme".parse().unwrap();
+    let row = constellation_store::contract::Catalog {
+        name: name.clone(),
+        url: String::from(URL),
+        origin: constellation_store::contract::CatalogOrigin::ThirdParty,
+        revision: None,
+        added_at: time::OffsetDateTime::UNIX_EPOCH,
+        fetched_at: None,
+    };
+    world
+        .runtime
+        .state()
+        .store()
+        .write(|tx| tx.catalogs().put(&row))
+        .unwrap();
+    let marker = world.home.join("catalogs/acme/objects/marker");
+    world.fakes.tree.put_file(&marker, b"kept", false);
+
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Add {
+            name: name.clone(),
+            url: String::from(URL),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_fetch_failed");
+    assert_eq!(world.fakes.tree.file(&marker), Some(b"kept".to_vec()));
+    let kept = world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .catalogs()
+        .get(&name)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept, row);
+}
