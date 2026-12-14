@@ -25,7 +25,7 @@ import glob, json, os, re, subprocess, sys
 fails = []
 
 def strip_comments_and_strings(text):
-    """Strip Rust comments and string literals so non-code text creates no edge."""
+    """Strip Rust comments and literals so non-code text creates no edge."""
     out = []
     index = 0
     length = len(text)
@@ -88,9 +88,40 @@ def strip_comments_and_strings(text):
                 index += 1
             out.append(" ")
             continue
+        if ch == chr(39):
+            literal_end = char_literal_end(text, index)
+            if literal_end is not None:
+                out.append(" ")
+                index = literal_end
+                continue
         out.append(ch)
         index += 1
     return "".join(out)
+
+def char_literal_end(text, index):
+    """Return the end of a Rust char literal, or None for a lifetime."""
+    quote = chr(39)
+    if text[index] != quote or index + 1 >= len(text):
+        return None
+    cursor = index + 1
+    if text[cursor] == "\\":
+        cursor += 1
+        if cursor >= len(text):
+            return None
+        if text[cursor] == "u" and cursor + 1 < len(text) and text[cursor + 1] == "{":
+            closing = text.find("}", cursor + 2)
+            if closing == -1:
+                return None
+            cursor = closing + 1
+        elif text[cursor] == "x":
+            cursor += 3
+        else:
+            cursor += 1
+    else:
+        cursor += 1
+    if cursor < len(text) and text[cursor] == quote:
+        return cursor + 1
+    return None
 
 TOKEN = re.compile(r"::|[A-Za-z_][A-Za-z0-9_]*|[{}(),;*]")
 

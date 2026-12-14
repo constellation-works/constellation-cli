@@ -67,6 +67,34 @@ fn check_module_cycles_catches_grouped_imports_and_deep_sibling_cycles() {
 }
 
 #[test]
+fn check_module_cycles_catches_cycles_after_char_and_byte_literals() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let root = temp.path();
+    let script = copy_script("check-module-cycles.sh", root);
+    let src = root.join("crates/demo/src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("lib.rs"), "mod a; mod b;\n").unwrap();
+    fs::write(
+        src.join("a.rs"),
+        r#"pub const Q: char = '\"'; pub const BYTE_Q: u8 = b'\"'; pub fn f() { crate::b::g(); }"#,
+    )
+    .unwrap();
+    fs::write(
+        src.join("b.rs"),
+        "use crate::a::Q; pub fn g() { let _ = Q; }\n",
+    )
+    .unwrap();
+
+    let out = temp.command(&script).output_with_deadline().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("demo: top-level modules: a -> b -> a"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn check_module_cycles_resolves_root_reexports() {
     let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
     let root = temp.path();
