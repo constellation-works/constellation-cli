@@ -1052,7 +1052,18 @@ function pausedLeaderPreload(t) {
       "    fs.writeFileSync(process.env.PAUSED_FILE, 'paused');",
       '    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.PAUSE_MS));',
       '  }',
-      '  return original.call(this, command, ...rest);',
+      '  const child = original.call(this, command, ...rest);',
+      // Hold the supervisor's ready message until the fixture has installed
+      // its trap. A successful spawn alone does not guarantee that.
+      '  if (command === process.env.PAUSE_BEFORE) {',
+      '    const deadline = Date.now() + 2000;',
+      '    const wait = new Int32Array(new SharedArrayBuffer(4));',
+      '    while (!fs.existsSync(process.env.LEADFILE)) {',
+      "      if (Date.now() >= deadline) throw new Error('native trap was not installed');",
+      '      Atomics.wait(wait, 0, 0, 2);',
+      '    }',
+      '  }',
+      '  return child;',
       '};',
       '',
     ].join('\n')
@@ -1076,7 +1087,7 @@ test('cancelling while the supervisor is held before spawning the native still e
     PAUSE_BEFORE: binary,
     PAUSED_FILE: paused,
     // Past the startup bound, so the polite signal goes out before the native exists.
-    PAUSE_MS: '700',
+    PAUSE_MS: '600',
     TERMFILE: termfile,
     LEADFILE: leadfile,
   });
