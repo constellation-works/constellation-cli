@@ -1552,10 +1552,10 @@ fn restore_nodes(ctx: &Ctx<'_>, report: &SetupReport) -> Result<Vec<NodeFound>, 
     };
     let mut out = Vec::new();
     for node in &manifest.nodes {
-        let place = node
-            .path
-            .as_deref()
-            .and_then(|relative| rule::under(&report.path, relative));
+        let place = match node.path.as_deref() {
+            Some(relative) => file::node_place(host, &report.path, relative)?,
+            None => None,
+        };
         let mut found = NodeFound {
             name: node.name.to_string(),
             id: node.id.clone(),
