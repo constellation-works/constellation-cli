@@ -181,7 +181,10 @@ directory to `orbit plugin add`, and records it. It never passes
 `--enable`, `--grant` or `--allow-build`: the plugin stays disabled until
 you enable it in Orbit with the grants you choose. `plugin upgrade` runs the
 same steps through `orbit plugin upgrade`, and `plugin uninstall --confirm`
-runs `orbit plugin remove` and deletes the record.
+runs `orbit plugin remove` and deletes the record. Catalog removal waits for
+an in-flight confirmed plugin install or upgrade to finish; it refuses while
+any plugin from that catalog is recorded. Concurrent operations can time out
+while waiting for the handoff lock.
 
 ## MCP server
 

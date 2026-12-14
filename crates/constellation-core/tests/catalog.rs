@@ -461,3 +461,127 @@ fn fetch_refuses_a_catalog_removed_before_its_write() {
             .is_none()
     );
 }
+
+#[test]
+fn removal_competes_after_orbit_handoff_before_install_record() {
+    use constellation_core::Runtime;
+    use constellation_core::host::{Host, Machine};
+    use constellation_store::Store;
+    use std::sync::{Arc, Mutex};
+
+    let world = World::new();
+    world.ready_orbit();
+    let repo = &world.fakes.repository;
+    let url = "https://example.com/acme/notes.git";
+    let revision = repo.publish(url, &plugin_root());
+    let digest = source::fetch(
+        world.runtime.state(),
+        &world.home.join("objects"),
+        url,
+        &revision,
+    )
+    .unwrap()
+    .digest;
+    repo.publish(
+        URL,
+        &[
+            (
+                "catalog.toml",
+                b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+                false,
+            ),
+            (
+                "plugins/notes.toml",
+                entry(&digest.to_string(), &revision).as_bytes(),
+                false,
+            ),
+        ],
+    );
+    add(&world, false);
+    let home = world.home.clone();
+    let user_home = world.user_home.clone();
+    let path = world.path_dir.clone();
+    let ports = world.fakes.ports();
+    let outcome = Arc::new(Mutex::new(None));
+    let captured = Arc::clone(&outcome);
+    world.runtime.state().before_plugin_record(move |_| {
+        let machine = Machine::new(&home, Some(&user_home), vec![path]);
+        let runtime = Runtime::new(&home, Host::new(Store::open(&home), machine, ports));
+        let result = catalog::exec(
+            &runtime,
+            &World::origin(),
+            catalog::Command::Remove {
+                name: "acme".parse().unwrap(),
+                confirm: true,
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0;
+        *captured.lock().unwrap() = Some(result.map(|_| ()).map_err(|err| err.code().to_owned()));
+    });
+    let result = plugin::exec(
+        &world.runtime,
+        &World::origin(),
+        plugin::Command::Install(plugin::Change {
+            plugin: "acme/notes".parse().unwrap(),
+            version: None,
+            digest: Some(digest),
+            confirm: true,
+        }),
+    )
+    .settle()
+    .0;
+    assert!(result.is_ok());
+    assert_eq!(
+        outcome
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap_err(),
+        "store_lock_reentrant"
+    );
+    assert_eq!(world.server.lock().unwrap().plugins.len(), 1);
+    let snapshot = world.runtime.state().store().read().unwrap();
+    assert!(
+        snapshot
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(snapshot.plugin_installs().all().unwrap().len(), 1);
+}
+
+#[test]
+fn unused_catalog_can_be_removed() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Remove {
+            name: "acme".parse().unwrap(),
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap();
+    assert!(
+        world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .is_none()
+    );
+}

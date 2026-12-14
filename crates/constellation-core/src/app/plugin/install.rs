@@ -40,6 +40,13 @@ pub(super) fn upgrade(ctx: &Ctx<'_>, change: &Change) -> Result<ChangeReport, Er
 
 fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error> {
     let host = ctx.state();
+    // This dedicated process lock covers resolution through Orbit handoff and
+    // recording. It is always acquired before a registry transaction.
+    let _guard = if change.confirm {
+        Some(host.store().catalog_plugin_guard()?)
+    } else {
+        None
+    };
     let plugin = &change.plugin;
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("inspect")?;
@@ -158,6 +165,8 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
     host.tree().remove_tree(&staged)?;
     prune(host, &staged)?;
     handed?;
+    #[cfg(feature = "test-support")]
+    host.plugin_record_checkpoint();
     // Step 6: the record.
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("record")?;

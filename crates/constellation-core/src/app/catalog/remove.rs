@@ -17,6 +17,12 @@ pub(super) fn remove(
         return Err(Error::Builtin);
     }
     let host = ctx.state();
+    // Match install: acquire the handoff lock before registry access.
+    let _guard = if dry_run {
+        None
+    } else {
+        Some(host.store().catalog_plugin_guard()?)
+    };
     let status = list::show(host, name)?;
     let plugins: Vec<String> = host
         .store()
