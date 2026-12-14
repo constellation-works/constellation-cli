@@ -51,7 +51,7 @@ pub struct CatalogObjectGuard {
 /// A guard serializing changes to one managed tool.
 #[derive(Debug)]
 pub struct ToolGuard {
-    _lock: cw_fs::Lock,
+    _lock: Option<cw_fs::Lock>,
 }
 
 /// A store rooted at one data directory.
@@ -59,6 +59,8 @@ pub struct ToolGuard {
 pub struct Store {
     root: PathBuf,
     lock_wait: Duration,
+    #[cfg(feature = "test-support")]
+    bypass_tool_lock: bool,
 }
 
 impl Store {
@@ -69,6 +71,8 @@ impl Store {
         Self {
             root: root.into(),
             lock_wait: DEFAULT_LOCK_WAIT,
+            #[cfg(feature = "test-support")]
+            bypass_tool_lock: false,
         }
     }
 
@@ -77,6 +81,22 @@ impl Store {
     #[must_use]
     pub(crate) fn with_lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = wait;
+        self
+    }
+
+    /// Configure a short lock wait for integration tests.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_test_lock_wait(mut self, wait: Duration) -> Self {
+        self.lock_wait = wait;
+        self
+    }
+
+    /// Deliberately bypass the tool lock to test lock regression detection.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_test_bypassed_tool_lock(mut self) -> Self {
+        self.bypass_tool_lock = true;
         self
     }
 
@@ -135,6 +155,10 @@ impl Store {
     ///
     /// Refuses an unsafe store or a lock that cannot be acquired in time.
     pub fn tool_guard(&self, tool: Tool) -> std::result::Result<ToolGuard, cw_base::Error> {
+        #[cfg(feature = "test-support")]
+        if self.bypass_tool_lock {
+            return Ok(ToolGuard { _lock: None });
+        }
         self.prepare_root()?;
         let lock = cw_fs::Lock::acquire(
             &self.root.join(format!("tool-{}.lock", tool.name())),
@@ -142,7 +166,7 @@ impl Store {
             self.lock_wait,
         )
         .map_err(Error::from)?;
-        Ok(ToolGuard { _lock: lock })
+        Ok(ToolGuard { _lock: Some(lock) })
     }
 
     /// The database, `<root>/registry.db`. Public for the apps, which name it
