@@ -511,13 +511,19 @@ fn check(
         tools.extend(request.tools.iter().copied());
     }
     let tools = rule::listed_tools(tools);
+    let orbit = Orbit::find(host)?;
     for tool in rule::listed_tools(request.tools.iter().copied()) {
-        let status = tool::status(host, tool).map_err(cw_base::Error::from)?;
-        if status.state == ToolState::Absent {
+        let state = if tool == Tool::Orbit {
+            orbit.state
+        } else {
+            tool::status(host, tool)
+                .map_err(cw_base::Error::from)?
+                .state
+        };
+        if state == ToolState::Absent {
             return Err(Error::ToolAbsent { tool });
         }
     }
-    let orbit = Orbit::find(host)?;
     if mode == OrbitMode::Bind {
         orbit.require(role_name)?;
     }
@@ -787,13 +793,19 @@ pub(super) fn resolve_hub(
 /// The Hub's manifest, or one made from the registry when its file is
 /// missing.
 pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
-    if let Some(found) = file::read(host, &hub.path)?
-        && found.workspace.id == hub.id
-    {
+    if let Some(found) = file::read(host, &hub.path)? {
+        if found.workspace.id != hub.id {
+            return Err(Error::HubIdConflict {
+                path: hub.path.clone(),
+                expected: hub.id.clone(),
+                found: found.workspace.id,
+            });
+        }
         return Ok(found);
     }
     let extras = Extras::read(host, &hub.id)?;
-    Ok(Manifest {
+    let snapshot = host.store().read()?;
+    let mut manifest = Manifest {
         schema: MANIFEST_SCHEMA,
         workspace: ManifestWorkspace {
             id: hub.id.clone(),
@@ -812,7 +824,57 @@ pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<
             .collect(),
         nodes: Vec::new(),
         templates: Vec::new(),
-    })
+    };
+    for node in book.members(&hub.id) {
+        let tools: Vec<_> = Extras::of(&snapshot, &node.id)?
+            .tools
+            .iter()
+            .map(|item| item.tool)
+            .collect();
+        let depends_on = book
+            .depends_on(&node.id)
+            .iter()
+            .map(|item| WorkspaceRef {
+                id: item.id.clone(),
+                name: item.name.clone(),
+            })
+            .collect();
+        let entry = file::node_entry(
+            &manifest,
+            &hub.path,
+            file::NodeEntry {
+                id: &node.id,
+                name: &node.name,
+                path: &node.path,
+                remote: &node.remote,
+                branch: &node.branch,
+                tools: &tools,
+                depends_on,
+            },
+        );
+        manifest.nodes.push(entry);
+    }
+    // The registry records template use only as workspace origin pins.
+    for workspace in std::iter::once(hub).chain(book.members(&hub.id)) {
+        if let Some(pin) = &workspace.template
+            && let Ok(name) = pin.template.parse()
+            && let Some(row) = snapshot.templates().get(&name)?
+            && row.digest == pin.digest
+        {
+            file::put_template(
+                &mut manifest.templates,
+                ManifestTemplate {
+                    name: row.name,
+                    kind: row.kind,
+                    source: row.source,
+                    subdir: row.subdir,
+                    revision: row.revision,
+                    digest: row.digest,
+                },
+            );
+        }
+    }
+    Ok(manifest)
 }
 
 /// `text` as an absolute, real place on this machine.

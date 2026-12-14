@@ -13,7 +13,7 @@
 mod find;
 mod install;
 mod list;
-mod orbit;
+pub(crate) mod orbit;
 pub mod rule;
 mod uninstall;
 
