@@ -1036,7 +1036,8 @@ test('a second signal after the overdue polite signal escalates at once and read
 
 // A preload that holds the supervisor between installing its signal handlers
 // and spawning the native command, as a loaded host can. It announces the stop
-// through a file, then blocks the leader for `PAUSE_MS`.
+// through a file, then blocks the leader until the test creates `RELEASE_FILE`,
+// so the hold ends on the test's say-so and not on a wall-clock guess.
 function pausedLeaderPreload(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-pause-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -1047,56 +1048,81 @@ function pausedLeaderPreload(t) {
       "const cp = require('node:child_process');",
       "const fs = require('node:fs');",
       'const original = cp.spawn;',
+      // Block this thread until `file` exists. The deadline only turns a test
+      // that never releases the hold into a failure instead of a hang.
+      'function blockUntil(file, what) {',
+      '  const deadline = Date.now() + 15000;',
+      '  const wait = new Int32Array(new SharedArrayBuffer(4));',
+      '  while (!fs.existsSync(file)) {',
+      "    if (Date.now() >= deadline) throw new Error(what + ' did not happen');",
+      '    Atomics.wait(wait, 0, 0, 2);',
+      '  }',
+      '}',
       'cp.spawn = function (command, ...rest) {',
       '  if (command === process.env.PAUSE_BEFORE) {',
       "    fs.writeFileSync(process.env.PAUSED_FILE, 'paused');",
-      '    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.PAUSE_MS));',
+      "    blockUntil(process.env.RELEASE_FILE, 'the test releasing the supervisor');",
       '  }',
       '  const child = original.call(this, command, ...rest);',
       // Hold the supervisor's ready message until the fixture has installed
       // its trap. A successful spawn alone does not guarantee that.
-      '  if (command === process.env.PAUSE_BEFORE) {',
-      '    const deadline = Date.now() + 2000;',
-      '    const wait = new Int32Array(new SharedArrayBuffer(4));',
-      '    while (!fs.existsSync(process.env.LEADFILE)) {',
-      "      if (Date.now() >= deadline) throw new Error('native trap was not installed');",
-      '      Atomics.wait(wait, 0, 0, 2);',
-      '    }',
-      '  }',
+      '  if (command === process.env.PAUSE_BEFORE) blockUntil(process.env.LEADFILE, \'the native trap being installed\');',
       '  return child;',
       '};',
       '',
     ].join('\n')
   );
-  return { preload, paused: path.join(root, 'paused') };
+  return { preload, paused: path.join(root, 'paused'), release: path.join(root, 'release') };
 }
 
+// Under a loaded host any one step can be late, and the wrapper's deadlines
+// are real time. So the steps below are ordered by files, never by sleeping
+// for a guessed duration, and the grace period is long enough that the native's
+// own few file operations fit inside it however slowly the host schedules them.
+// The one remaining wait is a lower bound, never an upper one.
 test('cancelling while the supervisor is held before spawning the native still ends it politely', async (t) => {
-  // The native records the polite signal, cleans up for a moment, and leaves.
+  const grace = 1500;
+  // The native records the polite signal, then cleans up until the test lets
+  // it finish, and leaves.
   const { root, binary } = fixtureBinary(
     t,
-    'trap \'echo term > "$TERMFILE"; sleep 0.2; exit 0\' TERM INT HUP\necho $$ > "$LEADFILE"\nwhile :; do sleep 0.05; done'
+    'trap \'echo term > "$TERMFILE"; while [ ! -e "$CLEANUPFILE" ]; do sleep 0.02; done; exit 0\' TERM INT HUP\n' +
+      'echo $$ > "$LEADFILE"\nwhile :; do sleep 0.05; done'
   );
-  const { preload, paused } = pausedLeaderPreload(t);
+  const { preload, paused, release } = pausedLeaderPreload(t);
   const termfile = path.join(root, 'term');
   const leadfile = path.join(root, 'lead');
+  const cleanupfile = path.join(root, 'cleanup');
   const started = startWrapper(t, WRAPPER, [], {
     CONSTELLATION_BINARY: binary,
-    CONSTELLATION_WRAPPER_GRACE_MS: '400',
+    CONSTELLATION_WRAPPER_GRACE_MS: String(grace),
     NODE_OPTIONS: `--require ${preload}`,
     PAUSE_BEFORE: binary,
     PAUSED_FILE: paused,
-    // Past the startup bound, so the polite signal goes out before the native exists.
-    PAUSE_MS: '600',
+    RELEASE_FILE: release,
     TERMFILE: termfile,
+    CLEANUPFILE: cleanupfile,
     LEADFILE: leadfile,
   });
   await waitFor('the supervisor to stop before spawning', () => fs.existsSync(paused));
+  const cancelledAt = performance.now();
   started.child.kill('SIGTERM');
-  const out = await started.ended;
+  // Hold past the startup bound, so the polite signal goes out before the
+  // native exists. The wrapper starts that bound after this signal reaches it,
+  // which is no earlier than now: waiting at least `grace` from here only
+  // errs towards a later release.
+  await sleep(grace + 300 - (performance.now() - cancelledAt));
+  assert.equal(readPid(leadfile), null, 'the native does not exist while the supervisor is held');
+  assert.equal(fs.existsSync(termfile), false);
+  fs.writeFileSync(release, 'go');
+  // Readiness arrives late, after the polite signal went out; it is delivered again.
+  await waitFor('the native to see the polite signal', () => fs.existsSync(termfile));
   const lead = readPid(leadfile);
   assert.ok(lead, 'the native started after the startup bound');
-  assert.equal(fs.existsSync(termfile) && fs.readFileSync(termfile, 'utf8').trim(), 'term', 'the native saw the polite signal');
+  assert.equal(fs.readFileSync(termfile, 'utf8').trim(), 'term', 'the native saw the polite signal');
+  assert.ok(isAlive(lead), 'the native is still cleaning up, and nothing has killed it');
+  fs.writeFileSync(cleanupfile, 'done');
+  const out = await started.ended;
   assert.equal(out.signal, null, 'the native left on its own, not by SIGKILL');
   assert.equal(out.code, 0);
   await assertGone(lead);
