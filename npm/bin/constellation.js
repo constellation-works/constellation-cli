@@ -11,6 +11,8 @@ const PKG_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BIN = path.join(PKG_ROOT, 'binaries', 'constellation');
 const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const MAX_TIMER_MS = 2147483647;
+// How often a cancelled group is re-examined for surviving members.
+const POLL_MS = 25;
 
 // Bounded wait between the polite signal and SIGKILL on cancellation.
 function graceMs() {
@@ -30,13 +32,14 @@ let current = null;
 let cancelledBy = null;
 
 // The group leader the wrapper actually spawns. It runs the job as its own
-// child inside the leader's group and reports on fd 3, a pipe the job and its
-// descendants inherit. It then stays alive, unreaped, until the wrapper sweeps
-// the group, so the group identity is never released before the sweep.
+// child inside the leader's group and reports on fd 3, a pipe only the leader
+// holds. It then stays alive, unreaped, until the wrapper sweeps the group, so
+// the group identity is never released before the sweep.
 //   "ready\n"     the job is started and this leader catches the group signals
 //   "<json>\n"    how the job ended: {code, signal} or {error}
-// The wrapper sees EOF on fd 3 once the job and every descendant that kept the
-// pipe are gone, which is how survival of the group is probed.
+// The pipe carries these reports only. It says nothing about the rest of the
+// group: a descendant keeps its group without holding any descriptor, so the
+// wrapper finds surviving members in the process table instead.
 function groupLeader() {
   const fs = require('node:fs');
   const { spawn } = require('node:child_process');
@@ -51,7 +54,7 @@ function groupLeader() {
   };
   // Group signals reach this leader too; the job decides how to react.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
-  const child = spawn(command, args, { stdio: ['inherit', 'inherit', 'inherit', 3] });
+  const child = spawn(command, args, { stdio: 'inherit' });
   let reported = false;
   const report = (outcome) => {
     if (reported) return;
@@ -85,7 +88,7 @@ function signalGroup(pgid, signal) {
   }
 }
 
-// The process table as {pid, ppid, pgid} entries, or [] when it cannot be read.
+// The process table as {pid, ppid, pgid, zombie} entries, or [] when it cannot be read.
 function processTable() {
   try {
     if (fs.existsSync('/proc/self/stat')) {
@@ -95,23 +98,38 @@ function processTable() {
         try {
           // "pid (comm) state ppid pgrp ...": comm may hold spaces and parentheses.
           const stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
-          const [, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-          table.push({ pid: Number(name), ppid: Number(ppid), pgid: Number(pgid) });
+          const [state, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+          table.push({ pid: Number(name), ppid: Number(ppid), pgid: Number(pgid), zombie: state === 'Z' });
         } catch {
           // The process ended while the table was read.
         }
       }
       return table;
     }
-    const listing = execFileSync('/bin/ps', ['-Ao', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 2000 });
+    const listing = execFileSync('/bin/ps', ['-Ao', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8', timeout: 2000 });
     return listing
       .split('\n')
-      .map((line) => line.trim().split(/\s+/).map(Number))
-      .filter((fields) => fields.length === 3 && fields.every(Number.isInteger))
-      .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+      .map((line) => line.trim().split(/\s+/))
+      .filter((fields) => fields.length === 4 && fields.slice(0, 3).every((field) => /^\d+$/.test(field)))
+      .map(([pid, ppid, pgid, state]) => ({
+        pid: Number(pid),
+        ppid: Number(ppid),
+        pgid: Number(pgid),
+        zombie: state.startsWith('Z'),
+      }));
   } catch {
     return [];
   }
+}
+
+// Whether any process other than the leader is still a live member of the
+// leader's group. A zombie is gone for this purpose. A table that cannot be
+// read (it always holds the leader itself) counts as survival, so the grace
+// period still bounds the wait.
+function groupHasMembers(leaderPid) {
+  const table = processTable();
+  if (table.length === 0) return true;
+  return table.some((entry) => entry.pgid === leaderPid && entry.pid !== leaderPid && !entry.zombie);
 }
 
 // The native CLI runs its own work in subordinate process groups (cw-supervise
@@ -190,10 +208,10 @@ function supervise(command, args) {
       ready: false, // the leader catches group signals
       held: null, // a cancellation signal waiting for the leader to be ready
       outcome: null, // how the job ended, as the leader reported it
-      drained: false, // nothing but the leader holds the group any more
       cancelling: false,
       swept: false,
       killTimer: null,
+      pollTimer: null, // the next look for surviving group members
     };
 
     // SIGKILL the group, which includes the unreaped leader, and on
@@ -206,12 +224,18 @@ function supervise(command, args) {
       if (job.swept || job.exited || child.pid === undefined) return;
       job.swept = true;
       clearTimeout(job.killTimer);
+      clearTimeout(job.pollTimer);
       killJob(child.pid, job.cancelling);
     };
-    // Once the job has ended: sweep at once, or on cancellation wait for the
-    // rest of the group to leave within the grace period.
+    // Once the job has ended: sweep at once, or on cancellation wait, within
+    // the grace period, until no member but the leader is left in the group.
+    // Members are looked up in the process table, not inferred from a pipe,
+    // because a descendant stays in the group whatever it holds open.
     const settle = () => {
-      if (job.outcome && (!job.cancelling || job.drained)) sweep();
+      clearTimeout(job.pollTimer);
+      if (!job.outcome || job.swept || job.exited) return;
+      if (!job.cancelling || !groupHasMembers(child.pid)) sweep();
+      else job.pollTimer = setTimeout(settle, POLL_MS);
     };
 
     job.cancel = (signal) => {
@@ -253,18 +277,14 @@ function supervise(command, args) {
           buffered = buffered.slice(at + 1);
         }
       });
-      const drained = () => {
-        job.drained = true;
-        settle();
-      };
-      lines.on('end', drained);
-      lines.on('close', drained);
-      lines.on('error', drained);
+      // The reports are all this pipe carries; its end says nothing about the group.
+      lines.on('error', () => {});
     }
 
     child.on('error', (err) => {
       if (child.pid !== undefined) return;
       clearTimeout(job.killTimer);
+      clearTimeout(job.pollTimer);
       current = null;
       resolve({ error: err });
     });
@@ -273,6 +293,7 @@ function supervise(command, args) {
       // Reaped: the id is released, so nothing below may signal it.
       job.exited = true;
       clearTimeout(job.killTimer);
+      clearTimeout(job.pollTimer);
       current = null;
       const { outcome } = job;
       if (outcome && outcome.error) resolve({ error: new Error(outcome.error) });

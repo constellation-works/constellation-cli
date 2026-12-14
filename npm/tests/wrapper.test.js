@@ -541,6 +541,72 @@ test('native cleanup that finishes inside the grace period keeps the native stat
   await assertGone(pids.lead, pids.work, pids.grand);
 });
 
+test('a same-group descendant without the supervisor descriptor finishes its cleanup after the native child exits', async (t) => {
+  // The native child leaves on SIGTERM with code 7 at once. Its same-group
+  // child has only the three standard descriptors and needs 250 ms of cleanup.
+  const { root, binary } = fixtureBinary(
+    t,
+    [
+      '(trap \'sleep 0.25; echo cleaned > "$DONEFILE"; exit 0\' TERM; echo ready > "$READYFILE"; while :; do sleep 0.05; done) </dev/null >/dev/null 2>&1 3>&- &',
+      'trap \'exit 7\' TERM',
+      'while [ ! -e "$READYFILE" ]; do sleep 0.02; done',
+      'echo started > "$STARTFILE"',
+      'while :; do sleep 0.05; done',
+    ].join('\n')
+  );
+  const files = { ready: path.join(root, 'ready'), start: path.join(root, 'start'), done: path.join(root, 'done') };
+  const { child, ended } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    CONSTELLATION_WRAPPER_GRACE_MS: '3000',
+    READYFILE: files.ready,
+    STARTFILE: files.start,
+    DONEFILE: files.done,
+  });
+  await waitFor('native child started', () => fs.existsSync(files.start));
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.code, 7, 'the native status is kept');
+  assert.equal(fs.readFileSync(files.done, 'utf8'), 'cleaned\n', 'cleanup was not cut short by the sweep');
+});
+
+test('a same-group descendant that outlasts the grace period is killed at the deadline', async (t) => {
+  const { root, binary } = fixtureBinary(
+    t,
+    [
+      '(trap \'sleep 30; echo cleaned > "$DONEFILE"\' TERM; echo ready > "$READYFILE"; while :; do sleep 0.05; done) </dev/null >/dev/null 2>&1 3>&- &',
+      'echo $! > "$PIDFILE"',
+      'trap \'exit 7\' TERM',
+      'while [ ! -e "$READYFILE" ]; do sleep 0.02; done',
+      'echo started > "$STARTFILE"',
+      'while :; do sleep 0.05; done',
+    ].join('\n')
+  );
+  const files = {
+    ready: path.join(root, 'ready'),
+    start: path.join(root, 'start'),
+    done: path.join(root, 'done'),
+    pid: path.join(root, 'pid'),
+  };
+  const { child, ended } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    CONSTELLATION_WRAPPER_GRACE_MS: '600',
+    READYFILE: files.ready,
+    STARTFILE: files.start,
+    DONEFILE: files.done,
+    PIDFILE: files.pid,
+  });
+  await waitFor('native child started', () => fs.existsSync(files.start));
+  const member = await waitFor('member pid', () => readPid(files.pid));
+  const started = Date.now();
+  child.kill('SIGTERM');
+  await ended;
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 550, `the member kept its grace period (${elapsed} ms)`);
+  assert.ok(elapsed < 5000, 'escalation is bounded');
+  assert.equal(fs.existsSync(files.done), false);
+  await assertGone(member);
+});
+
 test('cancelling during the lazy install reaches the installer and its descendants', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-lazy-cancel-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -606,14 +672,14 @@ async function clockWrapper(grace, processes = []) {
   child.pid = 42;
   const lines = new EventEmitter();
   child.stdio = [null, null, null, lines];
-  // The process table the wrapper reads: [pid, ppid, pgid] per process.
+  // The process table the wrapper reads: [pid, ppid, pgid, state = 'S'] per process.
   const fakeFs = Object.create(fs);
   fakeFs.existsSync = (file) => file === '/proc/self/stat' || fs.existsSync(file);
   fakeFs.readdirSync = (dir, ...rest) =>
     dir === '/proc' ? processes.map(([pid]) => String(pid)) : fs.readdirSync(dir, ...rest);
   fakeFs.readFileSync = (file, ...rest) => {
     const entry = processes.find(([pid]) => `/proc/${pid}/stat` === file);
-    return entry ? `${entry[0]} (fake (job) x) S ${entry[1]} ${entry[2]} 0 0` : fs.readFileSync(file, ...rest);
+    return entry ? `${entry[0]} (fake (job) x) ${entry[3] || 'S'} ${entry[1]} ${entry[2]} 0 0` : fs.readFileSync(file, ...rest);
   };
   const timers = new Map();
   let nextId = 0;
@@ -636,8 +702,10 @@ async function clockWrapper(grace, processes = []) {
     cancel: () => fakeProcess.emit('SIGTERM'),
     // The job ended; the leader is still alive and holds the group identity.
     ended: (code, signal) => lines.emit('data', Buffer.from(`${JSON.stringify({ code, signal })}\n`)),
-    // Every other member of the group has gone.
-    drained: () => lines.emit('end'),
+    // The pipe to the leader reaches EOF. It says nothing about group membership.
+    pipeClosed: () => lines.emit('end'),
+    // The process table the wrapper reads; entries may be removed as members leave.
+    processes,
     // The leader is reaped by the wrapper's process; its id is free to be reused.
     reap: async (code, signal) => {
       reaped = true;
@@ -672,19 +740,17 @@ test('a normal exit sweeps the group before the leader is reaped and keeps the n
 });
 
 test('the wrapper ends like the job after the sweep', async () => {
-  const clock = await clockWrapper('400');
+  const clock = await clockWrapper('400', [[42, 1, 42]]);
   clock.cancel();
   clock.ended(null, 'SIGTERM');
-  clock.drained();
   await clock.reap(null, 'SIGKILL');
   assert.deepEqual(clock.selfSignals.map((entry) => entry.signal), ['SIGTERM']);
 });
 
 test('cancellation sweeps within the grace period and signals nothing after the reap', async () => {
-  const clock = await clockWrapper('400');
+  const clock = await clockWrapper('400', [[42, 1, 42]]); // nothing but the leader survives the polite signal
   clock.cancel();
   clock.ended(null, 'SIGTERM');
-  clock.drained(); // nothing else survives the polite signal
   assert.deepEqual(clock.signals.map((entry) => [entry.signal, entry.afterReap]), [
     ['SIGTERM', false],
     ['SIGKILL', false],
@@ -704,7 +770,7 @@ test('a leader reaped on its own is never signalled afterwards', async () => {
 });
 
 test('late job exit keeps the original cancellation deadline', async () => {
-  const clock = await clockWrapper('400');
+  const clock = await clockWrapper('400', [[42, 1, 42], [44, 42, 42]]);
   clock.cancel();
   clock.advance(350);
   clock.ended(null, 'SIGTERM'); // the group still has other members
@@ -716,8 +782,55 @@ test('late job exit keeps the original cancellation deadline', async () => {
   assert.equal(sigkills(clock).length, 1);
 });
 
+test('a surviving group member without the pipe keeps its grace, whatever the pipe does', async () => {
+  const clock = await clockWrapper('1000', [[42, 1, 42], [44, 1, 42]]); // 44: same group, no fd 3
+  clock.cancel();
+  clock.ended(7, null); // the native job is gone; 44 is still cleaning up
+  clock.pipeClosed(); // EOF does not mean the group is empty
+  clock.advance(900);
+  assert.equal(sigkills(clock).length, 0, 'the member is not killed while the grace period runs');
+  clock.advance(999);
+  assert.equal(sigkills(clock).length, 0);
+  clock.advance(1000);
+  assert.deepEqual(sigkills(clock), [{ pid: -42, signal: 'SIGKILL', at: 1000, afterReap: false }]);
+  await clock.reap(null, 'SIGKILL');
+  assert.equal(clock.signals.length, 2, 'SIGTERM and one SIGKILL, nothing after the reap');
+  assert.deepEqual(clock.exits, [7]);
+});
+
+test('the sweep follows the last surviving member out of the group before the deadline', async () => {
+  const clock = await clockWrapper('1000', [[42, 1, 42], [44, 1, 42], [45, 1, 42]]);
+  clock.cancel();
+  clock.ended(7, null);
+  clock.advance(300);
+  clock.processes.splice(1, 1); // 44 finishes its cleanup; 45 remains
+  clock.advance(400);
+  assert.equal(sigkills(clock).length, 0);
+  clock.processes.splice(1, 1); // 45 leaves too
+  clock.advance(500);
+  assert.equal(sigkills(clock).length, 1);
+  assert.ok(sigkills(clock)[0].at < 1000, 'swept as soon as the group emptied, not at the deadline');
+});
+
+test('a zombie is not a surviving member', async () => {
+  const clock = await clockWrapper('1000', [[42, 1, 42], [44, 1, 42, 'Z']]);
+  clock.cancel();
+  clock.ended(7, null);
+  assert.deepEqual(sigkills(clock), [{ pid: -42, signal: 'SIGKILL', at: 0, afterReap: false }]);
+});
+
+test('a process table that cannot be read does not prove the group empty', async () => {
+  const clock = await clockWrapper('1000', []); // unreadable: the leader itself is missing
+  clock.cancel();
+  clock.ended(7, null);
+  clock.advance(999);
+  assert.equal(sigkills(clock).length, 0);
+  clock.advance(1000);
+  assert.equal(sigkills(clock).length, 1);
+});
+
 test('out-of-range cancellation grace falls back to five seconds', async () => {
-  const clock = await clockWrapper('2147483648');
+  const clock = await clockWrapper('2147483648', [[42, 1, 42], [44, 42, 42]]);
   clock.cancel();
   clock.advance(350);
   clock.ended(null, 'SIGTERM');
