@@ -68,7 +68,10 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
 | `plugin_installed` | Another version is installed | Use `plugin upgrade` |
 | `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |
-| `orbit_failed` | Orbit refused or failed a command; a Hub or node stays `pending` with its id | Show the user Orbit's error; once what it names is fixed (often the base branch), re-run the same command |
+| `orbit_failed` | Orbit refused or failed a command. A newly reserved Hub or node stays `pending` with its id; an interrupted retry preserves the existing row's state, which may be `ready` | Show the user Orbit's error; once what it names is fixed (often the base branch), re-run the same command |
+
+Successful Hub or node setup marks the row `ready` when it has an Orbit binding. Without a binding it remains `pending` until a later setup binds it; for example, a new workspace set up with `--without-orbit` is `pending`.
+
 ## Hubs and nodes
 
 - The Hub and node Orbit commands a scoped run prints name the registry with `--root '<registry>'`. Orbit takes its root from `--root` first, then from the shell's `ORBIT_ROOT`, which may name another directory, and otherwise from its home default, `~/.orbit`.

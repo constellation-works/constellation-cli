@@ -308,14 +308,14 @@ constellation hub remove workshop --confirm
 **What `hub init` does, in order.** Each step is skipped when its result already exists.
 
 1. Check everything that could refuse: the name and path are free, the template is registered and its snapshot matches its digest, each named tool is installed, and Orbit is installed and initialised unless `--without-orbit` is given. Stop here before writing anything.
-2. Make the Constellation id and reserve the id, name and path in the registry as a `pending` row.
+2. For a new Hub, make the Constellation id and reserve the id, name and path in the registry as a `pending` row. A retry preserves the existing row's state.
 3. Create the directory, run `git init`, and copy the [template](#templates) snapshot.
 4. Write `constellation.toml` with the id, and the generated block of `INDEX.md`. From this step the Hub is identified.
 5. Bind Orbit: adopt the Orbit workspace at this path, or run `orbit workspace init --name <name> --base-branch <branch>`. From this step the Hub is operational.
 6. For each tool, do what the [workspace table](#what---tool-does-in-a-workspace) says.
-7. Mark the row `ready` and print what was written and what remains.
+7. Mark the row `ready` if it has an Orbit binding, or `pending` if it does not, and print what was written and what remains.
 
-Identity is written at step 4 and Orbit is bound at step 5, so a failure in Orbit never costs the Hub its id. The command never commits. The user reviews the tree first, as the template's own `init.sh` does.
+Identity is written at step 4 and Orbit is bound at step 5, so a failure in Orbit never costs the Hub its id. An interruption before the final state write leaves a new reservation `pending`; a retry of an existing `ready` row can leave it `ready`. A successful run without a binding, such as a new Hub set up with `--without-orbit`, remains `pending` until a later setup binds it. The command never commits. The user reviews the tree first, as the template's own `init.sh` does.
 
 **The built-in template, `constellation-hub`.**
 
@@ -888,8 +888,8 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | Situation | Behaviour |
 |---|---|
 | The same command run twice | The second run reports `unchanged` for each step and exits 0 |
-| A step fails part-way | The row stays `pending`. Completed steps are kept. The error names the step and the command to re-run |
-| Re-running after a failure | Steps already true are skipped. The rest run. The row becomes `ready` |
+| A step fails part-way | A new reservation stays `pending`; a retry preserves the existing row's state until the final state write, so it may stay `ready`. Completed steps are kept. The error names the step and the command to re-run |
+| Re-running after a failure | Steps already true are skipped. The rest run. On success the row is `ready` if it has an Orbit binding, otherwise `pending` |
 | Re-running a `pending` command with different flags | The new flag values are applied. Name and path must match the row, or the command is refused |
 | Abandoning a failed setup | `hub remove <name> --confirm` drops the row. Files already written stay for the user to delete |
 | The name is taken | Refused at step 1, naming the workspace that holds it |
