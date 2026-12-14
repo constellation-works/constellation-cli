@@ -15,28 +15,28 @@ set `CONSTELLATION_BINARY` to its absolute path.
 
 The wrapper runs the native executable (and the lazy installer) in its own
 process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
-that whole group; anything still running after a 5 second grace period gets
-`SIGKILL`. A signal that arrives before the supervisor reports it is ready is
-held and sent as soon as it is ready, or after one grace period if readiness is
-overdue. If the native executable did not exist yet when that overdue signal
-went out, the signal is sent again once the supervisor reports ready, so the
-native executable always receives a polite signal. The `SIGKILL` deadline runs
-from the polite signal the native executable received, so it is never the first
-one sent; a first signal therefore ends the invocation within one grace period
-after the native executable is running, or at most three grace periods after the
-signal when startup is overdue. A second signal sent to the wrapper skips the
-wait and sends `SIGKILL` at once, still after any held polite signal (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
-milliseconds from 0 through 2147483647; invalid or out-of-range values fall
-back to 5000). That `SIGKILL` also ends processes the native executable
-started in process groups of their own, found through their parents while it
-still lives, so ending it early cannot leave them behind.
-Processes left
-behind by a finished invocation are killed before the wrapper exits. The group
-is led by a small supervising Node process that stays unreaped until that sweep
-is done, so the wrapper never signals a group whose leader it already reaped.
-After the native executable has ended on cancellation, the wrapper keeps the
-grace period for any other process still in the group, whatever descriptors it
-holds, and looks for them in the process table (`/proc`, or `ps` where there
-is none). It sweeps as soon as only the supervisor is left, and otherwise at
-the end of the grace period. The wrapper exits with the native exit code, or by
-the signal that ended it.
+that whole group. On cancellation, the wrapper waits up to a 5 second grace
+period before escalating to `SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to
+a decimal integer number of milliseconds from 0 through 2147483647; invalid or
+out-of-range values fall back to 5000). A signal that arrives before the
+supervisor reports it is ready is held and sent as soon as it is ready, or
+after one grace period if readiness is overdue. If the native executable did
+not exist yet when that overdue signal went out, the signal is sent again once
+the supervisor reports ready. The `SIGKILL` deadline runs from the polite
+signal the native executable received, so it is never the first one sent; a
+first signal therefore ends the invocation within one grace period after the
+native executable is running, or at most three grace periods after the signal
+when startup is overdue. A second signal sent to the wrapper skips the wait and
+escalates at once, still sending any held polite signal first.
+
+After the native executable ends on cancellation, the wrapper keeps the grace
+period for any other process still in its group, whatever descriptors it
+holds, and looks for them in the process table (`/proc`, or `ps` where there is
+none). It sweeps as soon as only the supervisor is observed, or at the end of
+the grace period. At a cancellation sweep, it tries to find descendants that
+run in their own process groups and signal them first, then signals the native
+job's group last while its supervisor is unreaped. This cleanup is best effort:
+descendants can be missed if the process table cannot be read or their parent
+links have already been lost, and a failed signal to a subordinate process or
+group does not confirm that it exited. The wrapper exits with the native exit
+code, or by the signal that ended it.
