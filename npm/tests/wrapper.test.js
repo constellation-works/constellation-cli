@@ -960,3 +960,103 @@ test('a leader reaped before readiness leaves no timer that signals its group', 
   clock.advance(10000);
   assert.deepEqual(clock.signals, []);
 });
+
+test('a job that starts after the overdue polite signal still receives it before any SIGKILL', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42]], { ready: false }); // only the leader exists
+  clock.cancel();
+  clock.advance(400);
+  assert.deepEqual(clock.signals.map((entry) => [entry.signal, entry.at]), [['SIGTERM', 400]]);
+  clock.processes.push([43, 42, 42]); // the job starts, then the leader reports ready
+  clock.advance(450);
+  clock.ready();
+  assert.deepEqual(
+    clock.signals.map((entry) => [entry.signal, entry.at]),
+    [['SIGTERM', 400], ['SIGTERM', 450]],
+    'the polite signal is repeated once the job exists'
+  );
+  clock.advance(849);
+  assert.equal(sigkills(clock).length, 0, 'the job keeps a full grace period from the signal it received');
+  clock.advance(850);
+  assert.deepEqual(sigkills(clock).map((entry) => entry.at), [850]);
+  await clock.reap(null, 'SIGKILL');
+  clock.advance(10000);
+  assert.equal(clock.signals.length, 3);
+});
+
+test('a job already in the group at the overdue polite signal is not signalled twice', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42], [43, 42, 42]], { ready: false });
+  clock.cancel();
+  clock.advance(400);
+  clock.ready();
+  assert.deepEqual(clock.signals.map((entry) => entry.signal), ['SIGTERM']);
+  clock.advance(800);
+  assert.deepEqual(sigkills(clock).map((entry) => entry.at), [800]);
+});
+
+test('a second signal after the overdue polite signal escalates at once and ready adds nothing', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42]], { ready: false });
+  clock.cancel();
+  clock.advance(400);
+  clock.cancel();
+  assert.deepEqual(clock.signals.map((entry) => entry.signal), ['SIGTERM', 'SIGKILL']);
+  clock.ready();
+  clock.advance(10000);
+  assert.equal(clock.signals.length, 2);
+});
+
+// A preload that holds the supervisor between installing its signal handlers
+// and spawning the native command, as a loaded host can. It announces the stop
+// through a file, then blocks the leader for `PAUSE_MS`.
+function pausedLeaderPreload(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-pause-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const preload = path.join(root, 'pause.js');
+  fs.writeFileSync(
+    preload,
+    [
+      "const cp = require('node:child_process');",
+      "const fs = require('node:fs');",
+      'const original = cp.spawn;',
+      'cp.spawn = function (command, ...rest) {',
+      '  if (command === process.env.PAUSE_BEFORE) {',
+      "    fs.writeFileSync(process.env.PAUSED_FILE, 'paused');",
+      '    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.PAUSE_MS));',
+      '  }',
+      '  return original.call(this, command, ...rest);',
+      '};',
+      '',
+    ].join('\n')
+  );
+  return { preload, paused: path.join(root, 'paused') };
+}
+
+test('cancelling while the supervisor is held before spawning the native still ends it politely', async (t) => {
+  // The native records the polite signal, cleans up for a moment, and leaves.
+  const { root, binary } = fixtureBinary(
+    t,
+    'trap \'echo term > "$TERMFILE"; sleep 0.2; exit 0\' TERM INT HUP\necho $$ > "$LEADFILE"\nwhile :; do sleep 0.05; done'
+  );
+  const { preload, paused } = pausedLeaderPreload(t);
+  const termfile = path.join(root, 'term');
+  const leadfile = path.join(root, 'lead');
+  const started = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    CONSTELLATION_WRAPPER_GRACE_MS: '400',
+    NODE_OPTIONS: `--require ${preload}`,
+    PAUSE_BEFORE: binary,
+    PAUSED_FILE: paused,
+    // Past the startup bound, so the polite signal goes out before the native exists.
+    PAUSE_MS: '700',
+    TERMFILE: termfile,
+    LEADFILE: leadfile,
+  });
+  await waitFor('the supervisor to stop before spawning', () => fs.existsSync(paused));
+  started.child.kill('SIGTERM');
+  const out = await started.ended;
+  const lead = readPid(leadfile);
+  assert.ok(lead, 'the native started after the startup bound');
+  assert.equal(fs.existsSync(termfile) && fs.readFileSync(termfile, 'utf8').trim(), 'term', 'the native saw the polite signal');
+  assert.equal(out.signal, null, 'the native left on its own, not by SIGKILL');
+  assert.equal(out.code, 0);
+  await assertGone(lead);
+});

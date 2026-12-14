@@ -18,8 +18,14 @@ process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
 that whole group; anything still running after a 5 second grace period gets
 `SIGKILL`. A signal that arrives before the supervisor reports it is ready is
 held and sent as soon as it is ready, or after one grace period if readiness is
-overdue; the `SIGKILL` deadline always runs from that polite signal, so it is
-never the first one sent (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
+overdue. If the native executable did not exist yet when that overdue signal
+went out, the signal is sent again once the supervisor reports ready, so the
+native executable always receives a polite signal. The `SIGKILL` deadline runs
+from the polite signal the native executable received, so it is never the first
+one sent; a first signal therefore ends the invocation within one grace period
+after the native executable is running, or at most three grace periods after the
+signal when startup is overdue. A second signal sent to the wrapper skips the
+wait and sends `SIGKILL` at once, still after any held polite signal (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
 milliseconds from 0 through 2147483647; invalid or out-of-range values fall
 back to 5000). That `SIGKILL` also ends processes the native executable
 started in process groups of their own, found through their parents while it
