@@ -171,7 +171,7 @@ impl Fixture {
                 ),
             ],
         );
-        let home = self.elsewhere("digest-home/x").with_file_name("");
+        let home = self.elsewhere("digest-home");
         let output = self.ok(&[
             "--root",
             home.to_str().unwrap(),

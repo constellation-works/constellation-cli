@@ -32,17 +32,19 @@ pub(super) fn add(
     }
     let url = rule::git_url(url).to_owned();
     let host = ctx.state();
+    let existing = host.store().read_before_write()?.catalogs().get(&name)?;
+    if let Some(row) = &existing
+        && rule::git_url(&row.url) != url
+    {
+        return Err(Error::Exists {
+            name,
+            url: row.url.clone(),
+        });
+    }
     if dry_run {
         return check(host, name, url);
     }
-    let existing = host.store().read_before_write()?.catalogs().get(&name)?;
-    if let Some(row) = &existing {
-        if rule::git_url(&row.url) != url {
-            return Err(Error::Exists {
-                name,
-                url: row.url.clone(),
-            });
-        }
+    if existing.is_some() {
         let status = super::list::show(host, &name)?;
         if let (CatalogState::Fetched, Some(contents)) = (status.state, status.contents) {
             return Ok(AddReport {

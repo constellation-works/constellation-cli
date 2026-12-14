@@ -143,6 +143,53 @@ fn a_catalog_is_added_from_what_was_fetched_and_rejects_unknown_fields() {
 }
 
 #[test]
+fn a_dry_run_refuses_a_name_added_from_another_address() {
+    let world = World::new();
+    let repository = &world.fakes.repository;
+    let source = repository.publish("https://example.com/acme/notes.git", &plugin_root());
+    let digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    repository.publish(
+        URL,
+        &[
+            (
+                "catalog.toml",
+                b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+                false,
+            ),
+            (
+                "plugins/notes.toml",
+                entry(digest, &source).as_bytes(),
+                false,
+            ),
+        ],
+    );
+
+    let added = add(&world, false);
+    assert_eq!(added.result, AddResult::Added);
+
+    for dry_run in [false, true] {
+        let refused = catalog::exec(
+            &world.runtime,
+            &World::origin(),
+            catalog::Command::Add {
+                name: "acme".parse().unwrap(),
+                url: String::from("https://b.example/plugins.git"),
+                dry_run,
+            },
+        );
+        assert_eq!(
+            refused.settle().0.unwrap_err().code(),
+            "catalog_exists",
+            "dry_run = {dry_run}"
+        );
+    }
+
+    // The same address still checks on a dry run: the Unchanged shortcut
+    // stays on the real path.
+    assert_eq!(add(&world, true).result, AddResult::Checked);
+}
+
+#[test]
 fn a_bare_name_means_the_official_catalog() {
     let bare: PluginRef = "notes".parse().unwrap();
     assert_eq!(bare.to_string(), "official/notes");
