@@ -86,7 +86,7 @@ impl Ord for Version {
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
-                (Some(mine), Some(theirs)) => mine.cmp(theirs),
+                (Some(mine), Some(theirs)) => compare_pre_release(mine, theirs),
             })
     }
 }
@@ -114,3 +114,33 @@ impl<'de> Deserialize<'de> for Version {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("'{0}' is not a release version: expected MAJOR.MINOR.PATCH, such as 0.60.0")]
 pub struct BadVersion(pub String);
+
+fn compare_pre_release(left: &str, right: &str) -> Ordering {
+    let mut left_identifiers = left.split('.');
+    let mut right_identifiers = right.split('.');
+    loop {
+        match (left_identifiers.next(), right_identifiers.next()) {
+            (Some(left_identifier), Some(right_identifier)) => {
+                let left_numeric = !left_identifier.is_empty()
+                    && left_identifier.bytes().all(|byte| byte.is_ascii_digit());
+                let right_numeric = !right_identifier.is_empty()
+                    && right_identifier.bytes().all(|byte| byte.is_ascii_digit());
+                let ordering = match (left_numeric, right_numeric) {
+                    (true, true) => left_identifier
+                        .len()
+                        .cmp(&right_identifier.len())
+                        .then_with(|| left_identifier.cmp(right_identifier)),
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => left_identifier.cmp(right_identifier),
+                };
+                if ordering != Ordering::Equal {
+                    return ordering;
+                }
+            }
+            (Some(_), None) => return Ordering::Greater,
+            (None, Some(_)) => return Ordering::Less,
+            (None, None) => return Ordering::Equal,
+        }
+    }
+}
