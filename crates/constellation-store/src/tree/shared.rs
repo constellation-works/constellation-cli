@@ -365,8 +365,17 @@ fn reconcile_tmp_record(
     if !is_valid_stage_name(&staged_name) {
         return Ok(());
     }
-    let Ok(lstat) = fs::symlink_metadata(tmp_path) else {
-        return Ok(());
+    let lstat = match tmp_metadata(tmp_path, "initial") {
+        Ok(meta) => meta,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving unreadable temporary stage record"
+            );
+            return Ok(());
+        }
     };
     // A writer creates the file empty and locks it before writing, so an
     // empty file may belong to a live writer that has not locked it yet.
@@ -374,12 +383,57 @@ fn reconcile_tmp_record(
         tracing::warn!(path = %tmp_path.display(), "preserving unowned temporary stage record");
         return Ok(());
     }
-    let Ok(tmp_file) = fs::OpenOptions::new().read(true).write(true).open(tmp_path) else {
-        tracing::warn!(path = %tmp_path.display(), "preserving unreadable temporary stage record");
-        return Ok(());
+    let tmp_file = match fs::OpenOptions::new().read(true).write(true).open(tmp_path) {
+        Ok(file) => file,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving unreadable temporary stage record"
+            );
+            return Ok(());
+        }
     };
-    // A held lock means a live writer; an unknown state is kept too.
-    if tmp_file.try_lock().is_err() || !same_regular_file(tmp_path, &tmp_file) {
+    match tmp_lock(&tmp_file) {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Ok(()),
+        Err(TryLockError::Error(source)) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving temporary stage record with unknown liveness"
+            );
+            return Ok(());
+        }
+    }
+    let path_meta = match tmp_metadata(tmp_path, "identity") {
+        Ok(meta) => meta,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving unreadable temporary stage record"
+            );
+            return Ok(());
+        }
+    };
+    let tmp_meta = match tmp_file_metadata(&tmp_file, "file") {
+        Ok(meta) => meta,
+        Err(source) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving unreadable temporary stage record"
+            );
+            return Ok(());
+        }
+    };
+    if !path_meta.file_type().is_file()
+        || path_meta.dev() != tmp_meta.dev()
+        || path_meta.ino() != tmp_meta.ino()
+    {
         return Ok(());
     }
     let Some(record) = read_stage_record(tmp_path, &tmp_file) else {
@@ -396,30 +450,98 @@ fn reconcile_tmp_record(
         );
         return Ok(());
     }
-    let Ok(tmp_meta) = tmp_file.metadata() else {
-        return Ok(());
+    let tmp_meta = match tmp_file_metadata(&tmp_file, "file_final") {
+        Ok(meta) => meta,
+        Err(source) => {
+            tracing::warn!(
+                path = %tmp_path.display(),
+                error = %source,
+                "preserving unreadable temporary stage record"
+            );
+            return Ok(());
+        }
     };
     let committed = journal.join(format!("{token}{STAGE_RECORD_SUFFIX}"));
-    let owned = match fs::symlink_metadata(&committed) {
+    let owned = match tmp_metadata(&committed, "committed") {
         Ok(meta) => {
             meta.file_type().is_file()
                 && meta.dev() == tmp_meta.dev()
                 && meta.ino() == tmp_meta.ino()
         }
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            tmp_meta.nlink() == 1
-                && matches!(
-                    fs::symlink_metadata(target.dir.join(&staged_name)),
-                    Err(ref source) if source.kind() == io::ErrorKind::NotFound
-                )
+            if tmp_meta.nlink() != 1 {
+                false
+            } else {
+                let staged = target.dir.join(&staged_name);
+                match tmp_metadata(&staged, "staged") {
+                    Ok(_) => false,
+                    Err(source) if source.kind() == io::ErrorKind::NotFound => true,
+                    Err(source) => {
+                        tracing::warn!(
+                            path = %staged.display(),
+                            record = %tmp_path.display(),
+                            error = %source,
+                            "preserving temporary stage record with unreachable stage path"
+                        );
+                        return Ok(());
+                    }
+                }
+            }
         }
-        Err(_) => false,
+        Err(source) => {
+            tracing::warn!(
+                path = %committed.display(),
+                record = %tmp_path.display(),
+                error = %source,
+                "preserving temporary stage record with unreachable committed path"
+            );
+            return Ok(());
+        }
     };
     if !owned {
         tracing::warn!(path = %tmp_path.display(), "preserving ambiguous temporary stage record");
         return Ok(());
     }
     remove_if_present(tmp_path)
+}
+
+// Test-only injection keeps races deterministic without affecting other threads.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TMP_FAILURE: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn tmp_metadata(path: &Path, operation: &'static str) -> io::Result<fs::Metadata> {
+    #[cfg(test)]
+    if operation == "initial" && TMP_FAILURE.with(|failure| failure.get() == Some("missing")) {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
+    #[cfg(test)]
+    if TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
+        return Err(io::Error::other("injected inspection failure"));
+    }
+    let _ = operation;
+    fs::symlink_metadata(path)
+}
+
+fn tmp_file_metadata(file: &fs::File, operation: &str) -> io::Result<fs::Metadata> {
+    #[cfg(test)]
+    if TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
+        return Err(io::Error::other("injected inspection failure"));
+    }
+    let _ = operation;
+    file.metadata()
+}
+
+fn tmp_lock(file: &fs::File) -> std::result::Result<(), TryLockError> {
+    #[cfg(test)]
+    if TMP_FAILURE.with(|failure| failure.get() == Some("lock")) {
+        return Err(TryLockError::Error(io::Error::other(
+            "injected lock failure",
+        )));
+    }
+    file.try_lock()
 }
 
 /// Inspect one owner record and reclaim its workspace stage only when both
