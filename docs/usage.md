@@ -123,7 +123,13 @@ block is present. Hub `register` also restores eligible existing node directorie
 in its manifest, adopting an Orbit workspace already at each path without
 creating one when none exists. Nothing is committed. A step that fails
 leaves the workspace `pending` with its id; running the same command again
-finishes it, and running it twice changes nothing. `--dry-run` lists every
+finishes it, and running it twice changes nothing. A rerun of `init` for
+the same workspace refuses before changing anything when its own
+`constellation.toml` is malformed (`manifest_invalid`) or holds another
+workspace's id (`id_conflict`): fix the file to the id the registry holds,
+then run it again. A Hub `init` rerun whose own manifest is missing rebuilds
+it from the registry (members, dependencies, template pins) and then
+continues. `--dry-run` lists every
 file and step and writes nothing.
 
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
