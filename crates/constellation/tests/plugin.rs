@@ -552,80 +552,184 @@ fn changes(fx: &Fixture, state: &Path) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn a_manifest_that_disagrees_with_its_entry_is_refused_on_install() {
-    for (name, lie) in LIES {
-        let fx = Fixture::new();
-        fx.publish_catalogs();
-        let state = fx.stub_orbit("0.60.0");
-        fx.ok(&["init"]);
-        let digest = publish_liar(&fx, "1.0.0", Some(lie));
-        let catalog = fx.elsewhere("catalogs/liar");
-        fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
-        assert_eq!(
-            code(
-                &fx,
-                &[
-                    "plugin",
-                    "install",
-                    "liar/liar",
-                    "--digest",
-                    &digest,
-                    "--confirm"
-                ]
-            ),
-            "plugin_incompatible",
-            "{name}"
-        );
-        assert_eq!(changes(&fx, &state), Vec::<String>::new(), "{name}");
-        assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
-        assert!(!fx.root().join("staging/liar").exists(), "{name}");
-        let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
-        assert_eq!(listed["installed"], serde_json::json!([]), "{name}");
-    }
+fn refused_on_install((name, lie): Lie) {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let digest = publish_liar(&fx, "1.0.0", Some(lie));
+    let catalog = fx.elsewhere("catalogs/liar");
+    fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
+    assert_eq!(
+        code(
+            &fx,
+            &[
+                "plugin",
+                "install",
+                "liar/liar",
+                "--digest",
+                &digest,
+                "--confirm"
+            ]
+        ),
+        "plugin_incompatible",
+        "{name}"
+    );
+    assert_eq!(changes(&fx, &state), Vec::<String>::new(), "{name}");
+    assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
+    assert!(!fx.root().join("staging/liar").exists(), "{name}");
+    let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+    assert_eq!(listed["installed"], serde_json::json!([]), "{name}");
+}
+
+fn refused_on_upgrade((name, lie): Lie) {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let first = publish_liar(&fx, "1.0.0", None);
+    let catalog = fx.elsewhere("catalogs/liar");
+    fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
+    fx.ok(&[
+        "plugin",
+        "install",
+        "liar/liar",
+        "--digest",
+        &first,
+        "--confirm",
+    ]);
+    let installed = changes(&fx, &state);
+    assert_eq!(installed.len(), 1, "{name}: {installed:?}");
+
+    let second = publish_liar(&fx, "1.1.0", Some(lie));
+    fx.ok(&["catalog", "fetch", "liar"]);
+    assert_eq!(
+        code(
+            &fx,
+            &[
+                "plugin",
+                "upgrade",
+                "liar/liar",
+                "--digest",
+                &second,
+                "--confirm"
+            ]
+        ),
+        "plugin_incompatible",
+        "{name}"
+    );
+    assert_eq!(changes(&fx, &state), installed, "{name}");
+    assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
+    let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
+    assert_eq!(listed["installed"][0]["version"], "1.0.0", "{name}");
 }
 
 #[test]
-fn a_manifest_that_disagrees_with_its_entry_is_refused_on_upgrade() {
-    for (name, lie) in LIES {
-        let fx = Fixture::new();
-        fx.publish_catalogs();
-        let state = fx.stub_orbit("0.60.0");
-        fx.ok(&["init"]);
-        let first = publish_liar(&fx, "1.0.0", None);
-        let catalog = fx.elsewhere("catalogs/liar");
-        fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
-        fx.ok(&[
-            "plugin",
-            "install",
-            "liar/liar",
-            "--digest",
-            &first,
-            "--confirm",
-        ]);
-        let installed = changes(&fx, &state);
-        assert_eq!(installed.len(), 1, "{name}: {installed:?}");
+fn another_namespace_is_refused_on_install() {
+    refused_on_install(LIES[0]);
+}
 
-        let second = publish_liar(&fx, "1.1.0", Some(lie));
-        fx.ok(&["catalog", "fetch", "liar"]);
-        assert_eq!(
-            code(
-                &fx,
-                &[
-                    "plugin",
-                    "upgrade",
-                    "liar/liar",
-                    "--digest",
-                    &second,
-                    "--confirm"
-                ]
-            ),
-            "plugin_incompatible",
-            "{name}"
-        );
-        assert_eq!(changes(&fx, &state), installed, "{name}");
-        assert!(files(&fx.root().join("staging")).is_empty(), "{name}");
-        let listed = json(&fx.ok(&["plugin", "list", "--json"]).stdout);
-        assert_eq!(listed["installed"][0]["version"], "1.0.0", "{name}");
-    }
+#[test]
+fn another_namespace_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[0]);
+}
+
+#[test]
+fn no_namespace_is_refused_on_install() {
+    refused_on_install(LIES[1]);
+}
+
+#[test]
+fn no_namespace_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[1]);
+}
+
+#[test]
+fn an_unreadable_orbit_range_is_refused_on_install() {
+    refused_on_install(LIES[2]);
+}
+
+#[test]
+fn an_unreadable_orbit_range_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[2]);
+}
+
+#[test]
+fn another_platform_is_refused_on_install() {
+    refused_on_install(LIES[3]);
+}
+
+#[test]
+fn another_platform_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[3]);
+}
+
+#[test]
+fn no_sandbox_is_refused_on_install() {
+    refused_on_install(LIES[4]);
+}
+
+#[test]
+fn no_sandbox_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[4]);
+}
+
+#[test]
+fn any_network_is_refused_on_install() {
+    refused_on_install(LIES[5]);
+}
+
+#[test]
+fn any_network_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[5]);
+}
+
+#[test]
+fn write_everywhere_is_refused_on_install() {
+    refused_on_install(LIES[6]);
+}
+
+#[test]
+fn write_everywhere_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[6]);
+}
+
+#[test]
+fn read_everywhere_is_refused_on_install() {
+    refused_on_install(LIES[7]);
+}
+
+#[test]
+fn read_everywhere_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[7]);
+}
+
+#[test]
+fn an_environment_variable_is_refused_on_install() {
+    refused_on_install(LIES[8]);
+}
+
+#[test]
+fn an_environment_variable_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[8]);
+}
+
+#[test]
+fn another_orbit_tool_is_refused_on_install() {
+    refused_on_install(LIES[9]);
+}
+
+#[test]
+fn another_orbit_tool_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[9]);
+}
+
+#[test]
+fn agent_calls_is_refused_on_install() {
+    refused_on_install(LIES[10]);
+}
+
+#[test]
+fn agent_calls_is_refused_on_upgrade() {
+    refused_on_upgrade(LIES[10]);
 }
