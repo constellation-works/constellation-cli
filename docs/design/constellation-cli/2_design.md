@@ -114,8 +114,16 @@ Global flags are accepted before or after the subcommand: `--root <dir>` (the ho
 ├── templates/sha256-<digest>/   registered templates, each an unchanging snapshot
 ├── skills/constellation-guide/  the guide skill. Rewritten to match the binary
 ├── catalogs/<name>/             fetched plugin catalogs. Safe to delete
-└── staging/                     plugin sources being verified. Safe to delete
+└── staging/                     temporary source fetches and setup recovery records
+    └── template-files/          ownership records for partial workspace template files
 ```
+
+Source fetches in `staging/` can be recreated. Remove only fetch data that no
+command is using. After an interrupted `hub init` or `node init`, keep
+`staging/template-files/` and rerun the same command with the same home and
+workspace. The retry uses those ownership records to remove abandoned
+`.cw-staged.*.partial` files it can verify. Deleting the records can leave
+partial files behind on retry.
 
 | Path | Owner | On a repeat `init` |
 |---|---|---|

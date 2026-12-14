@@ -28,7 +28,10 @@ pub struct Source {
     pub digest: Digest,
 }
 
-/// `<home>/staging`: plugin sources being verified. Safe to delete.
+/// `<home>/staging`: disposable source fetches and setup recovery records.
+/// Keep `template-files/` when cleaning up fetches. Retrying an interrupted
+/// `hub init` or `node init` with the same home and workspace uses those
+/// ownership records to reclaim abandoned partial template files.
 #[must_use]
 pub fn staging_dir(home: &Path) -> PathBuf {
     home.join("staging")
