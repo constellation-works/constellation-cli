@@ -11,10 +11,13 @@ use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::walk::{WalkedKind, walk};
 use super::{Change, Entry, inspect, io_error, occupied, sibling};
 use crate::error::{Error, Result};
+
+static NEXT_STAGED_FILE: AtomicU64 = AtomicU64::new(0);
 
 /// The bytes of the regular file at `path`, at most `limit` of them, or
 /// `None` when nothing is there. A link is not followed.
@@ -80,23 +83,97 @@ pub fn create_shared(
     bytes: &[u8],
     executable: bool,
 ) -> std::result::Result<Change, cw_base::Error> {
+    create_shared_with_writer(path, bytes, executable, write_staged_file)
+}
+
+/// Create a template file with the writer separated so a failed partial write
+/// can be exercised deterministically in the tree tests.
+pub(crate) fn create_shared_with_writer(
+    path: &Path,
+    bytes: &[u8],
+    executable: bool,
+    write: impl FnOnce(&mut fs::File, &Path, &[u8], u32) -> Result<()>,
+) -> std::result::Result<Change, cw_base::Error> {
     match inspect(path)? {
         Entry::Missing => {
-            write_new(path, bytes, if executable { 0o755 } else { 0o644 })?;
+            let mode = if executable { 0o755 } else { 0o644 };
+            let (staged, mut file) = open_staged_file(path, mode)?;
+            if let Err(source) = write(&mut file, &staged, bytes, mode) {
+                drop(file);
+                let _ = fs::remove_file(&staged);
+                return Err(source.into());
+            }
+            drop(file);
+            if let Err(source) = fs::hard_link(&staged, path) {
+                let already_exists = source.kind() == io::ErrorKind::AlreadyExists;
+                let _ = fs::remove_file(&staged);
+                if !already_exists {
+                    return Err(io_error("link", path, source).into());
+                }
+                return match inspect(path)? {
+                    Entry::Missing => Err(io_error("link", path, source).into()),
+                    Entry::File { .. } => Ok(existing_template_file_change(path, bytes)),
+                    Entry::Dir | Entry::Link { .. } | Entry::Other => Ok(Change::Kept),
+                };
+            }
+            fs::remove_file(&staged).map_err(|source| io_error("remove", &staged, source))?;
             Ok(Change::Created)
         }
-        Entry::File { .. } => {
-            let cap = u64::try_from(bytes.len())
-                .unwrap_or(u64::MAX)
-                .saturating_add(1);
-            Ok(if read_capped(path, cap).is_ok_and(|held| held == bytes) {
-                Change::Unchanged
-            } else {
-                Change::Kept
-            })
-        }
+        Entry::File { .. } => Ok(existing_template_file_change(path, bytes)),
         Entry::Dir | Entry::Link { .. } | Entry::Other => Ok(Change::Kept),
     }
+}
+
+/// Classify an existing regular file without replacing it.
+fn existing_template_file_change(path: &Path, bytes: &[u8]) -> Change {
+    let cap = u64::try_from(bytes.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    if read_capped(path, cap).is_ok_and(|held| held == bytes) {
+        Change::Unchanged
+    } else {
+        Change::Kept
+    }
+}
+
+/// Reserve a unique sibling file for a staged create.
+fn open_staged_file(path: &Path, mode: u32) -> Result<(PathBuf, fs::File)> {
+    let mut last_candidate = PathBuf::new();
+    for _attempt in 0..32 {
+        let sequence = NEXT_STAGED_FILE.fetch_add(1, Ordering::Relaxed);
+        let suffix = format!(".{}.{}.partial", std::process::id(), sequence);
+        let staged = sibling(path, &suffix);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&staged)
+        {
+            Ok(file) => return Ok((staged, file)),
+            Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+                last_candidate = staged;
+            }
+            Err(source) => return Err(io_error("create", &staged, source)),
+        }
+    }
+    Err(io_error(
+        "create",
+        &last_candidate,
+        io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not reserve a unique staged file name",
+        ),
+    ))
+}
+
+/// Write and secure the already-open staged template file.
+fn write_staged_file(file: &mut fs::File, path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|source| io_error("write", path, source))?;
+    // The process umask may have cleared bits the mode asked for.
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .map_err(|source| io_error("set the permissions of", path, source))
 }
 
 /// Make the directory `path` and its missing parents, `0755`: `Created`,
@@ -203,12 +280,7 @@ fn write_new(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         .mode(mode)
         .open(path)
         .map_err(|source| io_error("create", path, source))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|source| io_error("write", path, source))?;
-    // The process umask may have cleared bits the mode asked for.
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
-        .map_err(|source| io_error("set the permissions of", path, source))
+    write_staged_file(&mut file, path, bytes, mode)
 }
 
 /// At most `limit` bytes of the file at `path`.

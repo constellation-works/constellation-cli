@@ -34,6 +34,8 @@ use crate::contract::Digest;
 use crate::error::{Error, Result};
 
 pub use materialize::{TreeFile, materialize};
+#[cfg(test)]
+pub(crate) use shared::create_shared_with_writer;
 pub use shared::{
     canonical, create_shared, ensure_shared_dir, link_shared, read_shared, remove_file,
     store_snapshot, write_shared,
