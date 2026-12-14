@@ -71,11 +71,15 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `orbit_failed` | Orbit refused or failed a command; a Hub or node stays `pending` with its id | Show the user Orbit's error; once what it names is fixed (often the base branch), re-run the same command |
 ## Hubs and nodes
 
+- The Hub and node Orbit commands a scoped run prints name the registry with `--root '<registry>'`. Orbit takes its root from `--root` first, then from the shell's `ORBIT_ROOT`, which may name another directory, and otherwise from its home default, `~/.orbit`.
+- Without `--root`, a command acts on that other registry, not the one this run binds in. `init` may set up the user's own Orbit, whose machine name and task prefix are permanent, and `workspace init` may register the workspace there. The scoped registry is unchanged, so the retry can fail the same way.
+- Keep `--root`, and run the command as the error prints it.
+
 | Code | Meaning | Fix |
 |---|---|---|
 | `orbit_absent` | Orbit is not installed, and a Hub or node needs it to operate | `constellation tool install orbit` with the user's yes, or re-run with `--without-orbit` and bind later |
-| `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and a task prefix (permanent), then run the command the error names, filling the placeholders. In a `--root` or `CONSTELLATION_ROOT` run it is `orbit --root '<home>/orbit' init --non-interactive --machine-name <name> --task-prefix <ABC>` (the registry quoted as shown, or the run's `ORBIT_ROOT`), never the bare `orbit init`, which sets up `~/.orbit` and leaves the retry blocked; unscoped it is `orbit init ...` |
-| `orbit_name_taken` | Orbit uses the name at another path | Run the command the error names (`orbit workspace init --name <other>`, with the same `--root '<registry>'` in a scoped run) in the workspace, then re-run; the CLI adopts it |
+| `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and a task prefix (permanent), then run the command the error names, filling the placeholders. In a `--root` or `CONSTELLATION_ROOT` run it is `orbit --root '<home>/orbit' init --non-interactive --machine-name <name> --task-prefix <ABC>` (the registry quoted as shown, or the run's `ORBIT_ROOT`), never the bare `orbit init`, which sets up the shell's `ORBIT_ROOT` or `~/.orbit` instead and leaves the retry blocked; unscoped it is `orbit init ...` |
+| `orbit_name_taken` | Orbit uses the name at another path | Run the command the error names (`orbit workspace init --name <other>`, with the same `--root '<registry>'` in a scoped run, never bare) in the workspace, then re-run; the CLI adopts it |
 | `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
 | `name_taken`, `path_registered` | Another workspace holds the name or the path | Pick another name, or `update --name` the other one |
 | `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |
