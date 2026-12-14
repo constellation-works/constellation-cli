@@ -30,7 +30,15 @@ pub(super) struct Orbit {
 impl Orbit {
     /// Orbit on this machine.
     pub(super) fn find(host: &Host) -> Result<Self, cw_base::Error> {
-        let status = tool::status(host, Tool::Orbit).map_err(cw_base::Error::from)?;
+        let snapshot = host.store().read()?;
+        Self::find_in(host, &snapshot)
+    }
+
+    pub(super) fn find_in(
+        host: &Host,
+        snapshot: &constellation_store::Snapshot,
+    ) -> Result<Self, cw_base::Error> {
+        let status = tool::status_in(host, Tool::Orbit, snapshot).map_err(cw_base::Error::from)?;
         Ok(Self {
             program: (status.state != ToolState::Absent)
                 .then_some(status.path)

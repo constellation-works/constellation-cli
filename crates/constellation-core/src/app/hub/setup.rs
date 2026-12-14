@@ -1014,6 +1014,7 @@ fn create(ctx: &Ctx<'_>, plan: &Plan) -> Result<(StepResult, Vec<FileReport>), E
     let Some(resolved) = &plan.template else {
         return Ok((StepResult::Skipped, files));
     };
+    let journal = host.machine().staging_dir().join("template-files");
     for entry in resolved.filled(&values(plan)) {
         match entry {
             Entry::Dir(relative) => {
@@ -1032,7 +1033,8 @@ fn create(ctx: &Ctx<'_>, plan: &Plan) -> Result<(StepResult, Vec<FileReport>), E
                 if let Some(parent) = target.parent() {
                     tree.ensure_shared_dir(parent)?;
                 }
-                let change = file::file_change(tree.create_shared(&target, &bytes, executable)?);
+                let change =
+                    file::file_change(tree.create_shared(&target, &bytes, executable, &journal)?);
                 let change = if change == FileChange::Kept
                     && target == plan.path.join("INDEX.md")
                     && plan.role == Role::Hub

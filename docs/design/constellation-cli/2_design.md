@@ -809,6 +809,8 @@ Everything above comes from the catalog's data files. `plugin show --source` goe
 
 The plugin is now installed and inert. It can do nothing until the user enables it in Orbit and names its grants. `plugin upgrade` is the same six steps for a newer version, and `plugin uninstall --confirm` runs the tool's own removal and deletes the row.
 
+For a scoped Constellation run, Orbit uses `<root>/orbit` by default, or the `ORBIT_ROOT` supplied inside the scope. The printed follow-up commands set that same root. For example, a run scoped to `/work/team data` prints `ORBIT_ROOT='/work/team data/orbit' orbit plugin show release-notes` and `ORBIT_ROOT='/work/team data/orbit' orbit plugin enable release-notes` (with grants chosen by the user).
+
 The guide skill tells an agent never to pass `--confirm` to `plugin install`. It shows the record and gives the user the command, which also matches the house rule that installing an Orbit plugin is the operator's act.
 
 ### How an author makes a plugin discoverable

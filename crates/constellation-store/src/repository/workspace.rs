@@ -281,6 +281,16 @@ fn first_bad_all(conn: &Connection, path: &Path) -> Result<Vec<BadRecord>> {
     Ok(found)
 }
 
+pub(super) fn rejected_records(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Vec<super::RejectedRecord>> {
+    let mut found = super::rejected("workspace", all_rows(conn, path)?);
+    found.extend(super::rejected("label", all_labels(conn, path)?));
+    found.extend(super::rejected("workspace_tool", tools(conn, path, None)?));
+    Ok(found)
+}
+
 fn all_rows(conn: &Connection, path: &Path) -> Result<Rows<Workspace>> {
     let raws = row::select(
         conn,
@@ -341,7 +351,7 @@ fn labels(conn: &Connection, path: &Path, id: &WorkspaceId) -> Result<Rows<Label
     )?;
     Ok(raws
         .into_iter()
-        .map(|raw| into_label(Fields::new(raw, path, 0)))
+        .map(|raw| into_label(Fields::with_key(raw, path, &[0, 1])))
         .collect())
 }
 
@@ -356,7 +366,7 @@ fn all_labels(conn: &Connection, path: &Path) -> Result<Rows<Label>> {
     )?;
     Ok(raws
         .into_iter()
-        .map(|raw| into_label(Fields::new(raw, path, 0)))
+        .map(|raw| into_label(Fields::with_key(raw, path, &[0, 1])))
         .collect())
 }
 
@@ -390,7 +400,7 @@ fn tools(conn: &Connection, path: &Path, id: Option<&WorkspaceId>) -> Result<Row
     let mut rows: Rows<WorkspaceTool> = raws
         .into_iter()
         .map(|raw| {
-            let mut fields = Fields::new(raw, path, 0);
+            let mut fields = Fields::with_key(raw, path, &[0, 1]);
             let _owner: WorkspaceId = fields.parsed(0, "workspace_id")?;
             Ok(WorkspaceTool {
                 tool: fields.parsed::<Tool>(1, "tool")?,

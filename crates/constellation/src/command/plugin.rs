@@ -326,7 +326,8 @@ fn output(outcome: Outcome, verb: PlanVerb) -> Output {
             }
         }
         Outcome::Listed(report) => {
-            Output::new(Payload::PluginList(PluginListPayload::from(&report)))
+            Output::new(Payload::PluginList(PluginListPayload::from(&report.items)))
+                .with_rejected(&report.rejected)
         }
     }
 }

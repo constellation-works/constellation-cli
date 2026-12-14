@@ -43,7 +43,17 @@ pub struct HeldPlugin {
 
 /// Orbit's program and version, or `None` when it is not installed.
 pub(super) fn find(host: &Host) -> Result<Option<Orbit>, Error> {
-    let status: ToolStatus = tool::status(host, Tool::Orbit).map_err(cw_base::Error::from)?;
+    let snapshot = host.store().read()?;
+    find_in(host, &snapshot)
+}
+
+pub(super) fn find_in(
+    host: &Host,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Option<Orbit>, Error> {
+    orbit_root(host)?;
+    let status: ToolStatus =
+        tool::status_in(host, Tool::Orbit, snapshot).map_err(cw_base::Error::from)?;
     Ok(match (status.state, status.path, status.version) {
         (ToolState::Installed | ToolState::Ready, Some(program), Some(version)) => {
             Some(Orbit { program, version })
@@ -149,26 +159,64 @@ fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result
 /// The Orbit root a call runs with: the user's own, unless the run is
 /// scoped (STD-01 R28). A scoped run uses an `ORBIT_ROOT` that lies inside
 /// its home, else `<home>/orbit`, and refuses one outside it.
-fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
+pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
     let machine = host.machine();
     if !machine.scoped() {
         return Ok(machine.dir(&ORBIT_ROOT));
     }
     let home = machine.home();
-    match machine.set_dir(&ORBIT_ROOT) {
-        Some(root)
-            if root.starts_with(home)
-                && !root
-                    .components()
-                    .any(|part| matches!(part, Component::ParentDir)) =>
-        {
-            Ok(Some(root.to_path_buf()))
+    let root = machine
+        .set_dir(&ORBIT_ROOT)
+        .map_or_else(|| home.join("orbit"), Path::to_path_buf);
+    let outside = || Error::OrbitOutsideScope {
+        root: root.clone(),
+        scope: home.to_path_buf(),
+    };
+    if !root.starts_with(home)
+        || root
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err(outside());
+    }
+    let physical_home = physical_path(host, home)?.ok_or_else(&outside)?;
+    // Orbit will create its root itself. Do not hand it a final symlink.
+    if matches!(
+        host.tree().entry(&root)?,
+        constellation_store::tree::Entry::Link { .. }
+    ) {
+        return Err(outside());
+    }
+    let physical_root = physical_path(host, &root)?.ok_or_else(&outside)?;
+    if !physical_root.starts_with(&physical_home) {
+        return Err(outside());
+    }
+    Ok(Some(root))
+}
+
+/// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
+fn physical_path(host: &Host, path: &Path) -> Result<Option<PathBuf>, Error> {
+    let mut probe = path;
+    loop {
+        if let Some(resolved) = host.tree().canonical(probe)? {
+            let suffix = path
+                .strip_prefix(probe)
+                .map_err(|_| Error::OrbitOutsideScope {
+                    root: path.to_path_buf(),
+                    scope: host.machine().home().to_path_buf(),
+                })?;
+            return Ok(Some(resolved.join(suffix)));
         }
-        Some(root) => Err(Error::OrbitOutsideScope {
-            root: root.to_path_buf(),
-            scope: home.to_path_buf(),
-        }),
-        None => Ok(Some(home.join("orbit"))),
+        if !matches!(
+            host.tree().entry(probe)?,
+            constellation_store::tree::Entry::Missing
+        ) {
+            return Ok(None);
+        }
+        let Some(parent) = probe.parent() else {
+            return Ok(None);
+        };
+        probe = parent;
     }
 }
 

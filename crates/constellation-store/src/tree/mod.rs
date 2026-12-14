@@ -38,10 +38,11 @@ pub use shared::{
     canonical, create_shared, ensure_shared_dir, link_shared, read_shared, remove_file,
     store_snapshot, write_shared,
 };
-#[cfg(test)]
-pub(crate) use shared::{create_shared_with_sequence, create_shared_with_writer};
 pub use unpack::unpack;
 pub use walk::{Walk, Walked, WalkedKind, walk};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use shared::create_shared_with_writer;
 
 /// What is at a path, without following a link.
 #[derive(Clone, Debug, PartialEq, Eq)]

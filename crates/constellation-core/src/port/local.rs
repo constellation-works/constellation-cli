@@ -102,8 +102,9 @@ impl FileTree for LocalTree {
         path: &Path,
         bytes: &[u8],
         executable: bool,
+        journal: &Path,
     ) -> Result<Change, cw_base::Error> {
-        tree::create_shared(path, bytes, executable)
+        tree::create_shared(path, bytes, executable, journal)
     }
 
     fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {

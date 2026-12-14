@@ -285,10 +285,12 @@ pub(super) fn formation_house(
         if let Some(parent) = house.parent() {
             host.tree().ensure_shared_dir(parent)?;
         }
+        let journal = host.machine().staging_dir().join("template-files");
         file_change(host.tree().create_shared(
             &house,
             rule::FORMATION_HOUSE_TEXT.as_bytes(),
             false,
+            &journal,
         )?)
     };
     out.push(FileReport {

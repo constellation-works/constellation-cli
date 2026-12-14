@@ -413,8 +413,9 @@ fn output(outcome: Outcome) -> Output {
     match outcome {
         Outcome::Set(report) => workspace::setup(&report),
         Outcome::Listed(hubs) => Output::new(Payload::Hubs(
-            hubs.iter().map(HubRowPayload::from).collect(),
-        )),
+            hubs.items.iter().map(HubRowPayload::from).collect(),
+        ))
+        .with_rejected(&hubs.rejected),
         Outcome::Shown(detail) => workspace::detail(&detail),
         Outcome::Updated(report) => workspace::update(&report),
         Outcome::Removed(report) => workspace::remove(&report),

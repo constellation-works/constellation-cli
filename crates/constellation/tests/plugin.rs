@@ -391,7 +391,7 @@ fn a_scoped_install_refuses_an_orbit_root_outside_the_scope_before_any_orbit_cal
     let fx = Fixture::new();
     let state = ready(&fx);
     let digest = listed_digest(&fx, "acme/release-notes");
-    let before = fx.orbit_calls(&state);
+    let before = fx.all_orbit_calls(&state);
     let outside = fx.elsewhere("real-orbit/x").with_file_name("");
     let output = fx
         .cmd(&[
@@ -413,8 +413,49 @@ fn a_scoped_install_refuses_an_orbit_root_outside_the_scope_before_any_orbit_cal
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(fx.orbit_calls(&state), before, "orbit was called");
+    assert_eq!(fx.all_orbit_calls(&state), before, "orbit was called");
     assert!(!fx.root().join("staging/acme").exists());
+}
+
+#[test]
+fn scoped_roots_cannot_escape_through_links_before_any_orbit_call() {
+    for (default_root, missing_leaf, dangling) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        let fx = Fixture::new();
+        let state = ready(&fx);
+        let outside = fx.elsewhere("outside/x").with_file_name("");
+        if !dangling {
+            fs::create_dir_all(&outside).unwrap();
+        }
+        let link = fx
+            .root()
+            .join(if default_root { "orbit" } else { "linked" });
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let selected = if default_root {
+            None
+        } else if missing_leaf {
+            Some(link.join("missing"))
+        } else {
+            Some(link)
+        };
+        let before = fx.all_orbit_calls(&state);
+        let mut cmd = fx.cmd(&["plugin", "list", "--json"]);
+        if let Some(root) = selected {
+            cmd.env("ORBIT_ROOT", root);
+        }
+        let output = cmd.output_with_deadline().unwrap();
+        assert!(
+            !output.status.success(),
+            "case {default_root} {missing_leaf} {dangling}"
+        );
+        assert_eq!(json(&output.stderr)["code"], "plugin_orbit_outside_scope");
+        assert_eq!(fx.all_orbit_calls(&state), before, "orbit was called");
+    }
 }
 
 #[test]
@@ -423,17 +464,23 @@ fn a_scoped_install_honors_an_orbit_root_inside_the_scope() {
     let state = ready(&fx);
     let digest = listed_digest(&fx, "acme/release-notes");
     let inside = fx.root().join("my-orbit");
-    fx.cmd(&[
-        "plugin",
-        "install",
-        "acme/release-notes",
-        "--digest",
-        digest.as_str(),
-        "--confirm",
-    ])
-    .env("ORBIT_ROOT", &inside)
-    .output_with_deadline()
-    .unwrap();
+    let output = fx
+        .cmd(&[
+            "plugin",
+            "install",
+            "acme/release-notes",
+            "--digest",
+            digest.as_str(),
+            "--confirm",
+        ])
+        .env("ORBIT_ROOT", &inside)
+        .output_with_deadline()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let roots = fx.orbit_roots(&state);
     assert!(
         roots
@@ -757,6 +804,79 @@ fn shell_words(fx: &Fixture, line: &str) -> Vec<String> {
         .lines()
         .map(str::to_owned)
         .collect()
+}
+
+#[test]
+fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
+    for explicit in [false, true] {
+        let fx = Fixture::new();
+        fx.publish_catalogs();
+        let state = fx.stub_orbit("0.60.0");
+        let root = fx.elsewhere("team data/it's/constellation");
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&scoped(root_arg, &["init"]));
+        fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
+        let plugin = "acme/release-notes";
+        let shown = json(
+            &fx.ok(&scoped(root_arg, &["plugin", "show", plugin, "--json"]))
+                .stdout,
+        );
+        let digest = shown["digest"].as_str().unwrap();
+        let orbit_root = if explicit {
+            root.join("custom orbit")
+        } else {
+            root.join("orbit")
+        };
+        let args = scoped(
+            root_arg,
+            &[
+                "plugin",
+                "install",
+                plugin,
+                "--digest",
+                digest,
+                "--confirm",
+                "--json",
+            ],
+        );
+        let mut command = fx.cmd(&args);
+        if explicit {
+            command.env("ORBIT_ROOT", &orbit_root);
+        }
+        let output = command.output_with_deadline().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = json(&output.stdout);
+        let next = report["next"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("then ")
+            .unwrap();
+        let (show, enable) = next.split_once(", and ").unwrap();
+        let enable = enable.strip_suffix(" with the grants you choose").unwrap();
+        for (line, action) in [(show, "show"), (enable, "enable")] {
+            assert_eq!(
+                shell_words(&fx, line),
+                [
+                    format!("ORBIT_ROOT={}", orbit_root.display()),
+                    "orbit".into(),
+                    "plugin".into(),
+                    action.into(),
+                    "release-notes".into()
+                ]
+            );
+        }
+        assert!(
+            fx.orbit_calls(&state)
+                .iter()
+                .zip(fx.orbit_roots(&state))
+                .any(|(call, seen)| call.starts_with("plugin add ")
+                    && seen == orbit_root.to_str().unwrap())
+        );
+    }
 }
 
 #[test]

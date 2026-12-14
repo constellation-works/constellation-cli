@@ -222,18 +222,21 @@ fn output(outcome: Outcome) -> Output {
             }
         }
         Outcome::Listed(catalogs) => Output::new(Payload::Catalogs(
-            catalogs.iter().map(CatalogRowPayload::from).collect(),
-        )),
+            catalogs.items.iter().map(CatalogRowPayload::from).collect(),
+        ))
+        .with_rejected(&catalogs.rejected),
         Outcome::ListedDirectory(rows) => {
             let notice = rows
+                .items
                 .is_empty()
                 .then(|| String::from("the official catalog lists no third-party catalog"));
             Output {
                 notice,
                 ..Output::new(Payload::Listed(
-                    rows.iter().map(ListedPayload::from).collect(),
+                    rows.items.iter().map(ListedPayload::from).collect(),
                 ))
             }
+            .with_rejected(&rows.rejected)
         }
         Outcome::Shown(status) => {
             Output::new(Payload::Catalog(CatalogDetailPayload::from(&*status)))

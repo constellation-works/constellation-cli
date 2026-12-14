@@ -86,6 +86,11 @@ object on stderr: `{"error": ..., "code": ..., "hint": ...}`, with `hint`
 stored text is shown as an escape (`\u{1b}`), never sent to the terminal
 raw.
 
+`status` and list commands report each invalid registry row as a warning,
+with its table, key and cause. Valid rows remain visible, but the listing is
+incomplete until the damaged records are repaired. Warnings go to stderr in
+all CLI formats; MCP returns them in the result's `warnings` array.
+
 ## Hubs, nodes and templates
 
 A Hub is a Git repository that coordinates others: its `constellation.toml`
@@ -197,6 +202,13 @@ runs `orbit plugin remove` and deletes the record. Catalog removal waits for
 an in-flight confirmed plugin install or upgrade to finish; it refuses while
 any plugin from that catalog is recorded. Concurrent operations can time out
 while waiting for the handoff lock.
+
+With `--root` or `CONSTELLATION_ROOT`, plugin operations use `<root>/orbit`
+as Orbit's root unless `ORBIT_ROOT` names a directory inside that scope. The
+printed show and enable commands set `ORBIT_ROOT` to the same directory; use
+that root for later Orbit operations too. For example, after installing under
+`--root '/work/team data'`, run
+`ORBIT_ROOT='/work/team data/orbit' orbit plugin show release-notes`.
 
 ## MCP server
 

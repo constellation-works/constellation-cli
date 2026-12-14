@@ -92,7 +92,7 @@ impl Command {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Every tool.
-    Listed(Vec<ToolStatus>),
+    Listed(crate::app::Listing<Vec<ToolStatus>>),
     /// One tool.
     Shown(Box<ToolStatus>),
     /// What `install` did or would do.
@@ -540,7 +540,13 @@ impl App for ToolApp {
     fn run(ctx: &Ctx<'_>, command: Command) -> Result<Outcome, Error> {
         let mode = |dry_run: bool| if dry_run { Mode::Plan } else { Mode::Apply };
         match command {
-            Command::List => Ok(Outcome::Listed(list(ctx.state())?)),
+            Command::List => {
+                let snapshot = ctx.state().store().read()?;
+                let items = list_in(ctx.state(), &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
+            }
             Command::Show { tool } => {
                 Ok(Outcome::Shown(Box::new(probe::probe(ctx.state(), tool)?)))
             }
@@ -597,8 +603,20 @@ pub(crate) fn status(host: &Host, tool: Tool) -> Result<ToolStatus, Error> {
 
 /// Every tool as found on this machine, and the steps `status` suggests for
 /// them.
-pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(Vec<ToolStatus>, Vec<Next>), Error> {
-    let tools = list(ctx.state())?;
+pub(crate) fn status_in(
+    host: &Host,
+    tool: Tool,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<ToolStatus, Error> {
+    probe::probe_in(host, tool, snapshot)
+}
+
+/// Inspect tools in a shared registry snapshot.
+pub(crate) fn inspect(
+    ctx: &Ctx<'_>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<(Vec<ToolStatus>, Vec<Next>), Error> {
+    let tools = list_in(ctx.state(), snapshot)?;
     let mut next = Vec::new();
     for status in &tools {
         let Some(command) = &status.next else {
@@ -641,10 +659,13 @@ pub(crate) fn orbit_env(host: &Host, mut call: Call) -> Call {
 }
 
 /// Every tool, in order.
-fn list(host: &Host) -> Result<Vec<ToolStatus>, Error> {
+fn list_in(
+    host: &Host,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Vec<ToolStatus>, Error> {
     Tool::ALL
         .into_iter()
-        .map(|tool| probe::probe(host, tool))
+        .map(|tool| probe::probe_in(host, tool, snapshot))
         .collect()
 }
 

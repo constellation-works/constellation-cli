@@ -113,7 +113,7 @@ pub enum Outcome {
     /// What `uninstall` did or would do.
     Uninstalled(UninstallReport),
     /// Every plugin installed.
-    Listed(ListReport),
+    Listed(crate::app::Listing<ListReport>),
 }
 
 /// What `search` found.
@@ -585,7 +585,13 @@ impl App for PluginApp {
                 }
                 uninstall::uninstall(ctx, &plugin, dry_run).map(Outcome::Uninstalled)
             }
-            Command::List => list::list(ctx.state()).map(Outcome::Listed),
+            Command::List => {
+                let snapshot = ctx.state().store().read()?;
+                let items = list::list(ctx.state(), &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
+            }
         }
     }
 
@@ -611,9 +617,12 @@ pub fn exec(runtime: &Runtime, origin: &Origin, command: Command) -> Finished<Ou
 /// # Errors
 ///
 /// The registry's refusals.
-pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(PluginsStatus, Vec<Next>), Error> {
-    let (catalogs, next) = catalog::inspect(ctx)?;
-    let installed = ctx.state().store().read()?.plugin_installs().all()?;
+pub(crate) fn inspect(
+    ctx: &Ctx<'_>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<(PluginsStatus, Vec<Next>), Error> {
+    let (catalogs, next) = catalog::inspect(ctx, snapshot)?;
+    let installed = snapshot.plugin_installs().all()?;
     Ok((
         PluginsStatus {
             catalogs,

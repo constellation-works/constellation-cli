@@ -35,6 +35,15 @@ pub use template::{Templates, TemplatesMut};
 pub use tool_install::{ToolInstalls, ToolInstallsMut};
 pub use workspace::{Workspaces, WorkspacesMut};
 
+/// A rejected registry row and the table containing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RejectedRecord {
+    /// The table holding the row.
+    pub table: &'static str,
+    /// Its key and the reason it could not be read.
+    pub record: BadRecord,
+}
+
 /// The store as one read saw it: one read-only connection holding one read
 /// transaction, so every repository call on it sees the same version.
 #[derive(Debug)]
@@ -60,6 +69,48 @@ impl Snapshot {
     #[must_use]
     pub fn format(&self) -> Option<u32> {
         self.reader.as_ref().map(Reader::version)
+    }
+
+    /// Every invalid registry row in this snapshot, including its table.
+    ///
+    /// # Errors
+    /// Returns the store error if a query fails.
+    pub fn bad_records(&self) -> std::result::Result<Vec<RejectedRecord>, cw_base::Error> {
+        let Some(conn) = self.reader.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let mut found = Vec::new();
+        found.extend(
+            self.tool_installs()
+                .bad_records()?
+                .into_iter()
+                .map(|record| RejectedRecord {
+                    table: "tool_install",
+                    record,
+                }),
+        );
+        found.extend(
+            self.catalogs()
+                .bad_records()?
+                .into_iter()
+                .map(|record| RejectedRecord {
+                    table: "catalog",
+                    record,
+                }),
+        );
+        found.extend(
+            self.plugin_installs()
+                .bad_records()?
+                .into_iter()
+                .map(|record| RejectedRecord {
+                    table: "plugin_install",
+                    record,
+                }),
+        );
+        found.extend(workspace::rejected_records(conn, &self.path)?);
+        found.extend(hub::rejected_records(conn, &self.path)?);
+        found.extend(template::rejected_records(conn, &self.path)?);
+        Ok(found)
     }
 
     /// The tool installs repository over this snapshot.
@@ -195,4 +246,14 @@ pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadReco
         }
     }
     Ok(None)
+}
+
+fn rejected<T>(
+    table: &'static str,
+    rows: Vec<std::result::Result<T, BadRecord>>,
+) -> Vec<RejectedRecord> {
+    row::bad(rows)
+        .into_iter()
+        .map(|record| RejectedRecord { table, record })
+        .collect()
 }

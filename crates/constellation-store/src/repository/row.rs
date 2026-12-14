@@ -45,12 +45,22 @@ impl<'a> Fields<'a> {
     /// The fields of `raw`, in the database `db`, its key the text of column
     /// `key_index`.
     pub(crate) fn new(raw: Raw, db: &'a Path, key_index: usize) -> Self {
-        let key = raw
-            .cells
-            .get(key_index)
-            .and_then(Option::as_ref)
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-            .unwrap_or_default();
+        Self::with_key(raw, db, &[key_index])
+    }
+
+    /// Construct a locator from every column of a composite key.
+    pub(crate) fn with_key(raw: Raw, db: &'a Path, indexes: &[usize]) -> Self {
+        let key = indexes
+            .iter()
+            .map(|index| {
+                raw.cells
+                    .get(*index)
+                    .and_then(Option::as_ref)
+                    .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         Self { raw, db, key }
     }
 

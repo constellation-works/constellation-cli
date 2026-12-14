@@ -205,7 +205,7 @@ pub enum Outcome {
     /// What `init` or `register` did or would do.
     Set(Box<SetupReport>),
     /// Every Hub.
-    Listed(Vec<HubInfo>),
+    Listed(crate::app::Listing<Vec<HubInfo>>),
     /// One Hub.
     Shown(Box<WorkspaceDetail>),
     /// What `update` did or would do.
@@ -988,7 +988,11 @@ impl App for HubApp {
             Command::Register(request) => setup::setup(ctx, Role::Hub, How::Register, &request)
                 .map(|report| Outcome::Set(Box::new(report))),
             Command::List { division } => {
-                report::list_hubs(ctx, division.as_ref()).map(Outcome::Listed)
+                let snapshot = ctx.state().store().read()?;
+                let items = report::list_hubs(ctx, division.as_ref(), &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
             }
             Command::Show { hub } => {
                 report::show(ctx, Role::Hub, &hub).map(|detail| Outcome::Shown(Box::new(detail)))
