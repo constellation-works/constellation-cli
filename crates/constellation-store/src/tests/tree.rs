@@ -867,7 +867,17 @@ fn temporary_record_inspection_errors_are_reported_and_preserved() {
         fn exit(&self, _: &Id) {}
     }
 
-    for operation in ["initial", "identity", "file", "lock", "committed", "staged"] {
+    for operation in [
+        "initial",
+        "identity",
+        "file",
+        "file_final",
+        "lock",
+        "committed",
+        "staged",
+        "missing",
+        "live",
+    ] {
         let temp = temp();
         let dir = temp.path().join("workspace");
         let journal = temp.path().join("journal");
@@ -888,7 +898,7 @@ fn temporary_record_inspection_errors_are_reported_and_preserved() {
         };
         let events = Arc::new(Mutex::new(Vec::new()));
         let subscriber = Capture(Arc::clone(&events));
-        tree::TMP_FAILURE.with(|failure| failure.set(Some(operation)));
+        tree::TMP_FAILURE.with(|failure| failure.set((operation != "live").then_some(operation)));
         let result = tracing::subscriber::with_default(subscriber, || {
             tree::create_shared(&dir.join("template.md"), bytes, false, &journal)
         });
