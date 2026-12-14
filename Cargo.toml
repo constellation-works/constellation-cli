@@ -28,21 +28,19 @@ repository = "https://github.com/constellation-works/constellation-cli"
 # the environment captured once and the audit log), the command line's
 # mechanism (cw-cli: the terminal decision, the output sink, error
 # rendering, logging and grouped help) and the MCP surface (cw-mcp: a stdio
-# server over typed tools that run through the same entry point). No
-# release is published yet, so the workspace pins one commit of the
-# satellites `agent-main` for every kit crate; moving the pin is a change of
-# its own.
-cw-app = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-mcp = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-base = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-git = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
-cw-supervise = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+# server over typed tools that run through the same entry point).
+# Pin the kit crates together at their crates.io release.
+cw-app = "=0.1.0"
+cw-cli = "=0.1.0"
+cw-mcp = "=0.1.0"
+cw-base = "=0.1.0"
+cw-fs = "=0.1.0"
+cw-git = "=0.1.0"
+cw-sqlite = "=0.1.0"
+cw-supervise = "=0.1.0"
 # Test isolation (a private temp root, an isolated child, goldens): a
 # dev-dependency only (scripts/check-dependency-direction.sh).
-cw-testkit = { git = "https://github.com/constellation-works/satellites", rev = "21c9cf354e0ce96378b5277f4f0947361e64b7a5" }
+cw-testkit = "=0.1.0"
 constellation-store = { path = "crates/constellation-store" }
 constellation-core = { path = "crates/constellation-core" }
 constellation-system = { path = "crates/constellation-system" }
