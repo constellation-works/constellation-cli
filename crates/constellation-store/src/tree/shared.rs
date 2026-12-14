@@ -336,15 +336,90 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
         let Some(name_text) = name.to_str() else {
             continue;
         };
-        if !name_text.ends_with(STAGE_RECORD_SUFFIX)
-            || name_text.starts_with(STAGE_RECORD_TMP_PREFIX)
-        {
-            continue;
+        if let Some(token) = name_text.strip_prefix(STAGE_RECORD_TMP_PREFIX) {
+            reconcile_tmp_record(&entry.path(), token, target, journal)?;
+        } else if name_text.ends_with(STAGE_RECORD_SUFFIX) {
+            reconcile_one_record(&entry.path(), target, expected_bytes, &expected_sha256)?;
         }
-        reconcile_one_record(&entry.path(), target, expected_bytes, &expected_sha256)?;
     }
     let _ = super::prune_empty(journal);
     Ok(())
+}
+
+/// Reclaim an uncommitted owner record (`.tmp.<token>`) left by an attempt
+/// that died while publishing it, only when it is provably this target's, no
+/// writer holds it, and nothing else refers to it (STD-03 R29).
+///
+/// Two abandoned shapes are recoverable. The attempt died after linking the
+/// record to `<token>.stage` and before unlinking the temporary name: both
+/// names share one inode, and removing the temporary name leaves the
+/// committed record to the normal reconcile. Or it died before linking: the
+/// temporary name is the only name and no workspace stage can exist yet.
+fn reconcile_tmp_record(
+    tmp_path: &Path,
+    token: &str,
+    target: &TargetIdentity,
+    journal: &Path,
+) -> Result<()> {
+    let staged_name = format!("{STAGE_FILE_PREFIX}{token}{STAGE_FILE_SUFFIX}");
+    if !is_valid_stage_name(&staged_name) {
+        return Ok(());
+    }
+    let Ok(lstat) = fs::symlink_metadata(tmp_path) else {
+        return Ok(());
+    };
+    // A writer creates the file empty and locks it before writing, so an
+    // empty file may belong to a live writer that has not locked it yet.
+    if !lstat.file_type().is_file() || lstat.len() == 0 {
+        tracing::warn!(path = %tmp_path.display(), "preserving unowned temporary stage record");
+        return Ok(());
+    }
+    let Ok(tmp_file) = fs::OpenOptions::new().read(true).write(true).open(tmp_path) else {
+        tracing::warn!(path = %tmp_path.display(), "preserving unreadable temporary stage record");
+        return Ok(());
+    };
+    // A held lock means a live writer; an unknown state is kept too.
+    if tmp_file.try_lock().is_err() || !same_regular_file(tmp_path, &tmp_file) {
+        return Ok(());
+    }
+    let Some(record) = read_stage_record(tmp_path, &tmp_file) else {
+        return Ok(());
+    };
+    if record.target_dir != target.dir_text || record.target_name != target.name {
+        return Ok(());
+    }
+    if record.staged_name != staged_name {
+        tracing::warn!(
+            path = %tmp_path.display(),
+            staged = %record.staged_name,
+            "preserving temporary stage record with mismatched stage name"
+        );
+        return Ok(());
+    }
+    let Ok(tmp_meta) = tmp_file.metadata() else {
+        return Ok(());
+    };
+    let committed = journal.join(format!("{token}{STAGE_RECORD_SUFFIX}"));
+    let owned = match fs::symlink_metadata(&committed) {
+        Ok(meta) => {
+            meta.file_type().is_file()
+                && meta.dev() == tmp_meta.dev()
+                && meta.ino() == tmp_meta.ino()
+        }
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            tmp_meta.nlink() == 1
+                && matches!(
+                    fs::symlink_metadata(target.dir.join(&staged_name)),
+                    Err(ref source) if source.kind() == io::ErrorKind::NotFound
+                )
+        }
+        Err(_) => false,
+    };
+    if !owned {
+        tracing::warn!(path = %tmp_path.display(), "preserving ambiguous temporary stage record");
+        return Ok(());
+    }
+    remove_if_present(tmp_path)
 }
 
 /// Inspect one owner record and reclaim its workspace stage only when both
