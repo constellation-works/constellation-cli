@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 const { promisify } = require('node:util');
 const { childEnv } = require('./child-env.js');
 
@@ -222,8 +222,93 @@ function readPid(file) {
   }
 }
 
-// Start the wrapper and own it: it is killed if the test fails before it ends.
-function startWrapper(t, wrapper, args, env) {
+// The process table as {pid, ppid, pgid} entries, or [] when it cannot be read.
+function processTable() {
+  try {
+    if (fs.existsSync('/proc/self/stat')) {
+      const table = [];
+      for (const name of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(name)) continue;
+        try {
+          const stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
+          const [, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+          table.push({ pid: Number(name), ppid: Number(ppid), pgid: Number(pgid) });
+        } catch {
+          // The process ended while the table was read.
+        }
+      }
+      return table;
+    }
+    const listing = execFileSync('/bin/ps', ['-Ao', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 2000 });
+    return listing
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).map(Number))
+      .filter((fields) => fields.length === 3 && fields.every(Number.isInteger))
+      .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+  } catch {
+    return [];
+  }
+}
+
+// Every descendant of `rootPid`, found through the parent links.
+function descendantsOf(rootPid) {
+  const table = processTable();
+  const found = new Map();
+  const pending = [rootPid];
+  while (pending.length > 0) {
+    const parent = pending.pop();
+    for (const entry of table) {
+      if (entry.ppid === parent && !found.has(entry.pid)) {
+        found.set(entry.pid, entry);
+        pending.push(entry.pid);
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+function sigkill(target) {
+  try {
+    process.kill(target, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
+}
+
+// Failure-safe teardown that does not rely on the wrapper's own forwarding:
+// SIGKILL everything the wrapper owns (its isolated group leader and job, and
+// the subordinate groups the job created) while the parent links still show
+// it, then the wrapper itself, then wait, with a deadline, for the wrapper to
+// be reaped and for every process found to be gone. A group id is only
+// signalled when its leader is one of the found descendants.
+async function reapWrapper(child, exited) {
+  const wrapperDone = () => child.exitCode !== null || child.signalCode !== null;
+  if (child.pid === undefined) return;
+  const owned = wrapperDone() ? [] : descendantsOf(child.pid);
+  const leaders = new Set(owned.map((entry) => entry.pid));
+  for (const group of new Set(owned.map((entry) => entry.pgid))) {
+    if (leaders.has(group)) sigkill(-group);
+  }
+  for (const entry of owned) sigkill(entry.pid);
+  if (!wrapperDone()) child.kill('SIGKILL');
+  let timer;
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('the wrapper was not reaped after SIGKILL')), DEADLINE_MS);
+  });
+  try {
+    await Promise.race([exited, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+  for (const entry of owned) await waitFor(`owned pid ${entry.pid} to end`, () => !isAlive(entry.pid), 5000);
+}
+
+// Start the wrapper and own it. `ended` settles with the wrapper's outcome, or
+// rejects once `deadlineMs` has passed without the wrapper (and the pipes it
+// shares with its work) closing, so a broken forwarding path fails the test
+// instead of hanging it. When the test ends, however it ends, the wrapper and
+// everything it owns are killed and reaped.
+function startWrapper(t, wrapper, args, env, { deadlineMs = DEADLINE_MS } = {}) {
   const child = spawn(process.execPath, [wrapper, ...args], {
     env: childEnv(t, { CONSTELLATION_WRAPPER_GRACE_MS: '400', ...env }),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -231,9 +316,21 @@ function startWrapper(t, wrapper, args, env) {
   let stderr = '';
   child.stderr.on('data', (chunk) => (stderr += chunk));
   child.stdout.resume();
-  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal, stderr })));
-  t.after(() => child.kill('SIGKILL'));
-  return { child, ended };
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  let timer;
+  const ended = new Promise((resolve, reject) => {
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, stderr });
+    });
+    timer = setTimeout(() => reject(new Error(`timed out after ${deadlineMs}ms waiting for the wrapper to end`)), deadlineMs);
+  });
+  ended.catch(() => {}); // a deadline nobody awaited is reported by the teardown, not as an unhandled rejection
+  t.after(async () => {
+    clearTimeout(timer);
+    await reapWrapper(child, exited);
+  });
+  return { child, ended, exited };
 }
 
 async function assertGone(...pids) {
@@ -275,7 +372,7 @@ test('a signal sent to the wrapper reaches the native child and its descendants'
 test('a group that ignores the polite signal is killed after the grace period', async (t) => {
   const { root, binary } = fixtureBinary(
     t,
-    'trap "" TERM INT HUP\nsleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwhile :; do wait; done'
+    'trap "" TERM INT HUP\nsleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwhile :; do sleep 1; done'
   );
   const pidfile = path.join(root, 'pid');
   const leadfile = path.join(root, 'lead');
@@ -290,6 +387,61 @@ test('a group that ignores the polite signal is killed after the grace period', 
   const out = await ended;
   assert.equal(out.signal, 'SIGKILL');
   await assertGone(lead, grandchild);
+});
+
+test('the idle signal-resistant fixture does not spin once its child is gone', { skip: !fs.existsSync('/proc/self/stat') && 'needs /proc CPU accounting' }, async (t) => {
+  const { root, binary } = fixtureBinary(
+    t,
+    'trap "" TERM INT HUP\nsleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwhile :; do sleep 1; done'
+  );
+  const pidfile = path.join(root, 'pid');
+  const leadfile = path.join(root, 'lead');
+  const { child, ended } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    PIDFILE: pidfile,
+    LEADFILE: leadfile,
+  });
+  const grandchild = await waitFor('descendant pid', () => readPid(pidfile));
+  const lead = await waitFor('native pid', () => readPid(leadfile));
+  process.kill(grandchild, 'SIGKILL'); // the only child is gone; the shell must stay idle
+  await waitFor('descendant to end', () => !isAlive(grandchild), 5000);
+  const cpuBefore = fs.readFileSync(`/proc/${lead}/stat`, 'utf8');
+  await sleep(500);
+  const fields = (stat) => stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  const cpuAfter = fs.readFileSync(`/proc/${lead}/stat`, 'utf8');
+  // utime + stime, in clock ticks (fields 14 and 15 of stat, 12 and 13 after the command).
+  const ticks = (stat) => Number(fields(stat)[11]) + Number(fields(stat)[12]);
+  assert.ok(ticks(cpuAfter) - ticks(cpuBefore) <= 5, 'the fixture shell waits idle instead of spinning');
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGKILL');
+  await assertGone(lead);
+});
+
+test('a forced failure reaps the wrapper and its owned work even when forwarding never happens', async (t) => {
+  const { root, binary } = fixtureBinary(
+    t,
+    'sleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwait'
+  );
+  const pidfile = path.join(root, 'pid');
+  const leadfile = path.join(root, 'lead');
+  const { child, exited } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    PIDFILE: pidfile,
+    LEADFILE: leadfile,
+  });
+  const grandchild = await waitFor('descendant pid', () => readPid(pidfile));
+  const lead = await waitFor('native pid', () => readPid(leadfile));
+  // The test "fails" here: no signal is ever sent to the wrapper, so nothing is forwarded.
+  await reapWrapper(child, exited);
+  assert.notEqual(child.signalCode, null, 'the wrapper was killed and reaped');
+  await assertGone(lead, grandchild);
+});
+
+test('a wrapper that never ends makes the wait fail at its deadline', async (t) => {
+  const { binary } = fixtureBinary(t, 'sleep 300');
+  const { ended } = startWrapper(t, WRAPPER, [], { CONSTELLATION_BINARY: binary }, { deadlineMs: 300 });
+  await assert.rejects(ended, /timed out after 300ms waiting for the wrapper to end/);
 });
 
 test('a descendant that outlives the cancelled child is killed within the grace period', async (t) => {
