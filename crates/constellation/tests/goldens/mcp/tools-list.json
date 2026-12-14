@@ -918,7 +918,7 @@
   },
   {
     "annotations": {
-      "readOnlyHint": true
+      "readOnlyHint": false
     },
     "description": "Show one template: source, digest and what could run later",
     "inputSchema": {

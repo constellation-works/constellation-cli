@@ -108,7 +108,7 @@ fn tools() -> Vec<Tool<State>> {
         tool::<TemplateListArgs>(&["template", "list"], Access::ReadOnly, |args| {
             Command::Template(TemplateCommand::List(args))
         }),
-        tool::<TemplateShowArgs>(&["template", "show"], Access::ReadOnly, |args| {
+        tool::<TemplateShowArgs>(&["template", "show"], Access::Mutating, |args| {
             Command::Template(TemplateCommand::Show(args))
         }),
         tool::<TemplateRemoveArgs>(&["template", "remove"], Access::Mutating, |args| {

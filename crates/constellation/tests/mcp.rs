@@ -154,6 +154,25 @@ fn tools_list_matches_its_golden() {
 }
 
 #[test]
+fn show_tools_that_stage_sources_are_not_advertised_read_only() {
+    // STD-01 R31: `--check-source` and `--source` fetch into `staging/` under
+    // the data directory, so their tools must not carry `readOnlyHint`.
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let tools = session.tools();
+    session.close();
+    for name in ["template_show", "plugin_show"] {
+        let tool = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is not a tool"));
+        assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name}");
+    }
+}
+
+#[test]
 fn a_call_the_server_cannot_route_runs_nothing() {
     let fx = Fixture::new();
     let mut session = Session::start(&fx);
