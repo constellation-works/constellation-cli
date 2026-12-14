@@ -163,6 +163,40 @@ fn a_call_the_server_cannot_route_runs_nothing() {
 }
 
 #[test]
+fn tool_upgrade_rejects_confirm_without_all() {
+    // STD-01 R28/R29: `--confirm` needs `--all`, as the CLI's
+    // `requires = "all"` enforces; the MCP tool must reject it before
+    // running the app.
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let reply = session.call("tool_upgrade", &json!({"tool": "orbit", "confirm": true}));
+    assert_eq!(reply["isError"], json!(true), "{reply}");
+    assert_eq!(
+        reply["structuredContent"]["code"],
+        json!("usage_error"),
+        "{reply}"
+    );
+    assert!(
+        reply["structuredContent"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("--all")),
+        "{reply}"
+    );
+    // The valid combinations still reach the app instead of the usage
+    // error: a single tool upgrades (or reports why it cannot), and
+    // `--all --confirm` plans or applies across every tool.
+    let reply = session.call("tool_upgrade", &json!({"tool": "orbit"}));
+    assert_ne!(
+        reply["structuredContent"]["code"],
+        json!("usage_error"),
+        "{reply}"
+    );
+    let reply = session.call("tool_upgrade", &json!({"all": true, "confirm": true}));
+    assert_eq!(reply["isError"], json!(false), "{reply}");
+    session.close();
+}
+
+#[test]
 fn the_binary_serves_until_its_input_closes() {
     let fx = Fixture::new();
     let mut child = ChildGuard::new(

@@ -160,6 +160,9 @@ impl UpgradeArgs {
     /// Checks clap enforces on the CLI that an MCP caller can still violate
     /// in JSON.
     fn target(&self) -> Result<Target, Error> {
+        if self.confirm && !self.all {
+            return Err(error::usage_error("--confirm needs --all"));
+        }
         match (self.tool, self.all) {
             (Some(tool), false) => Ok(Target::One(tool)),
             (None, true) => Ok(Target::All),
