@@ -322,3 +322,142 @@ fn every_plugin_install_step_recovers_without_a_second_handoff() {
         assert_eq!(plugin_run(Some(step)), clean, "{step}");
     }
 }
+
+fn publish_catalog(world: &World) {
+    world.fakes.repository.publish(
+        URL,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+}
+
+#[test]
+fn add_refuses_an_address_added_before_its_write() {
+    let world = World::new();
+    publish_catalog(&world);
+    world.runtime.state().before_catalog_write(|store| {
+        let row = constellation_store::contract::Catalog {
+            name: "acme".parse().unwrap(),
+            url: "https://other.example/catalog.git".into(),
+            origin: constellation_store::contract::CatalogOrigin::ThirdParty,
+            revision: None,
+            added_at: time::OffsetDateTime::UNIX_EPOCH,
+            fetched_at: None,
+        };
+        store.write(|tx| tx.catalogs().put(&row)).unwrap();
+    });
+    let result = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Add {
+            name: "acme".parse().unwrap(),
+            url: URL.into(),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0;
+    assert_eq!(result.unwrap_err().code(), "catalog_exists");
+    assert_eq!(
+        world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .unwrap()
+            .url,
+        "https://other.example/catalog.git"
+    );
+}
+
+#[test]
+fn remove_refuses_an_install_recorded_before_its_write() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    world.runtime.state().before_catalog_write(|store| {
+        let install = constellation_store::contract::PluginInstall {
+            catalog: "acme".parse().unwrap(),
+            name: "notes".parse().unwrap(),
+            namespace: "notes".parse().unwrap(),
+            tool: "orbit".parse().unwrap(),
+            version: "1.0.0".parse().unwrap(),
+            source: URL.into(),
+            revision: "0123456789abcdef0123456789abcdef01234567".into(),
+            digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                .parse()
+                .unwrap(),
+            verified_at: time::OffsetDateTime::UNIX_EPOCH,
+            installed_at: time::OffsetDateTime::UNIX_EPOCH,
+        };
+        store
+            .write(|tx| tx.plugin_installs().put(&install))
+            .unwrap();
+    });
+    let result = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Remove {
+            name: "acme".parse().unwrap(),
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0;
+    assert_eq!(result.unwrap_err().code(), "catalog_in_use");
+    assert!(
+        world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn fetch_refuses_a_catalog_removed_before_its_write() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    world.runtime.state().before_catalog_write(|store| {
+        store
+            .write(|tx| tx.catalogs().delete(&"acme".parse().unwrap()).map(|_| ()))
+            .unwrap();
+    });
+    let result = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: Some("acme".parse().unwrap()),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0;
+    assert_eq!(result.unwrap_err().code(), "catalog_unknown");
+    assert!(
+        world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .is_none()
+    );
+}

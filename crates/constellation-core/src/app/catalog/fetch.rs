@@ -112,7 +112,44 @@ fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> 
         added_at: status.added_at.unwrap_or(now),
         fetched_at: Some(now),
     };
-    host.store().write(|tx| tx.catalogs().put(&row))?;
+    #[cfg(feature = "test-support")]
+    host.catalog_write_checkpoint();
+    host.store().write(|tx| {
+        let current = tx.catalogs().get(&status.name)?;
+        match current {
+            Some(current) if rule::git_url(&current.url) != rule::git_url(&status.url) => {
+                return Err(Error::Exists {
+                    name: status.name.clone(),
+                    url: current.url,
+                }
+                .into());
+            }
+            None if status.added_at.is_some() || !status.name.is_official() => {
+                let mut known = vec![CatalogName::official().to_string()];
+                known.extend(
+                    tx.catalogs()
+                        .all()?
+                        .into_iter()
+                        .filter(|row| !row.name.is_official())
+                        .map(|row| row.name.to_string()),
+                );
+                return Err(Error::Unknown {
+                    name: status.name.clone(),
+                    known,
+                }
+                .into());
+            }
+            Some(current) if Some(current.added_at) != status.added_at => {
+                return Err(Error::Exists {
+                    name: status.name.clone(),
+                    url: current.url,
+                }
+                .into());
+            }
+            Some(_) | None => {}
+        }
+        tx.catalogs().put(&row)
+    })?;
     Ok(FetchItem {
         name: status.name.clone(),
         url: status.url.clone(),
