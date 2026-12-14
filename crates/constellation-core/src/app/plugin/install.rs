@@ -6,7 +6,9 @@
 //! grant or build anything.
 
 use constellation_store::catalog::{MANIFEST_FILE, PLUGIN_ROOT, parse_manifest};
-use constellation_store::contract::{PluginInstall, PluginManifest, PluginRef, VersionRange};
+use constellation_store::contract::{
+    Platform, PluginInstall, PluginManifest, PluginRef, VersionRange,
+};
 use constellation_store::tree::TreeFile;
 use std::path::Path;
 
@@ -139,8 +141,10 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
     // Step 4 again, from the manifest the plugin itself carries.
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("manifest")?;
-    if let Err(err) = refuse_manifest(&detail, orbit, &files) {
+    let platform = rule::platform(host.machine().target());
+    if let Err(err) = refuse_manifest(&detail, orbit, platform, &files) {
         host.tree().remove_tree(&staged)?;
+        prune(host, &staged)?;
         return Err(err);
     }
     // Step 5: the tool installs the verified bytes.
@@ -290,9 +294,17 @@ fn stage(host: &Host, detail: &Detail, staged: &Path) -> Result<Vec<TreeFile>, E
     Ok(fetched.files)
 }
 
-/// Refuse what the plugin's own manifest says needs a build or does not
-/// suit the installed Orbit.
-fn refuse_manifest(detail: &Detail, orbit: &Orbit, files: &[TreeFile]) -> Result<(), Error> {
+/// Refuse what the plugin's own manifest says needs a build, names another
+/// namespace than the entry, does not suit this Orbit or platform, or asks
+/// for a permission the entry does not list. The catalog author chooses the
+/// entry's digest, so the fetched manifest is checked against the entry
+/// rather than trusted.
+fn refuse_manifest(
+    detail: &Detail,
+    orbit: &Orbit,
+    platform: Option<Platform>,
+    files: &[TreeFile],
+) -> Result<(), Error> {
     let plugin = &detail.plugin;
     let version = &detail.version.version;
     let incompatible = |reason: String| Error::Incompatible {
@@ -311,13 +323,38 @@ fn refuse_manifest(detail: &Detail, orbit: &Orbit, files: &[TreeFile]) -> Result
             plugin: format!("{plugin} {version}"),
         });
     }
-    if let Some(text) = &manifest.spec.requires.orbit
-        && let Ok(range) = text.parse::<VersionRange>()
-        && !range.contains(&orbit.version)
+    let namespace = detail.entry.namespace.as_str();
+    if manifest.metadata.name.as_deref() != Some(namespace) {
+        return Err(incompatible(format!(
+            "its manifest names {}, and the entry's namespace is {namespace}",
+            manifest.metadata.name.as_deref().unwrap_or("no namespace")
+        )));
+    }
+    if let Some(text) = &manifest.spec.requires.orbit {
+        let range = text.parse::<VersionRange>().map_err(|_bad| {
+            incompatible(format!("its manifest's orbit range {text:?} is unreadable"))
+        })?;
+        if !range.contains(&orbit.version) {
+            return Err(incompatible(format!(
+                "its manifest needs orbit {range}, and {} is installed",
+                orbit.version
+            )));
+        }
+    }
+    let platforms = &manifest.spec.requires.platforms;
+    if !platforms.is_empty()
+        && !platform.is_some_and(|here| platforms.iter().any(|named| named == here.as_str()))
     {
         return Err(incompatible(format!(
-            "its manifest needs orbit {range}, and {} is installed",
-            orbit.version
+            "its manifest runs on {} only",
+            platforms.join(" and ")
+        )));
+    }
+    let (_differences, unlisted) = rule::compare(&detail.entry, &detail.version, &manifest);
+    if !unlisted.is_empty() {
+        return Err(incompatible(format!(
+            "its manifest asks for more than the entry lists: {}",
+            unlisted.join(", ")
         )));
     }
     Ok(())
