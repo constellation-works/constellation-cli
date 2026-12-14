@@ -331,7 +331,7 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
     let expected_sha256 = sha256_hex(expected_bytes);
     #[cfg(test)]
     run_before_journal_list();
-    let entries = match fs::read_dir(journal) {
+    let entries = match read_journal_dir(journal) {
         Ok(entries) => entries,
         // Another writer pruned the journal it left empty after the inspection
         // above. A missing journal records no stage, so there is nothing to reconcile.
@@ -352,6 +352,14 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
     }
     let _ = super::prune_empty(journal);
     Ok(())
+}
+
+fn read_journal_dir(journal: &Path) -> io::Result<fs::ReadDir> {
+    #[cfg(test)]
+    if JOURNAL_LIST_DENIED.with(|failure| failure.replace(false)) {
+        return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    }
+    fs::read_dir(journal)
 }
 
 /// Reclaim an uncommitted owner record (`.tmp.<token>`) left by an attempt
@@ -518,6 +526,8 @@ fn reconcile_tmp_record(
 thread_local! {
     pub(crate) static TMP_FAILURE: std::cell::Cell<Option<&'static str>> =
         const { std::cell::Cell::new(None) };
+    pub(crate) static JOURNAL_LIST_DENIED: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 // Test-only seam: runs once in the calling thread after the journal is inspected
