@@ -2,7 +2,9 @@
 //! `constellation.toml`, a Hub's `[[node]]` entries and the generated block
 //! of its `INDEX.md`, and the Formation house file.
 
-use constellation_store::contract::{Manifest, ManifestNode, ManifestTemplate, WorkspaceId};
+use constellation_store::contract::{
+    Manifest, ManifestNode, ManifestTemplate, Tool, WorkspaceId, WorkspaceName, WorkspaceRef,
+};
 use constellation_store::manifest::{self, MANIFEST_FILE, MANIFEST_LIMIT};
 use constellation_store::tree::Change;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,28 @@ pub(super) enum IndexMissing {
     Create,
     /// Leave it missing: the user removed it.
     Leave,
+}
+
+/// The trigger for writing a Hub's manifest and syncing its index.
+#[derive(Clone, Copy)]
+pub(super) enum HubWrite<'a> {
+    /// Setup always syncs the index, even when the manifest needs no write.
+    Sync { write: bool, missing: IndexMissing },
+    /// Update writes and syncs only when changed or missing.
+    ChangedOrMissing(&'a Manifest),
+    /// Remove and own-Hub update write only on their caller's condition.
+    Changed(bool),
+}
+
+/// Identity and location used to construct a Hub's node entry.
+pub(super) struct NodeEntry<'a> {
+    pub id: &'a WorkspaceId,
+    pub name: &'a WorkspaceName,
+    pub path: &'a Path,
+    pub remote: &'a Option<String>,
+    pub branch: &'a str,
+    pub tools: &'a [Tool],
+    pub depends_on: Vec<WorkspaceRef>,
 }
 
 /// Resolve a manifest node path physically, including its nearest existing
@@ -131,6 +155,54 @@ pub(super) fn file_change(change: Change) -> FileChange {
         Change::Replaced => FileChange::Replaced,
         Change::Kept => FileChange::Kept,
         Change::Unchanged | Change::Removed => FileChange::Unchanged,
+    }
+}
+
+/// Write a Hub's manifest and sync its index according to the caller's trigger.
+pub(super) fn write_hub(
+    host: &Host,
+    dir: &Path,
+    after: &Manifest,
+    trigger: HubWrite<'_>,
+    dry_run: bool,
+) -> Result<Vec<FileReport>, cw_base::Error> {
+    let (write, sync, missing) = match trigger {
+        HubWrite::Sync { write, missing } => (write, true, missing),
+        HubWrite::ChangedOrMissing(before) => {
+            let changed = after != before || read(host, dir)?.is_none();
+            (changed, changed, IndexMissing::Leave)
+        }
+        HubWrite::Changed(changed) => (changed, changed, IndexMissing::Leave),
+    };
+    let mut files = Vec::new();
+    if write {
+        files.push(self::write(host, dir, after, dry_run)?);
+    }
+    if sync && let Some(index) = sync_index(host, dir, after, missing, dry_run)? {
+        files.push(index);
+    }
+    Ok(files)
+}
+
+/// Build a node entry, omitting tools inherited from its Hub.
+pub(super) fn node_entry(hub: &Manifest, hub_path: &Path, node: NodeEntry<'_>) -> ManifestNode {
+    let hub_tools = hub
+        .hub
+        .as_ref()
+        .map(|found| found.tools.as_slice())
+        .unwrap_or_default();
+    ManifestNode {
+        id: node.id.clone(),
+        name: node.name.clone(),
+        path: rule::inside(hub_path, node.path),
+        remote: node.remote.clone(),
+        branch: Some(node.branch.to_owned()),
+        tools: if node.tools == hub_tools {
+            Vec::new()
+        } else {
+            node.tools.to_vec()
+        },
+        depends_on: node.depends_on,
     }
 }
 

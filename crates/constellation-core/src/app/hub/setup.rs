@@ -7,9 +7,8 @@
 
 use constellation_store::contract::{
     Config, Dependency, DivisionName, Hub, Label, MANIFEST_SCHEMA, Manifest, ManifestHub,
-    ManifestNode, ManifestTemplate, ManifestWorkspace, Membership, OrbitBinding, StepState,
-    TemplatePin, Tool, Workspace, WorkspaceId, WorkspaceName, WorkspaceOrigin, WorkspaceRef,
-    WorkspaceTool,
+    ManifestTemplate, ManifestWorkspace, Membership, OrbitBinding, StepState, TemplatePin, Tool,
+    Workspace, WorkspaceId, WorkspaceName, WorkspaceOrigin, WorkspaceRef, WorkspaceTool,
 };
 use constellation_store::tree::Entry as TreeEntry;
 use std::collections::BTreeMap;
@@ -1156,60 +1155,56 @@ fn identify_files(host: &Host, plan: &Plan, dry_run: bool) -> Result<Vec<FileRep
         How::Init => true,
         How::Register => plan.own.as_ref() != Some(&own),
     };
-    if write_own {
-        files.push(file::write(host, &plan.path, &own, dry_run)?);
-    }
-    if plan.role == Role::Hub
-        && let Some(index) = file::sync_index(
+    if plan.role == Role::Hub {
+        files.extend(file::write_hub(
             host,
             &plan.path,
             &own,
-            if plan.how == How::Init {
-                IndexMissing::Create
-            } else {
-                IndexMissing::Leave
+            file::HubWrite::Sync {
+                write: write_own,
+                missing: if plan.how == How::Init {
+                    IndexMissing::Create
+                } else {
+                    IndexMissing::Leave
+                },
             },
             dry_run,
-        )?
-    {
-        files.push(index);
+        )?);
+    } else if write_own {
+        files.push(file::write(host, &plan.path, &own, dry_run)?);
     }
     if let (Some(hub), Some(found)) = (&plan.hub, &plan.hub_manifest) {
         let mut hub_file = found.clone();
         let mut refs = plan.dependency_refs.clone();
         refs.sort();
-        let hub_tools = hub_file
-            .hub
-            .as_ref()
-            .map(|found| found.tools.clone())
-            .unwrap_or_default();
-        file::put_node(
-            &mut hub_file.nodes,
-            ManifestNode {
-                id: plan.id.clone(),
-                name: plan.name.clone(),
-                path: rule::inside(&hub.path, &plan.path),
-                remote: plan.remote.clone(),
-                branch: Some(plan.branch.clone()),
-                tools: if plan.tools == hub_tools {
-                    Vec::new()
-                } else {
-                    plan.tools.clone()
-                },
+        let entry = file::node_entry(
+            &hub_file,
+            &hub.path,
+            file::NodeEntry {
+                id: &plan.id,
+                name: &plan.name,
+                path: &plan.path,
+                remote: &plan.remote,
+                branch: &plan.branch,
+                tools: &plan.tools,
                 depends_on: refs,
             },
         );
+        file::put_node(&mut hub_file.nodes, entry);
         if let Some(entry) = template {
             file::put_template(&mut hub_file.templates, entry);
         }
-        if &hub_file != found || file::read(host, &hub.path)?.is_none() {
-            files.push(file::write(host, &hub.path, &hub_file, dry_run)?);
-        }
-        if let Some(index) =
-            file::sync_index(host, &hub.path, &hub_file, IndexMissing::Leave, dry_run)?
-        {
-            files.push(index);
-        }
+        let write = &hub_file != found || file::read(host, &hub.path)?.is_none();
+        files.extend(file::write_hub(
+            host,
+            &hub.path,
+            &hub_file,
+            file::HubWrite::Sync {
+                write,
+                missing: IndexMissing::Leave,
+            },
+            dry_run,
+        )?);
     }
     Ok(files)
 }

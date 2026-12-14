@@ -3,14 +3,13 @@
 //! for the workspace's tools. The id never changes.
 
 use constellation_store::contract::{
-    Dependency, Hub, Label, Manifest, ManifestNode, Membership, StepState, Tool, Workspace,
-    WorkspaceId, WorkspaceTool,
+    Dependency, Hub, Label, Manifest, Membership, StepState, Tool, Workspace, WorkspaceId,
+    WorkspaceTool,
 };
 use constellation_store::tree::Entry as TreeEntry;
 use std::collections::BTreeMap;
 
 use super::book::{Book, Extras};
-use super::file::IndexMissing;
 use super::setup::{hub_manifest, place, record_tools};
 use super::{Error, FieldChange, FileReport, Role, UpdateReport, UpdateRequest, file, rule};
 use crate::app::tool::{self, ToolState};
@@ -399,14 +398,16 @@ fn write_files(
             tools: plan.tools.clone(),
         });
     }
-    if own != before {
+    if plan.is_hub {
+        files.extend(file::write_hub(
+            host,
+            &row.path,
+            &own,
+            file::HubWrite::Changed(own != before),
+            dry_run,
+        )?);
+    } else if own != before {
         files.push(file::write(host, &row.path, &own, dry_run)?);
-        if plan.is_hub
-            && let Some(index) =
-                file::sync_index(host, &row.path, &own, IndexMissing::Leave, dry_run)?
-        {
-            files.push(index);
-        }
     }
 
     // The Hub it leaves.
@@ -416,7 +417,13 @@ fn write_files(
         let mut found = hub_manifest(host, book, old_hub)?;
         let before = found.clone();
         file::drop_node(&mut found.nodes, &row.id);
-        files.extend(write_hub(host, &old_hub.path, &before, &found, dry_run)?);
+        files.extend(file::write_hub(
+            host,
+            &old_hub.path,
+            &found,
+            file::HubWrite::ChangedOrMissing(&before),
+            dry_run,
+        )?);
     }
     // The Hub it is in now.
     if let Some(hub) = &plan.new_hub {
@@ -444,29 +451,28 @@ fn write_files(
             }
         }
         depends_on.sort();
-        let hub_tools = found
-            .hub
-            .as_ref()
-            .map(|found| found.tools.clone())
-            .unwrap_or_default();
-        file::put_node(
-            &mut found.nodes,
-            ManifestNode {
-                id: row.id.clone(),
-                name: row.name.clone(),
-                path: rule::inside(&hub.path, &row.path),
-                remote: row.remote.clone(),
-                branch: Some(row.branch.clone()),
-                tools: if plan.tools == hub_tools {
-                    Vec::new()
-                } else {
-                    plan.tools.clone()
-                },
+        let entry = file::node_entry(
+            &found,
+            &hub.path,
+            file::NodeEntry {
+                id: &row.id,
+                name: &row.name,
+                path: &row.path,
+                remote: &row.remote,
+                branch: &row.branch,
+                tools: &plan.tools,
                 depends_on,
             },
         );
+        file::put_node(&mut found.nodes, entry);
         rename_refs(&mut found, &row.id, &row.name);
-        files.extend(write_hub(host, &hub.path, &before, &found, dry_run)?);
+        files.extend(file::write_hub(
+            host,
+            &hub.path,
+            &found,
+            file::HubWrite::ChangedOrMissing(&before),
+            dry_run,
+        )?);
     }
 
     // A rename reaches every Hub entry that names it as a dependency.
@@ -490,7 +496,13 @@ fn write_files(
             let before = found.clone();
             rename_refs(&mut found, &row.id, &row.name);
             if found != before {
-                files.extend(write_hub(host, &hub.path, &before, &found, dry_run)?);
+                files.extend(file::write_hub(
+                    host,
+                    &hub.path,
+                    &found,
+                    file::HubWrite::ChangedOrMissing(&before),
+                    dry_run,
+                )?);
             }
         }
     }
@@ -510,23 +522,4 @@ fn rename_refs(
             }
         }
     }
-}
-
-/// A Hub's manifest and `INDEX.md` written when the manifest changed.
-fn write_hub(
-    host: &crate::host::Host,
-    dir: &std::path::Path,
-    before: &Manifest,
-    after: &Manifest,
-    dry_run: bool,
-) -> Result<Vec<FileReport>, Error> {
-    let mut files = Vec::new();
-    if after == before && file::read(host, dir)?.is_some() {
-        return Ok(files);
-    }
-    files.push(file::write(host, dir, after, dry_run)?);
-    if let Some(index) = file::sync_index(host, dir, after, IndexMissing::Leave, dry_run)? {
-        files.push(index);
-    }
-    Ok(files)
 }
