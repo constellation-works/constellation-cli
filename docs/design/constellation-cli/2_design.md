@@ -337,7 +337,7 @@ workshop/
 
 This is the shape of the existing private umbrella, reduced to what an empty Hub needs. Nodes are separate repositories under an ignored `codebases/`, never a monorepo.
 
-**`hub register` adopts a workspace that exists.** It finds or makes the id as [Identity](#identity) describes and writes one file, `constellation.toml`, only when none is there. When one is there it reads it and creates the registry rows it describes. It binds Orbit as step 5 does. It scaffolds nothing and rewrites no existing file, `INDEX.md` included, unless that file already has the generated block's markers.
+**`hub register` adopts a workspace that exists.** It finds or makes the id as [Identity](#identity) describes and reads an existing `constellation.toml` to restore the registry rows it describes. It creates a missing manifest or rewrites an existing one when the reconciled manifest differs; conflicting supplied fields are refused. It binds Orbit as step 5 does and scaffolds nothing. It synchronizes the generated block of an existing `INDEX.md` only when the markers are present; a missing or unmarked index is left alone.
 
 **`hub update`** changes `--name`, `--path`, `--description`, `--remote`, `--branch`, `--division`, `--label` and adds tools with `--tool`. A partial update changes only the fields given. Taking a tool away from a workspace is not offered ([what waits](#what-waits)).
 
@@ -413,9 +413,9 @@ constellation node remove lantern --confirm
 | `--without-orbit` | Off |
 | `--description`, `--remote`, `--branch`, `--label key=value` | Empty, empty, the Hub's branch, none |
 
-`node init` follows the same seven steps as `hub init`. Its built-in template, `constellation-node`, is the smallest that meets the project-docs standard's start: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/README.md` and `docs/design/`. Step 4 writes the node's own `constellation.toml` and adds the node to the Hub's manifest and `INDEX.md`.
+`node init` follows the same seven steps as `hub init`. Its built-in template, `constellation-node`, is the smallest that meets the project-docs standard's start: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/README.md` and `docs/design/`. Step 4 writes the node's own `constellation.toml` and adds or updates its entry in the parent Hub's manifest. It also synchronizes the generated block of the parent Hub's `INDEX.md` when the file exists and has the markers; it leaves a missing or unmarked index alone.
 
-**`node register`** records an existing repository as a node. Inside that repository it writes one file, `constellation.toml`, when none is there, and whatever `orbit workspace init` writes when Orbit has no workspace at the path. The Hub's manifest and `INDEX.md` gain the node. `--new-id` gives a copied directory an identity of its own.
+**`node register`** records an existing repository as a node. It creates the repository's `constellation.toml` when missing and rewrites it when the reconciled manifest differs; conflicting supplied fields are refused. It also writes whatever `orbit workspace init` writes when Orbit has no workspace at the path. As with `node init`, it adds or updates the node in the parent Hub's manifest and synchronizes an existing, marked parent `INDEX.md`, leaving a missing or unmarked index alone. `--new-id` gives a copied directory an identity of its own.
 
 **Registering a Hub as a node makes a parent Hub.** `constellation node register ~/workshop --hub portfolio` adds `workshop` to `portfolio`. `workshop` stays a Hub with its own nodes and keeps its one id. The cycle check refuses a Hub that would become its own ancestor. Joining a parent grants nothing: the registry records membership, and authority stays where DM-05 puts it.
 
