@@ -63,6 +63,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `plugin_needs_build` | The plugin needs a build step, which is not installed by this CLI | Tell the user; nothing was installed |
 | `plugin_incompatible` | The version does not suit this Orbit or platform | `plugin show` names a version that suits, or upgrade Orbit with the user's yes |
 | `plugin_tool_absent` | The tool the plugin extends is not installed | Run the `tool install` command the error names |
+| `plugin_orbit_outside_scope` | A `--root` or `CONSTELLATION_ROOT` run was given an `ORBIT_ROOT` outside its home | Unset `ORBIT_ROOT` or point it inside the home |
 | `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
 | `plugin_installed` | Another version is installed | Use `plugin upgrade` |
 | `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |

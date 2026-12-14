@@ -449,6 +449,18 @@ pub enum Error {
         /// The tool.
         tool: Tool,
     },
+    /// A scoped run was given an Orbit root outside its scope.
+    #[error(
+        "ORBIT_ROOT {} is outside the scope {}: a scoped run changes nothing outside it",
+        root.display(),
+        scope.display()
+    )]
+    OrbitOutsideScope {
+        /// The Orbit root named.
+        root: PathBuf,
+        /// The scoped home.
+        scope: PathBuf,
+    },
     /// The tool refused or failed.
     #[error("`{command}` failed: {detail}")]
     OrbitFailed {
@@ -483,6 +495,7 @@ impl Error {
             Self::Installed { .. } => "plugin_installed",
             Self::NotInstalled { .. } => "plugin_not_installed",
             Self::ConfirmRequired { .. } => "confirm_required",
+            Self::OrbitOutsideScope { .. } => "plugin_orbit_outside_scope",
             Self::OrbitFailed { .. } => "orbit_failed",
             Self::Failed(err) => err.code(),
             Self::Catalog(err) => err.code(),
@@ -504,6 +517,7 @@ impl Error {
             | Self::Incompatible { .. }
             | Self::ToolAbsent { .. }
             | Self::NamespaceTaken { .. }
+            | Self::OrbitOutsideScope { .. }
             | Self::Installed { .. } => Kind::Refused,
             Self::OrbitFailed { .. } => Kind::Io,
             Self::Failed(err) => err.kind(),

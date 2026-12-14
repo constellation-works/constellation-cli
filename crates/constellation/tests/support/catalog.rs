@@ -46,13 +46,15 @@ exit 127
 /// The stand-in `orbit`: reports its version, keeps the plugins it holds
 /// in `plugins.json` and the workspaces it made in `workspaces.tsv` beside
 /// its log, fails `workspace init` while a `fail-init` file is there, and
-/// records every call in `calls.log`.
+/// records every call in `calls.log` and the `ORBIT_ROOT` it ran with in
+/// `roots.log` (neither records `--version`).
 const ORBIT: &str = r#"#!/bin/sh
 state='@STATE@'
 printf '%s\n' "$*" >> "$state/calls.log"
 case "$1" in
   --version) echo "orbit @VERSION@"; echo "commit test"; exit 0 ;;
 esac
+printf '%s\n' "${ORBIT_ROOT-unset}" >> "$state/roots.log"
 case "$1 $2" in
   "plugin list")
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
@@ -289,6 +291,16 @@ impl Fixture {
         .unwrap();
         fs::set_permissions(&orbit, fs::Permissions::from_mode(0o755)).unwrap();
         state
+    }
+
+    /// The `ORBIT_ROOT` each call of the stand-in `orbit` ran with, one per
+    /// call; `unset` for a call without one.
+    pub fn orbit_roots(&self, state: &Path) -> Vec<String> {
+        fs::read_to_string(state.join("roots.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Every call the stand-in `orbit` recorded, except `--version`.

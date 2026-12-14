@@ -63,7 +63,7 @@ Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, 
 
 ## Runtime boundaries
 
-- **Scope (STD-01 R28).** Under `--root` or `CONSTELLATION_ROOT` every write stays in the home directory, plus `--skill-dir` when given; no provider link is made without it. Reads outside the home are only what the environment names: `PATH`, `HOME`, each tool's root variable and each provider's folder (`host::MACHINE_VARS`).
+- **Scope (STD-01 R28).** Under `--root` or `CONSTELLATION_ROOT` every write stays in the home directory, plus `--skill-dir` when given; no provider link is made without it. `plugin install`, `upgrade` and `uninstall` run Orbit with `ORBIT_ROOT` set to `<home>/orbit` (or to an `ORBIT_ROOT` inside the home), and refuse one outside it with `plugin_orbit_outside_scope`. Reads outside the home are only what the environment names: `PATH`, `HOME`, each tool's root variable and each provider's folder (`host::MACHINE_VARS`).
 - **Tools not yet manageable.** Only Orbit publishes a signed checksum list, so only Orbit installs. Canon, Scribe and Formation are refused with `tool_not_manageable` and their own npm command, and are reported as external once installed that way.
 - **The test release key.** The binary trusts a test key only when built with `constellation-system`'s `test-release-key` feature, which only the binary's dev-dependency turns on.
 - **The registry in tests.** The registry stays the concrete `Store` (STD-02 R42); tests open a real one in a temporary directory instead of a fake.

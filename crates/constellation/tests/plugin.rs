@@ -21,8 +21,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use support::Fixture;
 use support::catalog::{ACME_URL, WRONG_DIGEST, entry};
+use support::{CommandDeadline, Fixture};
 
 /// Manifests that disagree with the catalog entry that lists them: another
 /// or no namespace, an unreadable Orbit range, another platform, and each
@@ -353,6 +353,93 @@ fn the_right_digest_hands_the_staged_bytes_to_orbit_once_and_enables_nothing() {
         .stdout,
     );
     assert_eq!(gone["installed"], false);
+}
+
+#[test]
+fn a_scoped_install_and_uninstall_run_orbit_with_a_root_inside_the_scope() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let digest = listed_digest(&fx, "acme/release-notes");
+    fx.ok(&[
+        "plugin",
+        "install",
+        "acme/release-notes",
+        "--digest",
+        digest.as_str(),
+        "--confirm",
+    ]);
+    fx.ok(&["plugin", "uninstall", "acme/release-notes", "--confirm"]);
+    let scoped = fx.root().join("orbit").display().to_string();
+    let roots = fx.orbit_roots(&state);
+    assert!(
+        roots.iter().any(|root| root == &scoped),
+        "no call ran in the scope: {roots:?}"
+    );
+    for (call, root) in fx.orbit_calls(&state).iter().zip(&roots) {
+        if call.starts_with("plugin") {
+            assert_eq!(root, &scoped, "`orbit {call}` left the scope");
+        }
+    }
+    assert!(
+        !fx.home().join(".orbit").exists(),
+        "the user's Orbit root was made"
+    );
+}
+
+#[test]
+fn a_scoped_install_refuses_an_orbit_root_outside_the_scope_before_any_orbit_call() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let digest = listed_digest(&fx, "acme/release-notes");
+    let before = fx.orbit_calls(&state);
+    let outside = fx.elsewhere("real-orbit/x").with_file_name("");
+    let output = fx
+        .cmd(&[
+            "plugin",
+            "install",
+            "acme/release-notes",
+            "--digest",
+            digest.as_str(),
+            "--confirm",
+            "--json",
+        ])
+        .env("ORBIT_ROOT", &outside)
+        .output_with_deadline()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(
+        json(&output.stderr)["code"],
+        "plugin_orbit_outside_scope",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fx.orbit_calls(&state), before, "orbit was called");
+    assert!(!fx.root().join("staging/acme").exists());
+}
+
+#[test]
+fn a_scoped_install_honors_an_orbit_root_inside_the_scope() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let digest = listed_digest(&fx, "acme/release-notes");
+    let inside = fx.root().join("my-orbit");
+    fx.cmd(&[
+        "plugin",
+        "install",
+        "acme/release-notes",
+        "--digest",
+        digest.as_str(),
+        "--confirm",
+    ])
+    .env("ORBIT_ROOT", &inside)
+    .output_with_deadline()
+    .unwrap();
+    let roots = fx.orbit_roots(&state);
+    assert!(
+        roots
+            .iter()
+            .any(|root| root == &inside.display().to_string())
+    );
 }
 
 #[test]
