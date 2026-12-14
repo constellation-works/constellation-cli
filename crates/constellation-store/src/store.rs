@@ -1,4 +1,4 @@
-//! Opens the store and coordinates reads and writes; imports driver, error and repository.
+//! Opens the store, runs reads and writes; imports contract, driver, error and repository.
 //!
 //! The [`Store`] facade: one data directory, read as a snapshot, written in
 //! one transaction.
@@ -25,9 +25,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::contract::CatalogName;
 use crate::driver::sqlite::{self, STORE_FILE};
 use crate::error::{Error, Result};
 use crate::repository::{self, Snapshot, Tx};
+
+/// The directory of per-catalog object store locks, under the root.
+const CATALOG_LOCKS: &str = "catalog-locks";
 
 /// How long a writer waits for another writer before refusing (STD-03 R7).
 const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
@@ -35,6 +39,12 @@ const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
 /// A guard serializing plugin handoff and catalog removal across processes.
 #[derive(Debug)]
 pub struct CatalogPluginGuard {
+    _lock: cw_fs::Lock,
+}
+
+/// A guard owning one catalog's fetched object store across processes.
+#[derive(Debug)]
+pub struct CatalogObjectGuard {
     _lock: cw_fs::Lock,
 }
 
@@ -79,6 +89,36 @@ impl Store {
         )
         .map_err(Error::from)?;
         Ok(CatalogPluginGuard { _lock: lock })
+    }
+
+    /// Own the fetched object store of the catalog `name`: held from the
+    /// read that decides what the store holds until its fetch is recorded,
+    /// or until a removal has deleted the row and the store with it, so no
+    /// attempt deletes objects another attempt published (STD-03 R6, R29).
+    /// Its only job is to serialize those changes to one catalog, so it is
+    /// held across the fetch (STD-03 R1). Lock order: acquire
+    /// [`Store::catalog_plugin_guard`] first when both are held, and this
+    /// before any registry transaction.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unsafe store or a lock that cannot be acquired in time.
+    pub fn catalog_object_guard(
+        &self,
+        name: &CatalogName,
+    ) -> std::result::Result<CatalogObjectGuard, cw_base::Error> {
+        self.prepare_root()?;
+        let dir = self.root.join(CATALOG_LOCKS);
+        if !cw_fs::inspect_dir(&dir).map_err(Error::from)? {
+            cw_fs::create_private_dir(&dir).map_err(Error::from)?;
+        }
+        let lock = cw_fs::Lock::acquire(
+            &dir.join(format!("{name}.lock")),
+            &format!("catalog {name} fetch or removal"),
+            self.lock_wait,
+        )
+        .map_err(Error::from)?;
+        Ok(CatalogObjectGuard { _lock: lock })
     }
 
     /// The database, `<root>/registry.db`. Public for the apps, which name it

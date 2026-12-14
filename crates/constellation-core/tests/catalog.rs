@@ -25,6 +25,53 @@ use support::World;
 
 const URL: &str = "https://example.com/acme/plugins.git";
 
+/// A second command against `world`'s home, run by a hook on the thread
+/// that holds the first command's locks, or on a thread of its own.
+struct Rival {
+    home: std::path::PathBuf,
+    user_home: std::path::PathBuf,
+    path: std::path::PathBuf,
+    ports: constellation_core::host::Ports,
+}
+
+impl Rival {
+    fn new(world: &World) -> Self {
+        Self {
+            home: world.home.clone(),
+            user_home: world.user_home.clone(),
+            path: world.path_dir.clone(),
+            ports: world.fakes.ports(),
+        }
+    }
+
+    /// `catalog add acme <URL>`, as its outcome or its error code.
+    fn add(self) -> Result<AddResult, String> {
+        use constellation_core::Runtime;
+        use constellation_core::host::{Host, Machine};
+        use constellation_store::Store;
+
+        let machine = Machine::new(&self.home, Some(&self.user_home), vec![self.path]);
+        let runtime = Runtime::new(
+            &self.home,
+            Host::new(Store::open(&self.home), machine, self.ports),
+        );
+        let finished = catalog::exec(
+            &runtime,
+            &World::origin(),
+            catalog::Command::Add {
+                name: "acme".parse().unwrap(),
+                url: String::from(URL),
+                dry_run: false,
+            },
+        );
+        match finished.settle().0 {
+            Ok(catalog::Outcome::Added(report)) => Ok(report.result),
+            Ok(_) => panic!("not an add"),
+            Err(err) => Err(err.code().to_owned()),
+        }
+    }
+}
+
 fn entry(digest: &str, revision: &str) -> String {
     let version = |version: &str, requires: &str| {
         format!(
@@ -697,4 +744,122 @@ fn removal_that_loses_target_reports_known_catalogs() {
     .unwrap_err();
     assert_eq!(error.code(), "catalog_unknown");
     assert!(error.to_string().contains("official"));
+}
+
+/// What `catalog show acme` reports: its state and whether it read plugins.
+fn shown(world: &World) -> Result<(catalog::CatalogState, bool), String> {
+    let finished = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Show {
+            name: "acme".parse().unwrap(),
+        },
+    );
+    match finished.settle().0 {
+        Ok(catalog::Outcome::Shown(status)) => Ok((status.state, status.contents.is_some())),
+        Ok(_) => panic!("not a show"),
+        Err(err) => Err(err.code().to_owned()),
+    }
+}
+
+/// A competing `catalog add acme` run at a checkpoint of another command
+/// that owns the catalog's objects: on that command's own thread, where it
+/// is refused at once, or on a thread of its own, where it waits.
+fn compete(
+    world: &World,
+    inline: bool,
+) -> (
+    impl FnOnce() -> Result<AddResult, String>,
+    impl FnOnce(&constellation_store::Store) + Send + 'static,
+) {
+    use std::sync::{Arc, Mutex};
+
+    let slot = Arc::new(Mutex::new(None));
+    let rival = Rival::new(world);
+    let armed = Arc::clone(&slot);
+    let action = move |_: &constellation_store::Store| {
+        // Either way a handle settles it, so both runs read it alike.
+        let handle = if inline {
+            let result = rival.add();
+            std::thread::spawn(move || result)
+        } else {
+            std::thread::spawn(move || rival.add())
+        };
+        *armed.lock().unwrap() = Some(handle);
+    };
+    let settle = move || {
+        let handle = slot.lock().unwrap().take().expect("the checkpoint ran");
+        handle.join().unwrap()
+    };
+    (settle, action)
+}
+
+#[test]
+fn a_name_re_added_after_removal_commits_keeps_a_readable_store() {
+    for inline in [true, false] {
+        let world = World::new();
+        publish_catalog(&world);
+        add(&world, false);
+        let (settle, action) = compete(&world, inline);
+        world.runtime.state().before_catalog_cleanup(action);
+        catalog::exec(
+            &world.runtime,
+            &World::origin(),
+            catalog::Command::Remove {
+                name: "acme".parse().unwrap(),
+                confirm: true,
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0
+        .unwrap();
+        let competitor = settle();
+        if inline {
+            // Between the removal's commit and its cleanup no add records a
+            // store the cleanup then deletes: the catalog is simply gone.
+            assert_eq!(shown(&world), Err(String::from("catalog_unknown")));
+            assert_eq!(competitor, Err(String::from("store_lock_reentrant")));
+        } else {
+            // An add that waits for the removal keeps a readable store.
+            assert_eq!(shown(&world), Ok((catalog::CatalogState::Fetched, true)));
+            assert_eq!(competitor, Ok(AddResult::Added));
+        }
+    }
+}
+
+#[test]
+fn a_failed_first_fetch_keeps_objects_another_attempt_published() {
+    for inline in [true, false] {
+        let world = World::new();
+        publish_catalog(&world);
+        let (settle, action) = compete(&world, inline);
+        world.runtime.state().before_catalog_fetch(action);
+        // The first add's address has nothing published, so its fetch fails.
+        let failed = catalog::exec(
+            &world.runtime,
+            &World::origin(),
+            catalog::Command::Add {
+                name: "acme".parse().unwrap(),
+                url: String::from("https://example.com/acme/missing.git"),
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0
+        .unwrap_err();
+        assert_eq!(failed.code(), "catalog_fetch_failed");
+        let competitor = settle();
+        if inline {
+            // While the failing add owns the store, no other add records a
+            // store the failure then deletes.
+            assert_eq!(shown(&world), Err(String::from("catalog_unknown")));
+            assert_eq!(competitor, Err(String::from("store_lock_reentrant")));
+        } else {
+            // An add that waits publishes after the failed add cleaned up,
+            // and keeps its objects.
+            assert_eq!(shown(&world), Ok((catalog::CatalogState::Fetched, true)));
+            assert_eq!(competitor, Ok(AddResult::Added));
+        }
+    }
 }
