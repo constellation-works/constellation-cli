@@ -16,6 +16,9 @@ set `CONSTELLATION_BINARY` to its absolute path.
 The wrapper runs the native executable (and the lazy installer) in its own
 process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
 that whole group; anything still running after a 5 second grace period gets
-`SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to change it). Processes left
+`SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
+milliseconds from 0 through 2147483647; invalid or out-of-range values fall
+back to 5000).
+Processes left
 behind by a finished invocation are killed before the wrapper exits. The
 wrapper exits with the native exit code, or by the signal that ended it.

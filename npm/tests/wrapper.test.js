@@ -327,3 +327,83 @@ test('cancelling during the lazy install reaches the installer and its descendan
   assert.ok(Date.now() - started < 5000);
   await assertGone(lead, grandchild);
 });
+
+// Exercise the wrapper entry point with a controlled clock and process group.
+async function clockWrapper(grace) {
+  const vm = require('node:vm');
+  const { EventEmitter } = require('node:events');
+  const fakeProcess = new EventEmitter();
+  fakeProcess.env = { CONSTELLATION_BINARY: '/fixture', CONSTELLATION_WRAPPER_GRACE_MS: grace };
+  fakeProcess.argv = ['node', WRAPPER];
+  fakeProcess.pid = 1;
+  fakeProcess.stderr = { write() {} };
+  fakeProcess.exit = () => {};
+  const signals = [];
+  let now = 0;
+  fakeProcess.kill = (pid, signal) => { if (signal !== 0) signals.push({ pid, signal, at: now }); };
+  const child = new EventEmitter();
+  child.pid = 42;
+  const timers = new Map();
+  let nextId = 0;
+  const context = {
+    require: (name) => name === 'node:child_process' ? { spawn: () => child } : require(name),
+    __dirname: path.dirname(WRAPPER), process: fakeProcess,
+    Date: class extends Date { static now() { return now; } },
+    setTimeout: (callback, delay) => { const id = ++nextId; timers.set(id, { callback, at: now + delay }); return id; },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  vm.runInNewContext(fs.readFileSync(WRAPPER, 'utf8'), context, { filename: WRAPPER });
+  await Promise.resolve(); // resolveBinary() completes and starts the supervised child
+  return {
+    cancel: () => fakeProcess.emit('SIGTERM'),
+    exit: () => child.emit('exit', null, 'SIGTERM'),
+    signals,
+    advance(target) {
+      for (;;) {
+        const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+        if (!next || next[1].at > target) break;
+        timers.delete(next[0]);
+        now = next[1].at;
+        next[1].callback();
+      }
+      now = target;
+    },
+  };
+}
+
+test('late leader exit keeps the original cancellation deadline', async () => {
+  const clock = await clockWrapper('400');
+  clock.cancel();
+  clock.advance(350);
+  clock.exit(); // the process group still survives
+  clock.advance(399);
+  assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0);
+  clock.advance(400);
+  assert.deepEqual(clock.signals.filter((entry) => entry.signal === 'SIGKILL'), [
+    { pid: -42, signal: 'SIGKILL', at: 400 },
+  ]);
+});
+
+test('out-of-range cancellation grace falls back to five seconds', async () => {
+  const clock = await clockWrapper('2147483648');
+  clock.cancel();
+  clock.advance(350);
+  clock.exit();
+  clock.advance(4999);
+  assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0);
+  clock.advance(5000);
+  assert.equal(clock.signals.find((entry) => entry.signal === 'SIGKILL').at, 5000);
+});
+
+test('grace override accepts timer bounds and rejects malformed values', async () => {
+  for (const [value, expected] of [['0', 0], ['2147483647', 2147483647], ['-1', 5000], ['12ms', 5000]]) {
+    const clock = await clockWrapper(value);
+    clock.cancel();
+    if (expected > 0) {
+      clock.advance(expected - 1);
+      assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0, value);
+    }
+    clock.advance(expected);
+    assert.equal(clock.signals.find((entry) => entry.signal === 'SIGKILL').at, expected, value);
+  }
+});
