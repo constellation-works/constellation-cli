@@ -51,7 +51,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `catalog_unknown` | No catalog has that name | `constellation catalog list`, then use a listed name |
 | `catalog_not_fetched` | The catalog's data has not been fetched | Run the `catalog fetch` command the error names |
 | `catalog_invalid` | The repository has no valid `catalog.toml` | Show the user the error; the catalog's publisher must fix it |
-| `catalog_fetch_failed` | Git could not fetch the catalog | Check the network and the address; what was fetched before is kept |
+| `catalog_fetch_failed` | A named fetch's Git operation failed. A bulk `catalog fetch` wraps per-catalog failures under this code; read each catalog's detail, which can describe a state change rather than a Git failure. | For a named fetch, check the network and address; data fetched before is kept. For a bulk fetch, follow each catalog's detail. If it says the catalog changed, run `constellation catalog show <name>`, then retry if appropriate. |
 | `catalog_builtin` | The official catalog cannot be removed | Nothing to do |
 | `catalog_in_use` | Plugins installed from the catalog are recorded | `plugin uninstall` them first, with the user's yes |
 | `plugin_unknown`, `plugin_version_unknown` | The catalog does not offer that plugin or version | `constellation plugin search`, or `catalog fetch` if the catalog is old |
