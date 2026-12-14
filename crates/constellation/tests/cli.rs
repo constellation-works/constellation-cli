@@ -376,9 +376,8 @@ fn shell_words(line: &str) -> Vec<String> {
     words
 }
 
-/// Execute the CLI portion of each example in help and the docs.
-#[test]
-fn documented_examples_run_through_the_binary() {
+/// Each sequence gets its own home and the same per-test time limit.
+fn example_fixture() -> Fixture {
     // The tool examples install from the stand-in release server, never
     // the network.
     let fx = Fixture::new();
@@ -399,16 +398,13 @@ fn documented_examples_run_through_the_binary() {
     )
     .unwrap();
     std::fs::write(studio.join("README.md"), "# Studio\n").unwrap();
-    let home_prefix = format!("{}/", home.display());
+    fx
+}
+
+#[test]
+fn documented_examples_run_through_the_binary() {
+    let fx = example_fixture();
     let mut sources = Vec::new();
-    for (path, _) in constellation::every_command() {
-        let mut args: Vec<_> = path.split_whitespace().skip(1).collect();
-        args.push("--help");
-        let help = support::text(&fx.ok(&args).stdout);
-        if let Some((_, examples)) = help.split_once("Examples:") {
-            sources.push((path, examples.to_owned()));
-        }
-    }
     for name in ["README.md", "docs/usage.md"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -416,6 +412,48 @@ fn documented_examples_run_through_the_binary() {
         sources.push((name.to_owned(), std::fs::read_to_string(path).unwrap()));
     }
 
+    run_examples(&fx, sources);
+}
+
+#[test]
+fn workspace_and_tool_help_examples_run_through_the_binary() {
+    check_help(&example_fixture(), |command| !catalog_example(command));
+}
+
+#[test]
+fn catalog_and_plugin_help_examples_run_through_the_binary() {
+    let fx = example_fixture();
+    fx.ok(&["tool", "install", "orbit"]);
+    check_help(&fx, catalog_example);
+}
+
+fn catalog_example(command: &str) -> bool {
+    matches!(
+        command.split_whitespace().nth(1),
+        Some("catalog" | "plugin")
+    )
+}
+
+fn check_help(fx: &Fixture, include: impl Fn(&str) -> bool) {
+    let mut sources = Vec::new();
+    for (path, _) in constellation::every_command() {
+        if !include(&path) {
+            continue;
+        }
+        let mut args: Vec<_> = path.split_whitespace().skip(1).collect();
+        args.push("--help");
+        let help = support::text(&fx.ok(&args).stdout);
+        if let Some((_, examples)) = help.split_once("Examples:") {
+            sources.push((path, examples.to_owned()));
+        }
+    }
+    assert!(!sources.is_empty());
+    run_examples(fx, sources);
+}
+
+fn run_examples(fx: &Fixture, sources: Vec<(String, String)>) {
+    let home = fx.home();
+    let home_prefix = format!("{}/", home.display());
     for (source, text) in sources {
         let mut checked = 0;
         for line in text.lines() {
