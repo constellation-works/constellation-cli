@@ -9,6 +9,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { childEnv } = require('./child-env.js');
 
 const pkg = require('../package.json');
 const {
@@ -219,14 +220,7 @@ const originalTimeout = global.setTimeout;
 global.setTimeout = (fn, delay, ...args) =>
   [4000, 8000, 16000].includes(delay) ? originalTimeout(fn, 0, ...args) : originalTimeout(fn, delay, ...args);
 `);
-  const env = {
-    ...process.env,
-    HOME: root,
-    TMPDIR: root,
-    NODE_OPTIONS: '',
-    CONSTELLATION_BINARY: '',
-    CONSTELLATION_SKIP_DOWNLOAD: '',
-  };
+  const env = childEnv(t);
   let outcome;
   try {
     outcome = await promisify(execFile)(
@@ -331,12 +325,11 @@ test('postinstall retries transient failures, then installs', async (t) => {
 });
 
 test('postinstall honors the skip and local-binary overrides', async (t) => {
-  const root = scratch(t, 'constellation-npm-skip-');
   for (const env of [{ CONSTELLATION_SKIP_DOWNLOAD: '1' }, { CONSTELLATION_BINARY: '/local/constellation' }]) {
     const { stderr } = await promisify(execFile)(
       process.execPath,
       [path.resolve(__dirname, '../scripts/install-binary.js')],
-      { env: { ...process.env, CONSTELLATION_SKIP_DOWNLOAD: '', CONSTELLATION_BINARY: '', ...env, HOME: root }, timeout: 15000 }
+      { env: childEnv(t, env), timeout: 15000 }
     );
     assert.match(stderr, /skipping/);
   }

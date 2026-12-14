@@ -7,8 +7,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { childEnv } = require('./child-env.js');
 
 const WRAPPER = path.resolve(__dirname, '../bin/constellation.js');
+
+test('wrapper children do not inherit unrelated caller settings', async (t) => {
+  const { binary } = fixtureBinary(t, 'printf "%s" "${CONSTELLATION_TEST_SENTINEL-unset}"');
+  process.env.CONSTELLATION_TEST_SENTINEL = 'caller';
+  t.after(() => { delete process.env.CONSTELLATION_TEST_SENTINEL; });
+  const out = await run(t, binary, []);
+  assert.equal(out.stdout, 'unset');
+});
 
 function fixtureBinary(t, body) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-wrapper-'));
@@ -18,10 +27,10 @@ function fixtureBinary(t, body) {
   return { root, binary };
 }
 
-async function run(binary, args, env = {}) {
+async function run(t, binary, args, env = {}) {
   try {
     const { stdout, stderr } = await promisify(execFile)(process.execPath, [WRAPPER, ...args], {
-      env: { ...process.env, CONSTELLATION_BINARY: binary, ...env },
+      env: childEnv(t, { CONSTELLATION_BINARY: binary, ...env }),
       timeout: 15000,
     });
     return { code: 0, stdout, stderr };
@@ -33,7 +42,7 @@ async function run(binary, args, env = {}) {
 test('arguments are forwarded unchanged, in order, to the native binary', async (t) => {
   const { binary } = fixtureBinary(t, 'for arg in "$@"; do printf "[%s]\\n" "$arg"; done');
   const args = ['roster', 'check', '--json', '', 'two words', '--room=x y', '-v'];
-  const out = await run(binary, args);
+  const out = await run(t, binary, args);
   assert.equal(out.code, 0);
   assert.equal(out.stdout, args.map((arg) => `[${arg}]\n`).join(''));
 });
@@ -41,7 +50,7 @@ test('arguments are forwarded unchanged, in order, to the native binary', async 
 test('stdin and stdout pass through to the native binary', async (t) => {
   const { binary } = fixtureBinary(t, 'cat');
   const child = promisify(execFile)(process.execPath, [WRAPPER], {
-    env: { ...process.env, CONSTELLATION_BINARY: binary },
+    env: childEnv(t, { CONSTELLATION_BINARY: binary }),
     timeout: 15000,
   });
   child.child.stdin.end('{"version":1}\n');
@@ -51,7 +60,7 @@ test('stdin and stdout pass through to the native binary', async (t) => {
 test('the native exit status is the wrapper exit status', async (t) => {
   const { binary } = fixtureBinary(t, 'echo out; echo err >&2; exit "$1"');
   for (const code of [0, 1, 2, 64, 127]) {
-    const out = await run(binary, [String(code)]);
+    const out = await run(t, binary, [String(code)]);
     assert.equal(out.code, code);
     assert.equal(out.stdout, 'out\n');
     assert.equal(out.stderr, 'err\n');
@@ -60,14 +69,14 @@ test('the native exit status is the wrapper exit status', async (t) => {
 
 test('a signal that ends the native binary ends the wrapper with the same signal', async (t) => {
   const { binary } = fixtureBinary(t, 'kill -TERM $$');
-  const out = await run(binary, []);
+  const out = await run(t, binary, []);
   assert.equal(out.signal, 'SIGTERM');
 });
 
 test('a missing or unrunnable CONSTELLATION_BINARY is reported with its path', async (t) => {
   const { root } = fixtureBinary(t, 'exit 0');
   const missing = path.join(root, 'absent');
-  const out = await run(missing, ['--version']);
+  const out = await run(t, missing, ['--version']);
   assert.equal(out.code, 1);
   assert.match(out.stderr, new RegExp(`failed to launch ${missing}`));
 });
@@ -82,7 +91,7 @@ test('without an installed binary the wrapper tries the installer and reports it
   fs.copyFileSync(path.resolve(__dirname, '../scripts/cache-path.js'), path.join(root, 'scripts/cache-path.js'));
   fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(root, 'package.json'));
   fs.writeFileSync(path.join(root, 'scripts/install-binary.js'), 'console.error("installer ran"); process.exit(3);\n');
-  const env = { ...process.env, CONSTELLATION_BINARY: '', XDG_CACHE_HOME: path.join(root, 'cache') };
+  const env = childEnv(t, { XDG_CACHE_HOME: path.join(root, 'cache') });
   let out;
   try {
     await promisify(execFile)(process.execPath, [path.join(root, 'bin/constellation.js'), '--version'], { env, timeout: 15000 });
@@ -124,10 +133,10 @@ test('lazy download runs a verified release from a read-only package and honors 
     };
   `);
   const wrapper = path.join(pkg, 'bin/constellation.js');
-  const env = { PATH: process.env.PATH, HOME: root, XDG_CACHE_HOME: path.join(root, 'cache'), NODE_OPTIONS: `--require=${mock}`, URL_LOG: path.join(root, 'urls') };
+  const env = { XDG_CACHE_HOME: path.join(root, 'cache'), NODE_OPTIONS: `--require=${mock}`, URL_LOG: path.join(root, 'urls') };
   const invoke = async (args, extra = {}) => {
     try {
-      const out = await promisify(execFile)(process.execPath, [wrapper, ...args], { env: { ...env, ...extra }, timeout: 15000 });
+      const out = await promisify(execFile)(process.execPath, [wrapper, ...args], { env: childEnv(t, { ...env, ...extra }), timeout: 15000 });
       return { code: 0, ...out };
     } catch (err) { return { code: err.code, stdout: err.stdout, stderr: err.stderr }; }
   };
@@ -197,7 +206,7 @@ function readPid(file) {
 // Start the wrapper and own it: it is killed if the test fails before it ends.
 function startWrapper(t, wrapper, args, env) {
   const child = spawn(process.execPath, [wrapper, ...args], {
-    env: { ...process.env, CONSTELLATION_WRAPPER_GRACE_MS: '400', ...env },
+    env: childEnv(t, { CONSTELLATION_WRAPPER_GRACE_MS: '400', ...env }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -218,7 +227,7 @@ test('a descendant left running by a clean exit is swept before the wrapper retu
     'sleep 300 >/dev/null 2>&1 </dev/null &\necho $! > "$PIDFILE"\nexit 7'
   );
   const pidfile = path.join(root, 'pid');
-  const out = await run(binary, [], { PIDFILE: pidfile });
+  const out = await run(t, binary, [], { PIDFILE: pidfile });
   assert.equal(out.code, 7);
   const pid = readPid(pidfile);
   assert.ok(pid, 'fixture recorded the descendant pid');

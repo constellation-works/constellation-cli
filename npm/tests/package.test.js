@@ -3,9 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { childEnv } = require('./child-env.js');
 
 const pkg = require('../package.json');
 
@@ -49,12 +49,10 @@ test('the license file matches the repository license', () => {
 });
 
 test('the packed tarball holds exactly the runtime files', (t) => {
-  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-pack-'));
-  t.after(() => fs.rmSync(cache, { recursive: true, force: true }));
   const stdout = execFileSync(
     'npm',
     ['pack', NPM_ROOT, '--dry-run', '--ignore-scripts', '--json', '--offline'],
-    { env: { ...process.env, npm_config_cache: cache }, encoding: 'utf8' }
+    { env: childEnv(t), encoding: 'utf8' }
   );
   const parsed = JSON.parse(stdout);
   // npm 11 prints an array of rows; npm 12 an object keyed by package name.
