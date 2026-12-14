@@ -86,7 +86,11 @@ impl Ord for Version {
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
-                (Some(mine), Some(theirs)) => compare_pre_release(mine, theirs),
+                // Break precedence ties by spelling so ordering remains consistent
+                // with the derived equality of the original prerelease strings.
+                (Some(mine), Some(theirs)) => {
+                    compare_pre_release(mine, theirs).then_with(|| mine.cmp(theirs))
+                }
             })
     }
 }
@@ -126,10 +130,14 @@ fn compare_pre_release(left: &str, right: &str) -> Ordering {
                 let right_numeric = !right_identifier.is_empty()
                     && right_identifier.bytes().all(|byte| byte.is_ascii_digit());
                 let ordering = match (left_numeric, right_numeric) {
-                    (true, true) => left_identifier
-                        .len()
-                        .cmp(&right_identifier.len())
-                        .then_with(|| left_identifier.cmp(right_identifier)),
+                    (true, true) => {
+                        let left_number = left_identifier.trim_start_matches('0');
+                        let right_number = right_identifier.trim_start_matches('0');
+                        left_number
+                            .len()
+                            .cmp(&right_number.len())
+                            .then_with(|| left_number.cmp(right_number))
+                    }
                     (true, false) => Ordering::Less,
                     (false, true) => Ordering::Greater,
                     (false, false) => left_identifier.cmp(right_identifier),
