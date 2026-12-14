@@ -597,8 +597,12 @@ fn lock_probe(bypass: bool) {
 /// Starts a long sleeper in the child's process group and records its id.
 /// Written then renamed, so a parent never reads half a number.
 fn start_grandchild() {
-    let pid = Process::new("sleep")
-        .arg("30")
+    // Keep the grandchild alive through the polite SIGTERM so the supervisor
+    // must verify the final SIGKILL sweep. On macOS, signaling a process group
+    // containing only its exited, unreaped leader can return EPERM even when
+    // no child remains, which makes `Outcome::swept` unverified.
+    let pid = Process::new("sh")
+        .args(["-c", "trap '' TERM; exec sleep 30"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
