@@ -82,6 +82,29 @@ fn a_write_refuses_when_another_writer_holds_the_lock_and_runs_nothing() {
     assert!(!ran, "a refused write runs nothing");
 }
 
+#[test]
+fn a_catalog_object_guard_owns_one_catalog() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path()).with_lock_wait(Duration::from_millis(60));
+    let acme: crate::contract::CatalogName = "acme".parse().unwrap();
+    let other: crate::contract::CatalogName = "plugin".parse().unwrap();
+    let held = store.catalog_object_guard(&acme).unwrap();
+    // Another catalog, and the handoff lock, are not held by it.
+    drop(store.catalog_object_guard(&other).unwrap());
+    drop(store.catalog_plugin_guard().unwrap());
+    let same = store.catalog_object_guard(&acme).unwrap_err();
+    assert_eq!(same.code(), "store_lock_reentrant", "got {same:?}");
+    let elsewhere = std::thread::scope(|scope| {
+        scope
+            .spawn(|| store.catalog_object_guard(&acme).map(drop))
+            .join()
+            .unwrap()
+    });
+    assert_eq!(elsewhere.unwrap_err().code(), "store_locked");
+    drop(held);
+    drop(store.catalog_object_guard(&acme).unwrap());
+}
+
 /// A temporary directory that is owner-only whatever the umask, as a store
 /// directory must be (STD-05 R9). The kit's temp root is `0700`.
 fn private_tempdir() -> cw_testkit::TempRoot {

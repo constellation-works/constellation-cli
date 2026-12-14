@@ -97,15 +97,12 @@ pub(super) fn fetch(
 
 /// Fetch one catalog and record the commit it is at.
 fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> {
-    // A first fetch that fails leaves nothing behind; a later one keeps what
-    // was fetched before.
     let (contents, revision) = fetch_and_record(
         ctx,
         &status.name,
         &status.url,
         status.origin,
         status.added_at,
-        status.revision.is_none(),
         RecordMode::Fetch,
     )?;
     let unchanged =
@@ -126,22 +123,35 @@ fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> 
 
 /// Fetch the catalog at `url` into its store, read it and record the row
 /// `name` has. The row keeps `added_at` when the caller has one, else it is
-/// added now. `fresh` says whether a failed fetch removes the store: `add`
-/// passes whether the catalog is new, `fetch` whether it has no revision yet.
-/// Returns the catalog as read and the commit it was read at.
+/// added now. Returns the catalog as read and the commit it was read at.
+///
+/// The catalog's object guard is held from the read that decides who owns
+/// the store until the row is recorded, so no removal or other first fetch
+/// changes the store meanwhile. A first fetch that fails leaves nothing
+/// behind; a later one keeps what was fetched before.
 pub(super) fn fetch_and_record(
     ctx: &Ctx<'_>,
     name: &CatalogName,
     url: &str,
     origin: CatalogOrigin,
     added_at: Option<OffsetDateTime>,
-    fresh: bool,
     record_mode: RecordMode,
 ) -> Result<(Contents, String), Error> {
     let host = ctx.state();
     let home = host.machine().home();
+    let _guard = host.store().catalog_object_guard(name)?;
+    // Under the guard, a store no row records a revision for is this
+    // attempt's: nothing published to it, and no one else may fetch into it.
+    let fresh = host
+        .store()
+        .read_before_write()?
+        .catalogs()
+        .get(name)?
+        .is_none_or(|row| row.revision.is_none());
     host.tree().ensure_dir(&rule::catalogs_dir(home))?;
     let store = rule::catalog_store(home, name);
+    #[cfg(feature = "test-support")]
+    host.catalog_fetch_checkpoint();
     let official = origin == CatalogOrigin::Official;
     let fetched = fetch_into(host, name, &store, url)
         .and_then(|revision| Ok((data::read(host, &store, &revision, official)?, revision)));

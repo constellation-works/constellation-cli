@@ -122,6 +122,10 @@ pub struct Host {
     before_catalog_write: CatalogWriteHook,
     #[cfg(feature = "test-support")]
     before_plugin_record: CatalogWriteHook,
+    #[cfg(feature = "test-support")]
+    before_catalog_fetch: CatalogWriteHook,
+    #[cfg(feature = "test-support")]
+    before_catalog_cleanup: CatalogWriteHook,
 }
 
 impl Host {
@@ -138,6 +142,10 @@ impl Host {
             before_catalog_write: CatalogWriteHook::default(),
             #[cfg(feature = "test-support")]
             before_plugin_record: CatalogWriteHook::default(),
+            #[cfg(feature = "test-support")]
+            before_catalog_fetch: CatalogWriteHook::default(),
+            #[cfg(feature = "test-support")]
+            before_catalog_cleanup: CatalogWriteHook::default(),
         }
     }
 
@@ -211,6 +219,30 @@ impl Host {
         if let Some(action) = action {
             action(&self.store);
         }
+    }
+
+    /// Run a test action once a catalog fetch owns the catalog's object
+    /// store, before it fetches.
+    #[cfg(feature = "test-support")]
+    pub fn before_catalog_fetch(&self, action: impl FnOnce(&Store) + Send + 'static) {
+        set_hook(&self.before_catalog_fetch, action);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn catalog_fetch_checkpoint(&self) {
+        run_hook(&self.before_catalog_fetch, &self.store);
+    }
+
+    /// Run a test action after a catalog removal commits, before it deletes
+    /// the catalog's object store.
+    #[cfg(feature = "test-support")]
+    pub fn before_catalog_cleanup(&self, action: impl FnOnce(&Store) + Send + 'static) {
+        set_hook(&self.before_catalog_cleanup, action);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn catalog_cleanup_checkpoint(&self) {
+        run_hook(&self.before_catalog_cleanup, &self.store);
     }
 
     /// The registry.
@@ -502,5 +534,27 @@ fn native_target() -> Option<&'static str> {
         ("linux", "aarch64") => Some("aarch64-unknown-linux-gnu"),
         ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
         _ => None,
+    }
+}
+
+/// Arm `hook` with `action`, replacing any action not yet run.
+#[cfg(feature = "test-support")]
+fn set_hook(hook: &CatalogWriteHook, action: impl FnOnce(&Store) + Send + 'static) {
+    *hook
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(action));
+}
+
+/// Run and disarm `hook`'s action, if one is armed.
+#[cfg(feature = "test-support")]
+fn run_hook(hook: &CatalogWriteHook, store: &Store) {
+    let action = hook
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(action) = action {
+        action(store);
     }
 }

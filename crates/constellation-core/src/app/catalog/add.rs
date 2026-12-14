@@ -62,7 +62,6 @@ pub(super) fn add(
         &url,
         CatalogOrigin::ThirdParty,
         existing.as_ref().map(|row| row.added_at),
-        existing.is_none(),
         fetch::RecordMode::Add,
     )?;
     Ok(AddReport {

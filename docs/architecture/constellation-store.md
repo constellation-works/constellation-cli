@@ -76,7 +76,7 @@ any app; the full list is the table in
 
 ```
 lib.rs               Exports the store and its public modules; imports driver, error, repository and store.
-store.rs             Opens the store and coordinates reads and writes; imports driver, error and repository.
+store.rs             Opens the store, runs reads and writes; imports contract, driver, error and repository.
 driver/              Sets up each storage mechanism; imports no sibling modules.
   mod.rs             one module per storage mechanism
   sqlite/mod.rs      the database: STORE_FILE (registry.db), open() -> cw_sqlite::Db; no record query, no schema statement

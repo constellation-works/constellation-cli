@@ -17,11 +17,15 @@ pub(super) fn remove(
         return Err(Error::Builtin);
     }
     let host = ctx.state();
-    // Match install: acquire the handoff lock before registry access.
-    let _guard = if dry_run {
+    // Match install: acquire the handoff lock before registry access. Then
+    // own the object store until the row and the store are both gone, so a
+    // competing add or fetch neither publishes into it nor loses it to this
+    // cleanup.
+    let _guards = if dry_run {
         None
     } else {
-        Some(host.store().catalog_plugin_guard()?)
+        let handoff = host.store().catalog_plugin_guard()?;
+        Some((handoff, host.store().catalog_object_guard(name)?))
     };
     let status = list::show(host, name)?;
     let plugins: Vec<String> = host
@@ -79,6 +83,8 @@ pub(super) fn remove(
             }
             tx.catalogs().delete(name).map(|_removed| ())
         })?;
+        #[cfg(feature = "test-support")]
+        host.catalog_cleanup_checkpoint();
         host.tree()
             .remove_tree(&rule::catalog_store(host.machine().home(), name))?;
     }
