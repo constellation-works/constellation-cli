@@ -2,9 +2,23 @@
 //! changes only here. A failed fetch keeps what was fetched before.
 
 use constellation_store::contract::{Catalog, CatalogName, CatalogOrigin};
+use std::path::Path;
+use time::OffsetDateTime;
 
-use super::{CatalogState, CatalogStatus, Error, FetchItem, FetchResult, add, data, list, rule};
+use super::{
+    CatalogState, CatalogStatus, Contents, Error, FetchItem, FetchResult, data, list, rule,
+};
 use crate::composition::Ctx;
+use crate::host::Host;
+
+/// Validation to preserve for each caller when recording a fetched catalog.
+#[derive(Clone, Copy)]
+pub(super) enum RecordMode {
+    /// Adding may update an existing row if it still refers to the same URL.
+    Add,
+    /// Fetching requires the catalog row to remain consistent with its status.
+    Fetch,
+}
 
 /// Fetch `name`, or every known catalog.
 pub(super) fn fetch(
@@ -83,73 +97,19 @@ pub(super) fn fetch(
 
 /// Fetch one catalog and record the commit it is at.
 fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> {
-    let host = ctx.state();
-    let home = host.machine().home();
-    host.tree().ensure_dir(&rule::catalogs_dir(home))?;
-    let store = rule::catalog_store(home, &status.name);
-    let official = status.origin == CatalogOrigin::Official;
-    let fetched = add::fetch_into(host, &status.name, &store, &status.url)
-        .and_then(|revision| Ok((data::read(host, &store, &revision, official)?, revision)));
-    let (contents, revision) = match fetched {
-        Ok(fetched) => fetched,
-        Err(err) => {
-            // A first fetch that failed leaves nothing behind; a later one
-            // keeps what was fetched before.
-            if status.revision.is_none() {
-                host.tree().remove_tree(&store)?;
-            }
-            return Err(err);
-        }
-    };
+    // A first fetch that fails leaves nothing behind; a later one keeps what
+    // was fetched before.
+    let (contents, revision) = fetch_and_record(
+        ctx,
+        &status.name,
+        &status.url,
+        status.origin,
+        status.added_at,
+        status.revision.is_none(),
+        RecordMode::Fetch,
+    )?;
     let unchanged =
         status.state == CatalogState::Fetched && status.revision.as_deref() == Some(&revision);
-    let now = ctx.now();
-    let row = Catalog {
-        name: status.name.clone(),
-        url: status.url.clone(),
-        origin: status.origin,
-        revision: Some(revision.clone()),
-        added_at: status.added_at.unwrap_or(now),
-        fetched_at: Some(now),
-    };
-    #[cfg(feature = "test-support")]
-    host.catalog_write_checkpoint();
-    host.store().write(|tx| {
-        let current = tx.catalogs().get(&status.name)?;
-        match current {
-            Some(current) if rule::git_url(&current.url) != rule::git_url(&status.url) => {
-                return Err(Error::Exists {
-                    name: status.name.clone(),
-                    url: current.url,
-                }
-                .into());
-            }
-            None if status.added_at.is_some() || !status.name.is_official() => {
-                let mut known = vec![CatalogName::official().to_string()];
-                known.extend(
-                    tx.catalogs()
-                        .all()?
-                        .into_iter()
-                        .filter(|row| !row.name.is_official())
-                        .map(|row| row.name.to_string()),
-                );
-                return Err(Error::Unknown {
-                    name: status.name.clone(),
-                    known,
-                }
-                .into());
-            }
-            Some(current) if Some(current.added_at) != status.added_at => {
-                return Err(Error::Exists {
-                    name: status.name.clone(),
-                    url: current.url,
-                }
-                .into());
-            }
-            Some(_) | None => {}
-        }
-        tx.catalogs().put(&row)
-    })?;
     Ok(FetchItem {
         name: status.name.clone(),
         url: status.url.clone(),
@@ -162,4 +122,116 @@ fn fetch_one(ctx: &Ctx<'_>, status: &CatalogStatus) -> Result<FetchItem, Error> 
         },
         contents: Some(contents),
     })
+}
+
+/// Fetch the catalog at `url` into its store, read it and record the row
+/// `name` has. The row keeps `added_at` when the caller has one, else it is
+/// added now. `fresh` says whether a failed fetch removes the store: `add`
+/// passes whether the catalog is new, `fetch` whether it has no revision yet.
+/// Returns the catalog as read and the commit it was read at.
+pub(super) fn fetch_and_record(
+    ctx: &Ctx<'_>,
+    name: &CatalogName,
+    url: &str,
+    origin: CatalogOrigin,
+    added_at: Option<OffsetDateTime>,
+    fresh: bool,
+    record_mode: RecordMode,
+) -> Result<(Contents, String), Error> {
+    let host = ctx.state();
+    let home = host.machine().home();
+    host.tree().ensure_dir(&rule::catalogs_dir(home))?;
+    let store = rule::catalog_store(home, name);
+    let official = origin == CatalogOrigin::Official;
+    let fetched = fetch_into(host, name, &store, url)
+        .and_then(|revision| Ok((data::read(host, &store, &revision, official)?, revision)));
+    let (contents, revision) = match fetched {
+        Ok(fetched) => fetched,
+        Err(err) => {
+            if fresh {
+                host.tree().remove_tree(&store)?;
+            }
+            return Err(err);
+        }
+    };
+    let now = ctx.now();
+    let row = Catalog {
+        name: name.clone(),
+        url: url.to_owned(),
+        origin,
+        revision: Some(revision.clone()),
+        added_at: added_at.unwrap_or(now),
+        fetched_at: Some(now),
+    };
+    #[cfg(feature = "test-support")]
+    host.catalog_write_checkpoint();
+    host.store().write(|tx| {
+        let mut row = row.clone();
+        let current = tx.catalogs().get(name)?;
+        match record_mode {
+            RecordMode::Add => {
+                if let Some(current) = current {
+                    if rule::git_url(&current.url) != url {
+                        return Err(Error::Exists {
+                            name: name.clone(),
+                            url: current.url,
+                        }
+                        .into());
+                    }
+                    row.added_at = current.added_at;
+                }
+            }
+            RecordMode::Fetch => match current {
+                Some(current) if rule::git_url(&current.url) != rule::git_url(url) => {
+                    return Err(Error::Exists {
+                        name: name.clone(),
+                        url: current.url,
+                    }
+                    .into());
+                }
+                None if added_at.is_some() || !name.is_official() => {
+                    let mut known = vec![CatalogName::official().to_string()];
+                    known.extend(
+                        tx.catalogs()
+                            .all()?
+                            .into_iter()
+                            .filter(|row| !row.name.is_official())
+                            .map(|row| row.name.to_string()),
+                    );
+                    return Err(Error::Unknown {
+                        name: name.clone(),
+                        known,
+                    }
+                    .into());
+                }
+                Some(current) if Some(current.added_at) != added_at => {
+                    return Err(Error::Exists {
+                        name: name.clone(),
+                        url: current.url,
+                    }
+                    .into());
+                }
+                Some(_) | None => {}
+            },
+        }
+        tx.catalogs().put(&row)
+    })?;
+    Ok((contents, revision))
+}
+
+/// Fetch the default branch of `url` into `store`.
+pub(super) fn fetch_into(
+    host: &Host,
+    name: &CatalogName,
+    store: &Path,
+    url: &str,
+) -> Result<String, Error> {
+    // Made here, private, before Git initializes the object store in it.
+    host.tree().ensure_dir(store)?;
+    host.repository()
+        .fetch(store, url, None)
+        .map_err(|err| Error::FetchFailed {
+            names: vec![name.to_string()],
+            detail: err.to_string(),
+        })
 }

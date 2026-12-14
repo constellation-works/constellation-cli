@@ -85,7 +85,7 @@ app/                 Defines one app per subject; imports composition, host and 
   catalog/
     mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status
     add.rs           add: fetch as data, check catalog.toml, record; --dry-run checks every entry and digest
-    fetch.rs         fetch one or every catalog; a failed fetch keeps what was fetched before
+    fetch.rs         fetch one or every catalog; fetch_and_record, shared with add, fetches, reads and records one; a failed fetch keeps what was fetched before
     list.rs          list, show and the official catalog's listed directory, from the fetched objects
     remove.rs        remove a third-party catalog not in use, and its fetched data
     data.rs          a catalog read from Git objects at one commit: entries accepted and rejected
