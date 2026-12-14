@@ -1695,6 +1695,20 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
         "studio-node",
         node_dir.to_str().unwrap(),
     ]);
+    let legacy_node_dir = world.path("templates/legacy-node");
+    fs::create_dir_all(&legacy_node_dir).unwrap();
+    fs::write(
+        legacy_node_dir.join("constellation-template.toml"),
+        "schema = 1\nkind = \"node\"\nsummary = \"Legacy node\"\nsubstitute = []\nnext = []\n",
+    )
+    .unwrap();
+    fs::write(legacy_node_dir.join("README.md"), "legacy node\n").unwrap();
+    world.ok(&[
+        "template",
+        "register",
+        "legacy-node",
+        legacy_node_dir.to_str().unwrap(),
+    ]);
     world.ok(&[
         "hub",
         "init",
@@ -1709,6 +1723,8 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
         "alpha",
         "--hub",
         "gallery",
+        "--template",
+        "studio-node",
         "--without-orbit",
     ]);
     let second = world.ok(&[
@@ -1718,7 +1734,7 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
         "--hub",
         "gallery",
         "--template",
-        "studio-node",
+        "legacy-node",
         "--dependency",
         "alpha",
         "--without-orbit",
@@ -1727,9 +1743,13 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     let index = world.path("gallery/INDEX.md");
     let manifest_before = read(&path);
     let index_before = read(&index);
-    let registry_before = registry(&world);
+    assert!(manifest_before.contains("name = \"studio\""));
     assert!(manifest_before.contains("name = \"studio-node\""));
+    assert!(manifest_before.contains("name = \"legacy-node\""));
     assert!(index_before.contains("alpha") && index_before.contains("beta"));
+
+    world.ok(&["template", "remove", "legacy-node", "--confirm"]);
+    let registry_after_template_removal = registry(&world);
 
     // The manifest is gone and the generated index block is empty.
     fs::remove_file(&path).unwrap();
@@ -1750,18 +1770,34 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
 
     let manifest = read(&path);
     assert!(
-        manifest.contains(first["id"].as_str().unwrap()),
+        manifest.contains(&format!(
+            "id = \"{}\"\nname = \"alpha\"",
+            first["id"].as_str().unwrap()
+        )),
         "{manifest}"
     );
     assert!(
-        manifest.contains(second["id"].as_str().unwrap()),
+        manifest.contains(&format!(
+            "id = \"{}\"\nname = \"beta\"",
+            second["id"].as_str().unwrap()
+        )),
         "{manifest}"
     );
-    assert!(manifest.contains("depends_on = [{ id = "), "{manifest}");
+    assert!(
+        manifest.contains(&format!(
+            "depends_on = [{{ id = \"{}\", name = \"alpha\" }}]",
+            first["id"].as_str().unwrap()
+        )),
+        "{manifest}"
+    );
+    assert!(manifest.contains("name = \"studio\""), "{manifest}");
     assert!(manifest.contains("name = \"studio-node\""), "{manifest}");
-    assert_eq!(manifest, manifest_before, "the restored manifest differs");
+    assert!(
+        !manifest.contains("name = \"legacy-node\""),
+        "removed template registration was restored: {manifest}"
+    );
     assert_eq!(read(&index), index_before, "the index is not regenerated");
-    assert_eq!(registry(&world), registry_before);
+    assert_eq!(registry(&world), registry_after_template_removal);
     let settled = tree(&world.path("gallery"));
     world.ok(&["hub", "init", "gallery", "--without-orbit"]);
     assert_eq!(tree(&world.path("gallery")), settled);

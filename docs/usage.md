@@ -139,8 +139,11 @@ supported schema; changing only its id does not repair it. For `id_conflict`,
 compare the reported id with the registry id and, after confirming this is the
 intended workspace, change only the manifest's id to the registry id. Then run
 the command again. A Hub `init` rerun whose own manifest is missing rebuilds
-it from the registry (members, dependencies, template pins) and then
-continues. `--dry-run` lists every
+registered members and their dependencies from the registry. It restores a
+template entry only when at least one Hub or member workspace's origin pin
+matches the digest of that template's current registration. A removed
+registration, or a refreshed registration with no matching workspace pin,
+contributes no entry. The run then continues. `--dry-run` lists every
 file and step and writes nothing.
 
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
