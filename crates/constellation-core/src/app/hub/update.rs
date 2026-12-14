@@ -248,6 +248,10 @@ pub(crate) fn update(
         tools,
         is_hub,
     };
+    // Check every affected manifest before writing any of them.
+    if !request.dry_run {
+        write_files(ctx, &book, &row, &plan, true)?;
+    }
     let files = write_files(ctx, &book, &row, &plan, request.dry_run)?;
     if !request.dry_run {
         apply(ctx, &row, &plan)?;

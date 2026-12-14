@@ -161,7 +161,7 @@ fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result
 /// its home, else `<home>/orbit`, and refuses one outside it. A root that is
 /// itself a link is refused however it is spelled (`link`, `link/`, `link/.`),
 /// whether the link leads outside the home or inside it.
-pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
+pub(crate) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
     let machine = host.machine();
     if !machine.scoped() {
         return Ok(machine.dir(&ORBIT_ROOT));

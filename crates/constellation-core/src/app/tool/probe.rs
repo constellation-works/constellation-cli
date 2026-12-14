@@ -31,6 +31,16 @@ pub(super) fn probe_in(
     tool: Tool,
     snapshot: &constellation_store::Snapshot,
 ) -> Result<ToolStatus, Error> {
+    probe_in_with_dir(host, tool, snapshot, None)
+}
+
+/// Probe using a previously checked data directory for Orbit binding.
+pub(super) fn probe_in_with_dir(
+    host: &Host,
+    tool: Tool,
+    snapshot: &constellation_store::Snapshot,
+    data_dir: Option<&Path>,
+) -> Result<ToolStatus, Error> {
     let recipe = rule::recipe(tool);
     let machine = host.machine();
     let managed = managed_in(host, tool, snapshot)?;
@@ -84,7 +94,9 @@ pub(super) fn probe_in(
         managed,
         externals,
         manageable: recipe.signed,
-        data_dir: machine.dir(data_dir_var(tool)),
+        data_dir: data_dir
+            .map(Path::to_path_buf)
+            .or_else(|| machine.dir(data_dir_var(tool))),
         next: None,
     };
     if let Some((path, source)) = runs {

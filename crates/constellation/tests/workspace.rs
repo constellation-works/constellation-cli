@@ -44,6 +44,7 @@ impl World {
         let home = fx.home();
         fs::create_dir_all(home.join(".orbit")).unwrap();
         fs::write(home.join(".orbit/config.toml"), "").unwrap();
+        support::prepare_scoped_orbit(&fx.root());
         let work = fx.elsewhere("work/x").with_file_name("");
         fs::create_dir_all(&work).unwrap();
         Self { fx, orbit, work }
@@ -259,6 +260,7 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
     assert!(read(&world.path("workshop/INDEX.md")).contains("| toolkit |"));
 
     let other = world.fx.elsewhere("homes/other");
+    support::prepare_scoped_orbit(&other);
     let other = other.to_str().unwrap();
     let path = world.path("workshop");
     let again = world.ok(&["--root", other, "hub", "register", path.to_str().unwrap()]);
@@ -292,6 +294,7 @@ fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
     fs::write(&occupied, "ordinary file").unwrap();
 
     let other = world.fx.elsewhere("homes/file-node");
+    support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     let registered = world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
     let nodes = registered["nodes"].as_array().unwrap();
@@ -324,6 +327,7 @@ fn hub_register_refuses_manifest_paths_through_an_external_link() {
     fs::remove_dir(hub.join("codebases")).unwrap();
     std::os::unix::fs::symlink("..", hub.join("codebases")).unwrap();
     let other = world.fx.elsewhere("homes/other");
+    support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
     assert!(!outside.join("constellation.toml").exists());
@@ -360,6 +364,7 @@ fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
     fs::rename(hub.join("codebases"), hub.join("storage")).unwrap();
     std::os::unix::fs::symlink("storage", hub.join("codebases")).unwrap();
     let other = world.fx.elsewhere("homes/inside");
+    support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
@@ -368,6 +373,7 @@ fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
     fs::rename(hub.join("storage/toolkit"), hub.join("storage/real")).unwrap();
     std::os::unix::fs::symlink("real", hub.join("storage/toolkit")).unwrap();
     let third = world.fx.elsewhere("homes/final-link");
+    support::prepare_scoped_orbit(&third);
     let root = third.to_str().unwrap();
     world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
@@ -445,6 +451,7 @@ fn a_flag_that_disagrees_with_the_workspace_file_is_refused() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop", "--description", "Tools"]);
     let other = world.fx.elsewhere("homes/other");
+    support::prepare_scoped_orbit(&other);
     let path = world.path("workshop");
     assert_eq!(
         world.fails(&[
@@ -572,6 +579,34 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
         true
     );
     assert!(!snapshot.exists());
+}
+
+/// A hub asks for a node template: the stable code, and the eligible hub
+/// templates named on the error's own line, not wrapped across lines.
+#[test]
+fn a_template_of_the_wrong_kind_names_the_eligible_ones_on_one_line() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+
+    let args: &[&str] = &["hub", "init", "gallery", "--template", "constellation-node"];
+    assert_eq!(world.fails(args), "template_kind_mismatch");
+
+    let out = world.run(args);
+    assert_ne!(out.status.code(), Some(0), "{args:?} succeeded");
+    let text = String::from_utf8(out.stderr).unwrap();
+    let error = text
+        .lines()
+        .find(|line| line.starts_with("error: "))
+        .expect("an error line");
+    assert!(
+        error.ends_with("hub templates: constellation-hub, studio"),
+        "the remedy should stay on the error line, got:\n{text}"
+    );
+    assert!(
+        !world.path("gallery").exists(),
+        "a refused setup wrote a directory"
+    );
 }
 
 #[test]
@@ -1098,4 +1133,193 @@ fn git_errors_show_the_exit_code_and_diagnostic_as_text() {
         !error.contains("Some(") && !error.contains("\\n"),
         "{error}"
     );
+}
+
+#[test]
+fn scoped_binding_uses_only_the_selected_orbit_root() {
+    for flag in [false, true] {
+        let world = World::new();
+        let scoped = world.fx.root().join("orbit");
+        let root = world.fx.root();
+        let mut prefix = Vec::new();
+        if flag {
+            prefix.extend(["--root", root.to_str().unwrap()]);
+        }
+        let mut hub = prefix.clone();
+        hub.extend(["hub", "init", "scoped"]);
+        world.ok(&hub);
+        let mut node = prefix.clone();
+        node.extend(["node", "init", "child", "--hub", "scoped"]);
+        world.ok(&node);
+        let mut discovery = prefix;
+        discovery.extend(["hub", "show", "scoped"]);
+        world.ok(&discovery);
+        let calls = world.fx.orbit_calls(&world.orbit);
+        let roots = world.fx.orbit_roots(&world.orbit);
+        assert_eq!(calls.len(), roots.len());
+        assert!(calls.iter().any(|call| call.starts_with("workspace list")));
+        assert!(calls.iter().any(|call| call.starts_with("workspace init")));
+        assert!(
+            roots.iter().all(|root| root == scoped.to_str().unwrap()),
+            "{calls:?} {roots:?}"
+        );
+    }
+}
+
+#[test]
+fn scoped_binding_refuses_an_outside_orbit_root_before_workspace_effects() {
+    for flag in [false, true] {
+        for dry in [false, true] {
+            let world = World::new();
+            let outside = world.fx.elsewhere("outside-orbit/config.toml");
+            fs::write(&outside, "sentinel").unwrap();
+            let mut args = vec!["--json"];
+            let root = world.fx.root();
+            if flag {
+                args.extend(["--root", root.to_str().unwrap()]);
+            }
+            args.extend(["hub", "init", "refused"]);
+            if dry {
+                args.push("--dry-run");
+            }
+            let output = world
+                .fx
+                .cmd(&args)
+                .env("ORBIT_ROOT", outside.parent().unwrap())
+                .current_dir(&world.work)
+                .output_with_deadline()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("plugin_orbit_outside_scope"));
+            assert!(!world.path("refused").exists());
+            assert!(world.fx.orbit_calls(&world.orbit).is_empty());
+            assert_eq!(fs::read_to_string(outside).unwrap(), "sentinel");
+        }
+    }
+}
+
+#[test]
+fn unscoped_binding_uses_the_users_orbit_root() {
+    for explicit in [false, true] {
+        let world = World::new();
+        let root = if explicit {
+            let root = world.fx.elsewhere("ordinary-orbit/config.toml");
+            fs::write(&root, "").unwrap();
+            root.parent().unwrap().to_path_buf()
+        } else {
+            world.fx.home().join(".orbit")
+        };
+        let mut command = world.fx.cmd(&["--json", "hub", "init", "ordinary"]);
+        command
+            .env_remove("CONSTELLATION_ROOT")
+            .current_dir(&world.work);
+        if explicit {
+            command.env("ORBIT_ROOT", &root);
+        }
+        let output = command.output_with_deadline().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let calls = world.fx.orbit_calls(&world.orbit);
+        let roots = world.fx.orbit_roots(&world.orbit);
+        assert_eq!(calls.len(), roots.len());
+        assert!(calls.iter().any(|call| call.starts_with("workspace list")));
+        assert!(calls.iter().any(|call| call.starts_with("workspace init")));
+        assert!(roots.iter().all(|value| value == root.to_str().unwrap()));
+    }
+}
+
+#[test]
+fn missing_hub_manifest_recovers_registered_members_for_setup_and_update() {
+    for update in [false, true] {
+        let world = World::new();
+        world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+        let first = world.ok(&[
+            "node",
+            "init",
+            "alpha",
+            "--hub",
+            "workshop",
+            "--without-orbit",
+        ]);
+        let second = world.ok(&[
+            "node",
+            "init",
+            "beta",
+            "--hub",
+            "workshop",
+            "--dependency",
+            "alpha",
+            "--without-orbit",
+        ]);
+        let path = world.path("workshop/constellation.toml");
+        fs::remove_file(&path).unwrap();
+        if update {
+            world.ok(&["node", "update", "beta", "--description", "Changed"]);
+        } else {
+            world.ok(&[
+                "node",
+                "init",
+                "gamma",
+                "--hub",
+                "workshop",
+                "--without-orbit",
+            ]);
+        }
+        let manifest = read(&path);
+        assert!(
+            manifest.contains(first["id"].as_str().unwrap()),
+            "{manifest}"
+        );
+        assert!(
+            manifest.contains(second["id"].as_str().unwrap()),
+            "{manifest}"
+        );
+        assert!(manifest.contains("depends_on = [{ id = "), "{manifest}");
+        assert!(
+            manifest.contains("path = \"codebases/alpha\""),
+            "{manifest}"
+        );
+    }
+}
+
+#[test]
+fn conflicting_hub_manifest_refuses_setup_and_update_without_writes() {
+    let world = World::new();
+    let hub = world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    world.ok(&[
+        "node",
+        "init",
+        "alpha",
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let other = world.ok(&["hub", "init", "other", "--without-orbit"]);
+    let path = world.path("workshop/constellation.toml");
+    let conflicting = read(&world.path("other/constellation.toml"));
+    fs::write(&path, &conflicting).unwrap();
+    let before = tree(&world.path("workshop"));
+    for args in [
+        vec![
+            "node",
+            "init",
+            "gamma",
+            "--hub",
+            "workshop",
+            "--without-orbit",
+        ],
+        vec!["node", "update", "alpha", "--description", "Changed"],
+    ] {
+        let mut json_args = vec!["--json"];
+        json_args.extend(args);
+        let output = world.run(&json_args);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(hub["id"].as_str().unwrap()), "{error}");
+        assert!(error.contains(other["id"].as_str().unwrap()), "{error}");
+        assert_eq!(tree(&world.path("workshop")), before);
+    }
 }

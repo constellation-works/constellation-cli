@@ -3,7 +3,7 @@
 //! when it has none. Orbit's is the only tool command the CLI runs in a
 //! workspace; its id is kept only in the registry.
 
-use constellation_store::contract::{OrbitWorkspace, Tool};
+use constellation_store::contract::OrbitWorkspace;
 use constellation_system::Call;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,6 +25,7 @@ pub(super) struct Orbit {
     pub(super) program: Option<PathBuf>,
     /// How far it is set up.
     pub(super) state: ToolState,
+    root: Option<PathBuf>,
 }
 
 impl Orbit {
@@ -38,12 +39,15 @@ impl Orbit {
         host: &Host,
         snapshot: &constellation_store::Snapshot,
     ) -> Result<Self, cw_base::Error> {
-        let status = tool::status_in(host, Tool::Orbit, snapshot).map_err(cw_base::Error::from)?;
+        let root = crate::app::plugin::orbit::orbit_root(host).map_err(cw_base::Error::from)?;
+        let status =
+            tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
         Ok(Self {
             program: (status.state != ToolState::Absent)
                 .then_some(status.path)
                 .flatten(),
             state: status.state,
+            root,
         })
     }
 
@@ -66,7 +70,7 @@ impl Orbit {
             .arg("list")
             .arg("--json")
             .stdout_limit(LIST_LIMIT);
-        let call = tool::orbit_env(host, call);
+        let call = tool::orbit_env(host, call, self.root.as_deref());
         let reply = host.runner().run(&call)?;
         if !reply.success() {
             return Err(Error::OrbitFailed {
@@ -96,7 +100,7 @@ impl Orbit {
             .arg("--base-branch")
             .arg(branch)
             .in_dir(dir);
-        let call = tool::orbit_env(host, call);
+        let call = tool::orbit_env(host, call, self.root.as_deref());
         let reply = host.runner().run(&call)?;
         if reply.success() {
             Ok(())

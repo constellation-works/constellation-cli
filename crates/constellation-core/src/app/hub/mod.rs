@@ -687,6 +687,19 @@ pub enum Error {
         /// The directory's id.
         found: WorkspaceId,
     },
+    /// A Hub's file belongs to a different workspace.
+    #[error(
+        "Hub at {} is registered as {expected}, but its constellation.toml holds {found}; \
+         decide which file is right before continuing", path.display()
+    )]
+    HubIdConflict {
+        /// The Hub directory.
+        path: PathBuf,
+        /// Registry identity.
+        expected: WorkspaceId,
+        /// File identity.
+        found: WorkspaceId,
+    },
     /// `init` was pointed at a directory with content.
     #[error(
         "{} is not empty: a template is never laid over existing content; to \
@@ -889,7 +902,7 @@ impl Error {
             Self::NameTaken { .. } => "name_taken",
             Self::PathRegistered { .. } => "path_registered",
             Self::IdDuplicate { .. } => "id_duplicate",
-            Self::IdConflict { .. } => "id_conflict",
+            Self::IdConflict { .. } | Self::HubIdConflict { .. } => "id_conflict",
             Self::TargetNotEmpty { .. } => "target_not_empty",
             Self::PathLeavesWorkspace { .. } => "path_leaves_workspace",
             Self::PathMissing { .. } => "path_missing",
@@ -928,6 +941,7 @@ impl Error {
             | Self::PathRegistered { .. }
             | Self::IdDuplicate { .. }
             | Self::IdConflict { .. }
+            | Self::HubIdConflict { .. }
             | Self::TargetNotEmpty { .. }
             | Self::PathLeavesWorkspace { .. }
             | Self::ManifestDiffers { .. }

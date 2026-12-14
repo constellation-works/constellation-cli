@@ -391,6 +391,7 @@ fn documented_examples_run_through_the_binary() {
     let home = fx.home();
     std::fs::create_dir_all(home.join(".orbit")).unwrap();
     std::fs::write(home.join(".orbit/config.toml"), "").unwrap();
+    support::prepare_scoped_orbit(&fx.root());
     let studio = home.join("templates/studio-hub");
     std::fs::create_dir_all(&studio).unwrap();
     std::fs::write(

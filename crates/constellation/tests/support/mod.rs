@@ -299,3 +299,12 @@ pub fn drop_sidecars(root: &Path) {
         }
     }
 }
+
+/// Initialize Orbit inside the same private root as the scoped CLI.
+pub fn prepare_scoped_orbit(root: &Path) {
+    let orbit = root.join("orbit");
+    std::fs::create_dir_all(&orbit).expect("prepare scoped Orbit");
+    make_private(root);
+    make_private(&orbit);
+    std::fs::write(orbit.join("config.toml"), "").expect("prepare scoped Orbit");
+}
