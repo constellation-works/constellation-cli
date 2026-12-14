@@ -16,7 +16,10 @@ set `CONSTELLATION_BINARY` to its absolute path.
 The wrapper runs the native executable (and the lazy installer) in its own
 process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
 that whole group; anything still running after a 5 second grace period gets
-`SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
+`SIGKILL`. A signal that arrives before the supervisor reports it is ready is
+held and sent as soon as it is ready, or after one grace period if readiness is
+overdue; the `SIGKILL` deadline always runs from that polite signal, so it is
+never the first one sent (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
 milliseconds from 0 through 2147483647; invalid or out-of-range values fall
 back to 5000). That `SIGKILL` also ends processes the native executable
 started in process groups of their own, found through their parents while it

@@ -649,7 +649,7 @@ test('cancelling during the lazy install reaches the installer and its descendan
 // leader. The fake records every signal with whether the leader was already
 // reaped, so the ordering of cleanup against the release of the leader's
 // identity can be asserted without real processes.
-async function clockWrapper(grace, processes = []) {
+async function clockWrapper(grace, processes = [], { ready = true } = {}) {
   const vm = require('node:vm');
   const { EventEmitter } = require('node:events');
   const fakeProcess = new EventEmitter();
@@ -696,10 +696,13 @@ async function clockWrapper(grace, processes = []) {
   };
   vm.runInNewContext(fs.readFileSync(WRAPPER, 'utf8'), context, { filename: WRAPPER });
   await Promise.resolve(); // resolveBinary() completes and starts the supervised child
-  lines.emit('data', Buffer.from('ready\n'));
+  const becomeReady = () => lines.emit('data', Buffer.from('ready\n'));
+  if (ready) becomeReady();
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   return {
     cancel: () => fakeProcess.emit('SIGTERM'),
+    // The supervisor reports that it catches group signals.
+    ready: becomeReady,
     // The job ended; the leader is still alive and holds the group identity.
     ended: (code, signal) => lines.emit('data', Buffer.from(`${JSON.stringify({ code, signal })}\n`)),
     // The pipe to the leader reaches EOF. It says nothing about group membership.
@@ -897,4 +900,63 @@ test('a job that ends normally is swept without searching for subordinate groups
   const clock = await clockWrapper('400', [[42, 1, 42], [50, 42, 50]]);
   clock.ended(0, null);
   assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal]), [[-42, 'SIGKILL']]);
+});
+
+test('a cancellation before readiness is delivered politely before any SIGKILL', async () => {
+  for (const grace of ['0', '400']) {
+    const clock = await clockWrapper(grace, [[42, 1, 42]], { ready: false });
+    clock.cancel();
+    assert.deepEqual(clock.signals, [], `${grace}: nothing is sent before readiness`);
+    const bound = Number(grace);
+    if (bound > 0) {
+      clock.advance(bound - 1);
+      assert.deepEqual(clock.signals, [], `${grace}: nothing is sent while startup is within its bound`);
+    }
+    clock.advance(bound);
+    // With zero grace both timers are due at once; the polite signal is still first.
+    assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal, entry.at]), bound === 0
+      ? [[-42, 'SIGTERM', 0], [-42, 'SIGKILL', 0]]
+      : [[-42, 'SIGTERM', bound]], grace);
+    clock.advance(bound * 2);
+    assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal, entry.at]), [
+      [-42, 'SIGTERM', bound],
+      [-42, 'SIGKILL', bound * 2],
+    ], grace);
+    await clock.reap(null, 'SIGKILL');
+    clock.advance(10000);
+    assert.equal(clock.signals.length, 2, `${grace}: nothing is signalled after the reap`);
+  }
+});
+
+test('readiness within the startup bound delivers the held signal, then runs the grace period', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42]], { ready: false });
+  clock.cancel();
+  clock.advance(300);
+  clock.ready();
+  assert.deepEqual(clock.signals.map((entry) => [entry.signal, entry.at]), [['SIGTERM', 300]]);
+  clock.advance(699);
+  assert.equal(sigkills(clock).length, 0, 'the kill deadline runs from the polite signal');
+  clock.advance(700);
+  assert.deepEqual(sigkills(clock).map((entry) => entry.at), [700]);
+  await clock.reap(null, 'SIGKILL');
+  clock.advance(10000);
+  assert.equal(clock.signals.length, 2);
+});
+
+test('a second signal before readiness still sends the polite one before SIGKILL', async () => {
+  const clock = await clockWrapper('60000', [[42, 1, 42]], { ready: false });
+  clock.cancel();
+  clock.cancel();
+  assert.deepEqual(clock.signals.map((entry) => entry.signal), ['SIGTERM', 'SIGKILL']);
+  await clock.reap(null, 'SIGKILL');
+  clock.advance(120000);
+  assert.equal(clock.signals.length, 2, 'the cancelled timers do not fire after the reap');
+});
+
+test('a leader reaped before readiness leaves no timer that signals its group', async () => {
+  const clock = await clockWrapper('400', [[42, 1, 42]], { ready: false });
+  clock.cancel();
+  await clock.reap(null, 'SIGTERM');
+  clock.advance(10000);
+  assert.deepEqual(clock.signals, []);
 });
