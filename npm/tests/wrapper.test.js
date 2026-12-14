@@ -150,3 +150,171 @@ test('lazy download runs a verified release from a read-only package and honors 
   assert.equal(override.code, 0);
   assert.equal(override.stdout, 'override\n');
 });
+
+// --- cancellation and descendant supervision -------------------------------
+
+const { spawn } = require('node:child_process');
+
+const DEADLINE_MS = 10000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Poll in-process until `check` returns something truthy, with a hard deadline.
+async function waitFor(what, check, deadlineMs = DEADLINE_MS) {
+  const end = Date.now() + deadlineMs;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() >= end) assert.fail(`timed out waiting for ${what}`);
+    await sleep(20);
+  }
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    // A zombie awaiting reaping by an init that is slow to collect it is dead.
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+  } catch {
+    return true;
+  }
+}
+
+function readPid(file) {
+  try {
+    const pid = Number.parseInt(fs.readFileSync(file, 'utf8'), 10);
+    return Number.isInteger(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+// Start the wrapper and own it: it is killed if the test fails before it ends.
+function startWrapper(t, wrapper, args, env) {
+  const child = spawn(process.execPath, [wrapper, ...args], {
+    env: { ...process.env, CONSTELLATION_WRAPPER_GRACE_MS: '400', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => (stderr += chunk));
+  child.stdout.resume();
+  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal, stderr })));
+  t.after(() => child.kill('SIGKILL'));
+  return { child, ended };
+}
+
+async function assertGone(...pids) {
+  for (const pid of pids) await waitFor(`pid ${pid} to end`, () => !isAlive(pid), 5000);
+}
+
+test('a descendant left running by a clean exit is swept before the wrapper returns', async (t) => {
+  const { root, binary } = fixtureBinary(
+    t,
+    'sleep 300 >/dev/null 2>&1 </dev/null &\necho $! > "$PIDFILE"\nexit 7'
+  );
+  const pidfile = path.join(root, 'pid');
+  const out = await run(binary, [], { PIDFILE: pidfile });
+  assert.equal(out.code, 7);
+  const pid = readPid(pidfile);
+  assert.ok(pid, 'fixture recorded the descendant pid');
+  await assertGone(pid);
+});
+
+test('a signal sent to the wrapper reaches the native child and its descendants', async (t) => {
+  const { root, binary } = fixtureBinary(t, 'sleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwait');
+  const pidfile = path.join(root, 'pid');
+  const leadfile = path.join(root, 'lead');
+  const { child, ended } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    PIDFILE: pidfile,
+    LEADFILE: leadfile,
+  });
+  const grandchild = await waitFor('descendant pid', () => readPid(pidfile));
+  const lead = await waitFor('native pid', () => readPid(leadfile));
+  const started = Date.now();
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGTERM');
+  assert.ok(Date.now() - started < 5000, 'cancellation completes within a bounded interval');
+  await assertGone(lead, grandchild);
+});
+
+test('a group that ignores the polite signal is killed after the grace period', async (t) => {
+  const { root, binary } = fixtureBinary(
+    t,
+    'trap "" TERM INT HUP\nsleep 300 &\necho $! > "$PIDFILE"\necho $$ > "$LEADFILE"\nwhile :; do wait; done'
+  );
+  const pidfile = path.join(root, 'pid');
+  const leadfile = path.join(root, 'lead');
+  const { child, ended } = startWrapper(t, WRAPPER, [], {
+    CONSTELLATION_BINARY: binary,
+    PIDFILE: pidfile,
+    LEADFILE: leadfile,
+  });
+  const grandchild = await waitFor('descendant pid', () => readPid(pidfile));
+  const lead = await waitFor('native pid', () => readPid(leadfile));
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGKILL');
+  await assertGone(lead, grandchild);
+});
+
+test('a descendant that outlives the cancelled child is killed within the grace period', async (t) => {
+  // The child leaves on SIGTERM; its descendant ignores it.
+  const { root, binary } = fixtureBinary(
+    t,
+    '(trap "" TERM; exec sleep 300) >/dev/null 2>&1 </dev/null &\necho $! > "$PIDFILE"\nwait'
+  );
+  const pidfile = path.join(root, 'pid');
+  const { child, ended } = startWrapper(t, WRAPPER, [], { CONSTELLATION_BINARY: binary, PIDFILE: pidfile });
+  const grandchild = await waitFor('descendant pid', () => readPid(pidfile));
+  const started = Date.now();
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGTERM');
+  assert.ok(Date.now() - started < 5000);
+  await assertGone(grandchild);
+});
+
+test('cancelling during the lazy install reaches the installer and its descendants', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-lazy-cancel-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.copyFileSync(WRAPPER, path.join(root, 'bin/constellation.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../scripts/cache-path.js'), path.join(root, 'scripts/cache-path.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(root, 'package.json'));
+  fs.writeFileSync(
+    path.join(root, 'scripts/install-binary.js'),
+    [
+      "const { spawn } = require('node:child_process');",
+      "const fs = require('node:fs');",
+      "const c = spawn('sleep', ['300'], { stdio: 'ignore' });",
+      "fs.writeFileSync(process.env.PIDFILE, String(c.pid));",
+      "fs.writeFileSync(process.env.LEADFILE, String(process.pid));",
+      'setInterval(() => {}, 1000);',
+      '',
+    ].join('\n')
+  );
+  const pidfile = path.join(root, 'pid');
+  const leadfile = path.join(root, 'lead');
+  const { child, ended } = startWrapper(t, path.join(root, 'bin/constellation.js'), ['--version'], {
+    CONSTELLATION_BINARY: '',
+    PIDFILE: pidfile,
+    LEADFILE: leadfile,
+  });
+  const grandchild = await waitFor('installer descendant pid', () => readPid(pidfile));
+  const lead = await waitFor('installer pid', () => readPid(leadfile));
+  const started = Date.now();
+  child.kill('SIGTERM');
+  const out = await ended;
+  assert.equal(out.signal, 'SIGTERM');
+  assert.doesNotMatch(out.stderr, /binary install failed/);
+  assert.ok(Date.now() - started < 5000);
+  await assertGone(lead, grandchild);
+});

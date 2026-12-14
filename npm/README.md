@@ -12,3 +12,10 @@ version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).
 The cache must be writable by the invoking user. To use a local build instead,
 set `CONSTELLATION_BINARY` to its absolute path.
+
+The wrapper runs the native executable (and the lazy installer) in its own
+process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
+that whole group; anything still running after a 5 second grace period gets
+`SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to change it). Processes left
+behind by a finished invocation are killed before the wrapper exits. The
+wrapper exits with the native exit code, or by the signal that ended it.
