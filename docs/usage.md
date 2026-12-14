@@ -2,7 +2,7 @@
 type: guide
 summary: "How to run constellation: setting up the home directory, status, the four tools, plugin catalogs and plugins, output modes, environment variables and exit status."
 created_date: 2026-11-22
-updated_date: 2026-12-13
+updated_date: 2026-12-14
 ---
 
 # Using constellation
