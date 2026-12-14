@@ -223,6 +223,68 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
 }
 
 #[test]
+fn hub_register_refuses_manifest_paths_through_an_external_link() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let hub = world.path("workshop");
+    let outside = world.path("toolkit");
+    fs::rename(hub.join("codebases/toolkit"), &outside).unwrap();
+    fs::remove_file(outside.join("constellation.toml")).unwrap();
+    fs::remove_dir(hub.join("codebases")).unwrap();
+    std::os::unix::fs::symlink("..", hub.join("codebases")).unwrap();
+    let other = world.fx.elsewhere("homes/other");
+    let root = other.to_str().unwrap();
+    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    assert!(!outside.join("constellation.toml").exists());
+    let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
+    assert!(nodes["nodes"].as_array().unwrap().is_empty());
+    let shown = world.ok(&["--root", root, "hub", "show", "workshop"]);
+    let node = &shown["nodes"][0];
+    assert!(node["path"].is_null());
+    let moved = world.path("moved-toolkit");
+    fs::rename(&outside, &moved).unwrap();
+    let absent = world.ok(&["--root", root, "hub", "show", "workshop"]);
+    assert!(absent["nodes"][0]["path"].is_null());
+    fs::rename(&moved, &outside).unwrap();
+    let registered = world.ok(&[
+        "--root",
+        root,
+        "node",
+        "register",
+        outside.to_str().unwrap(),
+        "--hub",
+        "workshop",
+        "--name",
+        "other",
+    ]);
+    assert_ne!(registered["id"], node["id"]);
+}
+
+#[test]
+fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let node = world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let hub = world.path("workshop");
+    fs::rename(hub.join("codebases"), hub.join("storage")).unwrap();
+    std::os::unix::fs::symlink("storage", hub.join("codebases")).unwrap();
+    let other = world.fx.elsewhere("homes/inside");
+    let root = other.to_str().unwrap();
+    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
+    assert_eq!(nodes["nodes"][0]["id"], node["id"]);
+
+    fs::rename(hub.join("storage/toolkit"), hub.join("storage/real")).unwrap();
+    std::os::unix::fs::symlink("real", hub.join("storage/toolkit")).unwrap();
+    let third = world.fx.elsewhere("homes/final-link");
+    let root = third.to_str().unwrap();
+    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
+    assert!(nodes["nodes"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn a_copied_directory_is_refused_until_it_takes_an_id_of_its_own() {
     let world = World::new();
     let hub = world.ok(&["hub", "init", "workshop"]);

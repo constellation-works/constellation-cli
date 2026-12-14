@@ -5,7 +5,7 @@
 use constellation_store::contract::{Manifest, ManifestNode, ManifestTemplate, WorkspaceId};
 use constellation_store::manifest::{self, MANIFEST_FILE, MANIFEST_LIMIT};
 use constellation_store::tree::Change;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::rule;
 use super::{Error, FileChange, FileReport};
@@ -21,6 +21,50 @@ pub(super) enum IndexMissing {
     Create,
     /// Leave it missing: the user removed it.
     Leave,
+}
+
+/// Resolve a manifest node path physically, including its nearest existing
+/// ancestor when the node is absent. A final link is never a node directory.
+pub(super) fn node_place(
+    host: &Host,
+    hub: &Path,
+    relative: &str,
+) -> Result<Option<PathBuf>, cw_base::Error> {
+    let Some(place) = rule::under(hub, relative) else {
+        return Ok(None);
+    };
+    let Some(root) = host.tree().canonical(hub)? else {
+        return Ok(None);
+    };
+    if matches!(
+        host.tree().entry(&place)?,
+        constellation_store::tree::Entry::Link { .. }
+    ) {
+        return Ok(None);
+    }
+    let mut probe = place.as_path();
+    loop {
+        if let Some(resolved) = host.tree().canonical(probe)? {
+            if !resolved.starts_with(&root) {
+                return Ok(None);
+            }
+            let Ok(suffix) = place.strip_prefix(probe) else {
+                return Ok(None);
+            };
+            let candidate = resolved.join(suffix);
+            return Ok((candidate != root).then_some(candidate));
+        }
+        if matches!(
+            host.tree().entry(probe)?,
+            constellation_store::tree::Entry::Link { .. }
+        ) {
+            return Ok(None);
+        }
+        let Some(parent) = probe.parent() else {
+            return Ok(None);
+        };
+        probe = parent;
+    }
 }
 
 /// The manifest in `dir`, or `None` when it has none.

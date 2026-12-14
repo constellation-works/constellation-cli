@@ -466,10 +466,10 @@ fn absent_node(
     node: &constellation_store::contract::ManifestNode,
     next: &mut Vec<Next>,
 ) -> Result<WorkspaceDetail, Error> {
-    let place = node
-        .path
-        .as_deref()
-        .and_then(|relative| rule::under(&hub.path, relative));
+    let place = match node.path.as_deref() {
+        Some(relative) => file::node_place(host, &hub.path, relative)?,
+        None => None,
+    };
     let present = match &place {
         Some(place) => host.tree().entry(place)? == TreeEntry::Dir,
         None => false,

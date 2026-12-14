@@ -10,7 +10,7 @@ use std::path::Path;
 use time::OffsetDateTime;
 
 use super::book::Book;
-use super::{Error, IdSource, file, rule};
+use super::{Error, IdSource, file};
 use crate::host::Host;
 
 /// A registered workspace's id and what was found on the way.
@@ -38,7 +38,10 @@ pub(super) fn find(
     new_id: bool,
 ) -> Result<Found, Error> {
     let own = file::read(host, place)?;
-    let entry = hub.and_then(|(hub_row, manifest)| entry_for(host, hub_row, manifest, place));
+    let entry = match hub {
+        Some((hub_row, manifest)) => entry_for(host, hub_row, manifest, place)?,
+        None => None,
+    };
     if let (Some(own), Some(entry), Some((hub_row, _))) = (&own, &entry, hub)
         && own.workspace.id != entry.id
         && !new_id
@@ -93,20 +96,26 @@ fn entry_for(
     hub: &Workspace,
     manifest: &Manifest,
     place: &Path,
-) -> Option<ManifestNode> {
-    let by_place = manifest.nodes.iter().find(|node| {
-        node.path
-            .as_deref()
-            .and_then(|relative| rule::under(&hub.path, relative))
-            .is_some_and(|path| path == place)
-    });
-    if let Some(found) = by_place {
-        return Some(found.clone());
+) -> Result<Option<ManifestNode>, cw_base::Error> {
+    let mut eligible = Vec::new();
+    for node in &manifest.nodes {
+        let path = match node.path.as_deref() {
+            Some(relative) => match file::node_place(host, &hub.path, relative)? {
+                Some(path) => Some(path),
+                None => continue,
+            },
+            None => None,
+        };
+        if path.as_deref() == Some(place) {
+            return Ok(Some(node.clone()));
+        }
+        eligible.push(node);
     }
-    let remote = host.repository().origin_url(place).ok().flatten()?;
-    manifest
-        .nodes
-        .iter()
+    let Some(remote) = host.repository().origin_url(place).ok().flatten() else {
+        return Ok(None);
+    };
+    Ok(eligible
+        .into_iter()
         .find(|node| node.remote.as_deref() == Some(remote.as_str()))
-        .cloned()
+        .cloned())
 }
