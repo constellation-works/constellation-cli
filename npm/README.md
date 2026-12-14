@@ -25,6 +25,9 @@ Processes left
 behind by a finished invocation are killed before the wrapper exits. The group
 is led by a small supervising Node process that stays unreaped until that sweep
 is done, so the wrapper never signals a group whose leader it already reaped.
-The native executable also inherits one extra open descriptor (fd 3) that the
-supervisor uses to tell when the group has emptied. The wrapper exits with the
-native exit code, or by the signal that ended it.
+After the native executable has ended on cancellation, the wrapper keeps the
+grace period for any other process still in the group, whatever descriptors it
+holds, and looks for them in the process table (`/proc`, or `ps` where there
+is none). It sweeps as soon as only the supervisor is left, and otherwise at
+the end of the grace period. The wrapper exits with the native exit code, or by
+the signal that ended it.
