@@ -171,12 +171,18 @@ function subordinateTargets(rootPgid) {
 
 // SIGKILL a job's group together with everything it owns in subordinate
 // groups. The subordinate groups go first, while the job still lives to own
-// them; the job's group, including the unreaped leader, goes last.
+// them; the job's group, including the unreaped leader, goes last. A
+// subordinate that cannot be signalled (macOS answers EPERM for a group that
+// is already dying) is skipped, so the job's own group is always signalled.
 function killJob(pgid, subordinates) {
   if (subordinates) {
     for (const target of subordinateTargets(pgid)) {
-      if (target.group) signalGroup(target.group, 'SIGKILL');
-      else signalPid(target.pid, 'SIGKILL');
+      try {
+        if (target.group) signalGroup(target.group, 'SIGKILL');
+        else signalPid(target.pid, 'SIGKILL');
+      } catch {
+        // Best effort: the job's own group below must still be killed.
+      }
     }
   }
   signalGroup(pgid, 'SIGKILL');

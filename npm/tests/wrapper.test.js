@@ -649,7 +649,7 @@ test('cancelling during the lazy install reaches the installer and its descendan
 // leader. The fake records every signal with whether the leader was already
 // reaped, so the ordering of cleanup against the release of the leader's
 // identity can be asserted without real processes.
-async function clockWrapper(grace, processes = [], { ready = true } = {}) {
+async function clockWrapper(grace, processes = [], { ready = true, eperm = [] } = {}) {
   const vm = require('node:vm');
   const { EventEmitter } = require('node:events');
   const fakeProcess = new EventEmitter();
@@ -667,6 +667,7 @@ async function clockWrapper(grace, processes = [], { ready = true } = {}) {
     if (signal === 0) return;
     // Group signals are negative ids; a signal to the wrapper itself is how it ends like the job.
     (pid < 0 ? signals : selfSignals).push({ pid, signal, at: now, afterReap: reaped });
+    if (eperm.includes(pid)) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
   };
   const child = new EventEmitter();
   child.pid = 42;
@@ -882,6 +883,35 @@ test('escalation signals what the job owns in subordinate groups first, and only
     [[70, 'SIGKILL']],
     'a lone descendant is signalled by pid before the reap, never afterwards'
   );
+});
+
+test('escalation still kills the job group when a subordinate kill fails with EPERM', async () => {
+  const clock = await clockWrapper(
+    '400',
+    [[42, 1, 42], [43, 42, 42], [50, 43, 50], [60, 43, 60], [70, 43, 71]],
+    { eperm: [-50, 70] } // a dying group and a dying lone descendant
+  );
+  clock.cancel();
+  clock.advance(400); // must not throw out of the grace timer
+  const killed = clock.signals.map((entry) => [entry.pid, entry.signal]);
+  assert.deepEqual(killed[0], [-42, 'SIGTERM']);
+  assert.deepEqual(killed.slice(1, -1).sort(), [[-50, 'SIGKILL'], [-60, 'SIGKILL']], 'every subordinate is tried');
+  assert.deepEqual(killed.at(-1), [-42, 'SIGKILL'], 'the job group is still killed last');
+  assert.deepEqual(clock.selfSignals.map((entry) => [entry.pid, entry.signal]), [[70, 'SIGKILL']]);
+  await clock.reap(null, 'SIGKILL');
+  assert.equal(clock.exits[0], 137, 'the wrapper reports SIGKILL, with no uncaught exception');
+  assert.deepEqual(clock.selfSignals.at(-1), { pid: 1, signal: 'SIGKILL', at: 400, afterReap: true }, 'the wrapper reports SIGKILL');
+});
+
+test('a second signal escalates through an EPERM subordinate kill to the job group', async () => {
+  const clock = await clockWrapper('60000', [[42, 1, 42], [43, 42, 42], [50, 43, 50]], { eperm: [-50] });
+  clock.cancel();
+  clock.cancel();
+  assert.deepEqual(clock.signals.map((entry) => [entry.pid, entry.signal]), [
+    [-42, 'SIGTERM'],
+    [-50, 'SIGKILL'],
+    [-42, 'SIGKILL'],
+  ]);
 });
 
 test('a second signal escalates immediately and reaches subordinate groups', async () => {
