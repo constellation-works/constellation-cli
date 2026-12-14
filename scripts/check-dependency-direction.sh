@@ -104,8 +104,10 @@ policy() {
       # through the system crate, both behind the core's ports.
       KIT="cw-base cw-app"
       # Test isolation, for its tests' private temp roots, and cw-fs for the
-      # capacity the kit's audit reader takes (cw-app does not re-export it).
-      KIT_DEV="cw-testkit cw-fs"
+      # capacity the kit's audit reader takes (cw-app does not re-export it),
+      # and cw-supervise to run the tool-lock probe child with a deadline and a
+      # group sweep.
+      KIT_DEV="cw-testkit cw-fs cw-supervise"
       # The apps reach files only through the store, so they need no file or
       # process crate either, and the data directory is the kit's, so no
       # path-finding crate.

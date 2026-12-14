@@ -36,6 +36,9 @@ constellation-core = { path = ".", features = ["test-support"] }
 # The capacity type the kit's audit reader takes (cw-app does not re-export
 # it), for the test that reads an audited command's line back.
 cw-fs = { workspace = true }
+# The tool-lock probe child, run in its own process group with a deadline, a
+# polite-then-forced stop and a sweep on every exit path.
+cw-supervise = { workspace = true }
 cw-testkit = { workspace = true }
 # Hand-made store state (a bad record, the last id, a newer schema) for
 # the tests, through the store's raw-SQL test support.

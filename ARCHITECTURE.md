@@ -35,7 +35,7 @@ pinned together at version 0.1.0 from crates.io in the root `Cargo.toml`.
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
 |-------|------|------|-------------------------------|--------|
 | `constellation` | binary | CLI and MCP surfaces | `constellation-core`, `cw-cli`, `cw-mcp`; `cw-testkit`, `cw-mcp`, `constellation-store`, `constellation-system` (dev only) | `constellation-store` (normal), other kit crates, `rusqlite`, `tracing-subscriber`, terminal crates, `rustix` |
-| `constellation-core` | library | apps, the host and its ports, composition | `constellation-store`, `constellation-system`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
+| `constellation-core` | library | apps, the host and its ports, composition | `constellation-store`, `constellation-system`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `cw-supervise`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
 | `constellation-store` | library | the registry, record shapes, the home directory's files, digests | `cw-base`, `cw-fs`, `cw-sqlite`; `cw-testkit` (dev only) | `cw-cli`, `cw-mcp`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix`, `rusqlite` |
 | `constellation-system` | library | other programs, Git, random bits, release keys | `cw-base`, `cw-supervise`, `cw-git`; `cw-testkit` (dev only) | `cw-fs`, `cw-sqlite`, `cw-app`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `rustix` |
 
