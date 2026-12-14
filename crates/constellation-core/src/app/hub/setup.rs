@@ -514,12 +514,7 @@ fn check(
     for tool in rule::listed_tools(request.tools.iter().copied()) {
         let status = tool::status(host, tool).map_err(cw_base::Error::from)?;
         if status.state == ToolState::Absent {
-            return Err(Error::ToolAbsent {
-                tool,
-                hint: status
-                    .next
-                    .unwrap_or_else(|| format!("constellation tool install {tool}")),
-            });
+            return Err(Error::ToolAbsent { tool });
         }
     }
     let orbit = Orbit::find(host)?;

@@ -25,8 +25,6 @@ pub(super) struct Orbit {
     pub(super) program: Option<PathBuf>,
     /// How far it is set up.
     pub(super) state: ToolState,
-    /// The command that moves it on.
-    pub(super) hint: Option<String>,
 }
 
 impl Orbit {
@@ -38,7 +36,6 @@ impl Orbit {
                 .then_some(status.path)
                 .flatten(),
             state: status.state,
-            hint: status.next,
         })
     }
 
@@ -47,23 +44,14 @@ impl Orbit {
         match (&self.program, self.state) {
             (Some(program), ToolState::Ready) => Ok(program),
             (Some(_), ToolState::Installed) => Err(Error::OrbitNotReady { role }),
-            (None, _) | (Some(_), ToolState::Absent) => Err(Error::OrbitAbsent {
-                role,
-                hint: self
-                    .hint
-                    .clone()
-                    .unwrap_or_else(|| String::from("constellation tool install orbit")),
-            }),
+            (None, _) | (Some(_), ToolState::Absent) => Err(Error::OrbitAbsent { role }),
         }
     }
 
     /// Every workspace Orbit knows; `Err` with a reason when it cannot say.
     pub(super) fn list(&self, host: &Host) -> Result<Vec<OrbitWorkspace>, Error> {
         let Some(program) = &self.program else {
-            return Err(Error::OrbitAbsent {
-                role: "workspace",
-                hint: String::from("constellation tool install orbit"),
-            });
+            return Err(Error::OrbitAbsent { role: "workspace" });
         };
         let call = Call::new(program.as_os_str(), DEADLINE)
             .arg("workspace")
