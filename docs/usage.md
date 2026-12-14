@@ -106,12 +106,20 @@ constellation hub init studio --template studio-hub
 
 `init` and `register` run the same seven steps: check, reserve the id in
 the registry, create the tree (`init` only: `git init` and the template's
-files, never over an existing file), write `constellation.toml` and the
-Hub's manifest and `INDEX.md`, bind Orbit (`orbit workspace init`, or adopt
-Orbit's workspace at the path), record the tools, and mark it `ready`.
-Nothing is committed. A step that fails leaves the workspace `pending` with
-its id; running the same command again finishes it, and running it twice
-changes nothing. `--dry-run` lists every file and step and writes nothing.
+files, never over an existing file), reconcile `constellation.toml` and,
+for a node, its entry in the Hub's `constellation.toml` manifest, sync the
+Hub's generated `INDEX.md` block when present, bind Orbit (`orbit workspace
+init`, or adopt Orbit's workspace at the path), record the tools, and mark
+it `ready`. Hub `init` creates `INDEX.md` when it is missing. Node `init`
+and `register`, and Hub `register`, leave a missing index absent; every form
+leaves an existing index without generated markers alone. Node entries go
+in the Hub manifest, while the index reflects them only when its generated
+block is present. Hub `register` also restores eligible existing node directories listed
+in its manifest, adopting an Orbit workspace already at each path without
+creating one when none exists. Nothing is committed. A step that fails
+leaves the workspace `pending` with its id; running the same command again
+finishes it, and running it twice changes nothing. `--dry-run` lists every
+file and step and writes nothing.
 
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
 `register` reads it from there, then from the Hub's manifest, then from the
