@@ -631,6 +631,118 @@ fn retry_preserves_unrelated_ambiguous_and_live_stages() {
     );
 }
 
+/// The owner record JSON for a stage of `template.md` in `dir`.
+fn owner_record(dir: &Path, token: &str, bytes: &[u8]) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "schema": 1,
+        "target_dir": fs::canonicalize(dir).unwrap().to_str().unwrap(),
+        "target_name": "template.md",
+        "staged_name": format!(".cw-staged.{token}.partial"),
+        "expected_sha256": digest::bytes(bytes).hex(),
+        "expected_len": bytes.len(),
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_owner_record_interrupted_after_its_link_is_reclaimed_on_retry() {
+    let bytes = b"complete template contents\n";
+    let temp = temp();
+    let dir = temp.path().join("workspace");
+    fs::create_dir(&dir).unwrap();
+    let journal = temp.path().join("journal");
+    fs::create_dir(&journal).unwrap();
+    fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.join("template.md");
+
+    // The attempt linked `.tmp.<token>` to `<token>.stage` and died before
+    // unlinking the temporary name; no workspace stage exists yet.
+    let linked = "00112233445566778899aabbccddeeff";
+    fs::write(
+        journal.join(format!(".tmp.{linked}")),
+        owner_record(&dir, linked, bytes),
+    )
+    .unwrap();
+    fs::hard_link(
+        journal.join(format!(".tmp.{linked}")),
+        journal.join(format!("{linked}.stage")),
+    )
+    .unwrap();
+    // The attempt died before linking: only the temporary name exists.
+    let unlinked = "ffeeddccbbaa99887766554433221100";
+    fs::write(
+        journal.join(format!(".tmp.{unlinked}")),
+        owner_record(&dir, unlinked, bytes),
+    )
+    .unwrap();
+
+    assert_eq!(
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
+        Change::Created
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(sorted_names(&dir), vec![OsString::from("template.md")]);
+    assert_eq!(
+        tree::entry(&journal).unwrap(),
+        Entry::Missing,
+        "both owned names are removed and the journal is pruned"
+    );
+}
+
+#[test]
+fn retry_preserves_live_unowned_and_ambiguous_temporary_owner_records() {
+    let bytes = b"complete template contents\n";
+    let temp = temp();
+    let dir = temp.path().join("workspace");
+    fs::create_dir(&dir).unwrap();
+    let journal = temp.path().join("journal");
+    fs::create_dir(&journal).unwrap();
+    fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.join("template.md");
+    let tmp = |token: &str| journal.join(format!(".tmp.{token}"));
+
+    // A live writer holds its lock on the temporary record.
+    let live = "1000000000000000000000000000000a";
+    fs::write(tmp(live), owner_record(&dir, live, bytes)).unwrap();
+    let live_file = fs::File::open(tmp(live)).unwrap();
+    live_file.lock().unwrap();
+
+    // A record for another target belongs to another reconcile.
+    let other = "2000000000000000000000000000000b";
+    let mut foreign: serde_json::Value =
+        serde_json::from_slice(&owner_record(&dir, other, bytes)).unwrap();
+    foreign["target_name"] = serde_json::json!("other.md");
+    fs::write(tmp(other), serde_json::to_vec(&foreign).unwrap()).unwrap();
+
+    // Corrupt, empty and mismatched-name records prove no ownership.
+    fs::write(tmp("3000000000000000000000000000000c"), b"{not json").unwrap();
+    fs::write(tmp("4000000000000000000000000000000d"), b"").unwrap();
+    let mismatched = "5000000000000000000000000000000e";
+    fs::write(
+        tmp(mismatched),
+        owner_record(&dir, "6000000000000000000000000000000f", bytes),
+    )
+    .unwrap();
+
+    // A second name that is not the committed record is ambiguous.
+    let elsewhere = "70000000000000000000000000000010";
+    fs::write(tmp(elsewhere), owner_record(&dir, elsewhere, bytes)).unwrap();
+    fs::hard_link(tmp(elsewhere), journal.join("user-copy")).unwrap();
+
+    // A workspace file under the staged name means a stage may exist.
+    let staged = "80000000000000000000000000000011";
+    fs::write(tmp(staged), owner_record(&dir, staged, bytes)).unwrap();
+    fs::write(dir.join(format!(".cw-staged.{staged}.partial")), b"x").unwrap();
+
+    let before = sorted_names(&journal);
+    assert_eq!(
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
+        Change::Created
+    );
+    assert_eq!(sorted_names(&journal), before);
+    drop(live_file);
+}
+
 #[test]
 fn a_template_file_whose_name_fills_the_component_limit_is_created() {
     let temp = temp();
@@ -720,4 +832,95 @@ fn a_receipt_reads_back_as_written() {
     );
     let err = receipt::parse_receipt(Path::new("r"), b"{}").unwrap_err();
     assert_eq!(err.code(), "receipt_invalid");
+}
+
+#[test]
+fn temporary_record_inspection_errors_are_reported_and_preserved() {
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    struct Fields(String);
+    impl Visit for Fields {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            use std::fmt::Write as _;
+            write!(self.0, "{}={value:?} ", field.name()).unwrap();
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut fields = Fields(String::new());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    for operation in [
+        "initial",
+        "identity",
+        "file",
+        "file_final",
+        "lock",
+        "committed",
+        "staged",
+        "missing",
+        "live",
+    ] {
+        let temp = temp();
+        let dir = temp.path().join("workspace");
+        let journal = temp.path().join("journal");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&journal).unwrap();
+        fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+        let token = "00112233445566778899aabbccddeeff";
+        let record = journal.join(format!(".tmp.{token}"));
+        let bytes = b"template\n";
+        let original = owner_record(&dir, token, bytes);
+        fs::write(&record, &original).unwrap();
+        let live_file = if operation == "live" {
+            let file = fs::File::open(&record).unwrap();
+            file.lock().unwrap();
+            Some(file)
+        } else {
+            None
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = Capture(Arc::clone(&events));
+        tree::TMP_FAILURE.with(|failure| failure.set((operation != "live").then_some(operation)));
+        let result = tracing::subscriber::with_default(subscriber, || {
+            tree::create_shared(&dir.join("template.md"), bytes, false, &journal)
+        });
+        tree::TMP_FAILURE.with(|failure| failure.set(None));
+        assert_eq!(result.unwrap(), Change::Created);
+        assert_eq!(fs::read(&record).unwrap(), original);
+        let events = events.lock().unwrap();
+        if operation == "missing" || operation == "live" {
+            assert!(events.is_empty(), "{operation}: {events:?}");
+            drop(live_file);
+            continue;
+        }
+        let cause = if operation == "lock" {
+            "injected lock failure"
+        } else {
+            "injected inspection failure"
+        };
+        assert!(
+            events
+                .iter()
+                .any(|event| event.contains(cause) && event.contains(record.to_str().unwrap())),
+            "{operation}: {events:?}"
+        );
+    }
 }
