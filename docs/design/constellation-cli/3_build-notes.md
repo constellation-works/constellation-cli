@@ -2,7 +2,7 @@
 title: "Constellation CLI build notes"
 owner: claude
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-14
 status: Accepted
 feature: constellation-cli
 type: design
