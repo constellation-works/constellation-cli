@@ -395,6 +395,118 @@ fn remove_dry_run_predicts_a_snapshot_kept_for_a_record_only_ghost() {
     );
 }
 
+fn register_again(
+    world: &World,
+    source: &str,
+    revision: Option<&str>,
+    digest: Option<Digest>,
+) -> Result<template::Outcome, constellation_core::Error> {
+    template::exec(
+        &world.runtime,
+        &World::origin(),
+        template::Command::Register(Box::new(template::RegisterRequest {
+            name: "pinned".parse().unwrap(),
+            source: source.to_owned(),
+            kind: Some(TemplateKind::Hub),
+            summary: None,
+            subdir: None,
+            revision: revision.map(str::to_owned),
+            refresh: false,
+            digest,
+            dry_run: false,
+        })),
+    )
+    .settle()
+    .0
+}
+
+fn template_rows(world: &World) -> Vec<constellation_store::contract::Template> {
+    world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .templates()
+        .all()
+        .unwrap()
+}
+
+/// A registered name is not `unchanged` when `--digest` or `--revision`
+/// asks for another snapshot: the refusal writes nothing.
+#[test]
+fn register_refuses_a_registered_name_pinned_elsewhere() {
+    let world = World::new();
+    let source: PathBuf = world.home.join("template-source");
+    world
+        .fakes
+        .tree
+        .put_file(&source.join("README.md"), b"hello\n", false);
+    let source_text = source.display().to_string();
+    let digest = register_template(&world, "pinned", &source_text);
+    let other: Digest = format!("sha256:{}", "e".repeat(64)).parse().unwrap();
+    assert_ne!(
+        other, digest,
+        "the asked digest differs from the registered one"
+    );
+
+    let tree_before = world.fakes.tree.describe();
+    let rows_before = template_rows(&world);
+    let err = register_again(&world, &source_text, None, Some(other.clone())).unwrap_err();
+    assert_eq!(err.code(), "template_digest_mismatch", "{err}");
+    assert_eq!(
+        world.fakes.tree.describe(),
+        tree_before,
+        "nothing is written"
+    );
+    assert_eq!(template_rows(&world), rows_before, "the row is kept");
+    assert!(
+        matches!(
+            register_again(&world, &source_text, None, Some(digest)).unwrap(),
+            template::Outcome::Registered(template::RegisterReport {
+                result: template::RegisterResult::Unchanged,
+                ..
+            })
+        ),
+        "the registered digest is still unchanged"
+    );
+
+    let recorded = "a".repeat(40);
+    let git = "git+https://example.invalid/pinned.git";
+    let mut row = rows_before
+        .into_iter()
+        .find(|row| row.name.as_str() == "pinned")
+        .unwrap();
+    row.source = git.to_owned();
+    row.revision = Some(recorded.clone());
+    world
+        .runtime
+        .state()
+        .store()
+        .write(|tx| tx.templates().put(&row))
+        .unwrap();
+    let tree_before = world.fakes.tree.describe();
+    let rows_before = template_rows(&world);
+    let err = register_again(&world, git, Some(&"b".repeat(40)), None).unwrap_err();
+    assert_eq!(err.code(), "template_revision_differs", "{err}");
+    assert_eq!(
+        world.fakes.tree.describe(),
+        tree_before,
+        "nothing is written"
+    );
+    assert_eq!(template_rows(&world), rows_before, "the row is kept");
+    assert!(
+        matches!(
+            register_again(&world, git, Some(&recorded), None).unwrap(),
+            template::Outcome::Registered(template::RegisterReport {
+                result: template::RegisterResult::Unchanged,
+                ..
+            })
+        ),
+        "the recorded commit is still unchanged"
+    );
+}
+
 #[test]
 fn template_kind_mismatch_renders_on_one_line() {
     let err = template::Error::WrongKind {

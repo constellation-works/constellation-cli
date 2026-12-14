@@ -359,6 +359,18 @@ pub enum Error {
         /// The tree's.
         actual: Digest,
     },
+    /// A registered Git template is pinned to another commit than `--revision`.
+    #[error(
+        "{name} is registered at {recorded}, not {given}; nothing was stored: pass --refresh to pin it to {given}"
+    )]
+    RevisionDiffers {
+        /// The name.
+        name: TemplateName,
+        /// The commit it is pinned to.
+        recorded: String,
+        /// The commit `--revision` named.
+        given: String,
+    },
     /// A snapshot no longer has its digest.
     #[error(
         "the snapshot of {name} no longer matches its digest (expected {expected}, found {actual}); run `constellation template register {name} <source> --refresh`"
@@ -436,6 +448,7 @@ impl Error {
             Self::KindMissing => "template_kind_missing",
             Self::KindConflict { .. } => "template_kind_conflict",
             Self::DigestMismatch { .. } => "template_digest_mismatch",
+            Self::RevisionDiffers { .. } => "template_revision_differs",
             Self::Corrupt { .. } => "template_corrupt",
             Self::Unknown { .. } => "template_unknown",
             Self::WrongKind { .. } => "template_kind_mismatch",
@@ -457,6 +470,7 @@ impl Error {
             | Self::LinkEscapes { .. }
             | Self::KindConflict { .. }
             | Self::DigestMismatch { .. }
+            | Self::RevisionDiffers { .. }
             | Self::WrongKind { .. }
             | Self::BuiltIn { .. } => Kind::Refused,
             Self::RelativeSource { .. }
