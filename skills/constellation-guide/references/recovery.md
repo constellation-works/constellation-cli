@@ -83,13 +83,13 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
 | `name_taken`, `path_registered` | Another workspace holds the name or the path | Pick another name, or `update --name` the other one |
 | `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |
-| `id_conflict` | A Hub's manifest and the directory's own `constellation.toml` disagree, or the registry and the workspace's own `constellation.toml` disagree on a same-row `init` rerun (and on Hub setup and update) | Show the user both ids; nothing is rewritten until they choose which file is right. For the registry case, fix the file to the id the registry holds, then re-run |
+| `id_conflict` | Parseable manifests disagree about a workspace id: a Hub's manifest and the directory's own `constellation.toml`, or the registry and the workspace's own file on a same-row `init` rerun (and on Hub setup and update) | Show the user both ids and decide which identity is right; nothing is rewritten until they choose. Reconcile the id in the file that is wrong. For a registry conflict, after confirming this is the intended workspace, set only its manifest id to the registry id, then re-run |
 | `manifest_differs` | A flag disagrees with the workspace's own `constellation.toml` | Drop the flag, or change the file with `update` |
 | `path_leaves_workspace` | A link inside the workspace (such as `docs`) leads out of it, so the Formation house file was not written | Show the user the link; remove or repoint it, then run the command again |
 | `target_not_empty` | `init` was pointed at a directory with content | Use `register` for an existing directory |
 | `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
 | `dependency_unknown`, `dependency_cycle`, `hub_cycle` | A dependency or a parent Hub would be unknown or circular | Show the user the chain the error names |
-| `manifest_invalid` | A `constellation.toml` does not parse, including the workspace's own file on a same-row `init` rerun | Show the user the file and line; it is committed with the workspace. The refused rerun changes nothing; fix the file, then re-run |
+| `manifest_invalid` | A `constellation.toml` has invalid TOML or an unsupported schema, including the workspace's own file on a same-row `init` rerun | Use the diagnostic's path and details; a schema error may name the file and schema without a line number. Restore a known-good version or fix the TOML and schema in that file; changing only its id does not repair it. The refused command changes nothing; re-run once the manifest is valid |
 
 ## Templates
 

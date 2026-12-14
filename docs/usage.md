@@ -133,8 +133,12 @@ remains `pending` until a later setup binds it. For example, a new workspace
 set up with `--without-orbit` is `pending`. A rerun of `init` for the same
 workspace refuses before changing anything when its own
 `constellation.toml` is malformed (`manifest_invalid`) or holds another
-workspace's id (`id_conflict`): fix the file to the id the registry holds,
-then run it again. A Hub `init` rerun whose own manifest is missing rebuilds
+workspace's id (`id_conflict`). For `manifest_invalid`, use the diagnostic's
+path and details to restore a valid manifest or fix its TOML syntax and
+supported schema; changing only its id does not repair it. For `id_conflict`,
+compare the reported id with the registry id and, after confirming this is the
+intended workspace, change only the manifest's id to the registry id. Then run
+the command again. A Hub `init` rerun whose own manifest is missing rebuilds
 it from the registry (members, dependencies, template pins) and then
 continues. `--dry-run` lists every
 file and step and writes nothing.
