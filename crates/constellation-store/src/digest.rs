@@ -88,10 +88,16 @@ pub fn implied_dirs<'a>(paths: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// The digest of the tree that `files` would make if written under an empty
 /// root with the empty directories `dirs` (as [`tree`] would walk it): each
-/// file, each directory its path implies, and each of `dirs`.
+/// file, each directory a file's path or a listed directory implies, and each
+/// of `dirs`.
 #[must_use]
 pub fn of_files(files: &[TreeFile], dirs: &[&str]) -> Digest {
-    let mut all = implied_dirs(files.iter().map(|file| file.path.as_str()));
+    let mut all = implied_dirs(
+        files
+            .iter()
+            .map(|file| file.path.as_str())
+            .chain(dirs.iter().copied()),
+    );
     all.extend(dirs.iter().map(|dir| (*dir).to_owned()));
     let mut entries: Vec<Walked> = files
         .iter()

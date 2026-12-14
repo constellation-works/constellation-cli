@@ -122,6 +122,24 @@ fn an_in_memory_digest_equals_the_tree_digest_of_the_same_files_on_disk() {
 }
 
 #[test]
+fn a_nested_empty_directory_lists_its_ancestors_in_memory_as_on_disk() {
+    let temp = temp();
+    let root = temp.path().join("tree");
+    fs::create_dir_all(root.join("empty/inner/deep")).unwrap();
+    let on_disk = digest::tree(&root, &[]).unwrap().digest;
+    assert_eq!(
+        digest::of_files(&[], &["empty/inner/deep"]),
+        on_disk,
+        "naming only the leaf implies its ancestors, as a disk walk lists them"
+    );
+    assert_eq!(
+        digest::of_files(&[], &["empty/inner/deep", "empty/inner"]),
+        on_disk,
+        "an explicit ancestor is listed once with the implied ones"
+    );
+}
+
+#[test]
 fn bytes_digest_is_sha256() {
     assert_eq!(
         digest::bytes(b"").to_string(),
