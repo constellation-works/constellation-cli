@@ -1403,11 +1403,8 @@ fn next_steps(
 
 /// The command that commits a new tree.
 pub(super) fn commit_command(path: &Path, name: &WorkspaceName) -> String {
-    format!(
-        "git -C {} add -A && git -C {} commit -m \"Start {name}\"",
-        path.display(),
-        path.display()
-    )
+    let place = crate::next::shell_quote(&path.display().to_string());
+    format!("git -C {place} add -A && git -C {place} commit -m \"Start {name}\"")
 }
 
 /// The report of a dry run: what each step would do, and every file.

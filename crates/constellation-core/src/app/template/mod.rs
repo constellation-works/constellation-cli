@@ -25,7 +25,7 @@ use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
 
 pub(crate) use resolve::{Entry, Resolved, resolve};
-pub(crate) use rule::{Values, absolute, normalize};
+pub(crate) use rule::{Values, absolute, is_commit, normalize, subdir_ok};
 
 /// What the `template` app can be asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]

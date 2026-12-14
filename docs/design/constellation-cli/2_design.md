@@ -585,7 +585,7 @@ revision = "2b51a84dd46992aa072bab79bdcb19720c7e7bae"
 digest = "sha256:6c1f04d27b9e5a3381c0d4f6a2e8b7195d3c0f4e6a1b8d2c7f9e5a3b1d0c4e2a9"
 ```
 
-A source may also be a path inside the Hub, such as `./templates/service`, so a team can keep its templates in the Hub's own repository. A template listed in a manifest is never registered automatically. Registering is the user's act, because the files it brings become the start of a repository, including the instructions its agents will read.
+A source may also be a path inside the Hub, such as `./templates/service`, so a team can keep its templates in the Hub's own repository. The `source`, `revision` and `subdir` are checked before `status` prints a command: a `./` source stays inside the Hub, any other is an address or an absolute path, the revision is a full commit id, and the subdirectory is a relative place without `..`. A value that fails is reported in the Hub's `template` check and gets no command; every value that is printed is shell-quoted, and a node's remote is cloned with `git clone --`. A template listed in a manifest is never registered automatically. Registering is the user's act, because the files it brings become the start of a repository, including the instructions its agents will read.
 
 `template remove <name> --confirm` deletes the row and the snapshot. Workspaces already made from it are untouched. It is one command more than was asked for, and without it a name taken by mistake could never be freed.
 

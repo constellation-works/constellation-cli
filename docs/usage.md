@@ -156,7 +156,9 @@ constellation plugin list
 
 A catalog is a Git repository of plugin descriptions: `catalog.toml`, one
 `plugins/<name>.toml` per plugin, and for the official catalog a
-`listed.toml` of known third-party catalogs (`catalog list --listed`). It
+`listed.toml` of known third-party catalogs (`catalog list --listed`; a
+listing whose address `catalog add` would refuse gets a `problem` and an empty
+`command`). It
 is fetched with Git as data into an object store under `catalogs/<name>/`
 and read from the objects: nothing is checked out, and no hook, submodule,
 filter or script in it runs. A catalog changes only on `catalog add` and
