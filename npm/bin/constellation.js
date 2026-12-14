@@ -16,17 +16,20 @@ function fail(message, status = 1) {
 function resolveBinary() {
   if (process.env.CONSTELLATION_BINARY) return process.env.CONSTELLATION_BINARY;
   if (fs.existsSync(DEFAULT_BIN)) return DEFAULT_BIN;
-  // Lazy install path: handles `npm install --ignore-scripts`.
+  // Lazy install path: handles `npm install --ignore-scripts` in a read-only prefix.
+  const { cacheBinDir } = require('../scripts/cache-path');
+  const cachedBinary = path.join(cacheBinDir(), 'constellation');
+  if (fs.existsSync(cachedBinary)) return cachedBinary;
   process.stderr.write('constellation (npm): binary not found, attempting download...\n');
   const installer = path.join(PKG_ROOT, 'scripts', 'install-binary.js');
-  const result = spawnSync(process.execPath, [installer], { stdio: 'inherit' });
-  if (result.status !== 0 || !fs.existsSync(DEFAULT_BIN)) {
+  const result = spawnSync(process.execPath, [installer, '--lazy'], { stdio: 'inherit' });
+  if (result.status !== 0 || !fs.existsSync(cachedBinary)) {
     fail(
       'binary install failed. Set CONSTELLATION_BINARY to a local constellation binary, or reinstall the package.',
       result.status || 1
     );
   }
-  return DEFAULT_BIN;
+  return cachedBinary;
 }
 
 const binary = resolveBinary();

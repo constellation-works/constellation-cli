@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
+const { cacheBinDir } = require('./cache-path');
 
 const PKG = require('../package.json');
 const BINARY_REPO = PKG.config.constellation.binaryRepo;
@@ -166,6 +167,7 @@ async function install({
   version = BINARY_VERSION,
   repo = BINARY_REPO,
   binDir = BIN_DIR,
+  dirMode = 0o755,
   fetch = fetchBuffer,
 } = {}) {
   if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
@@ -191,7 +193,7 @@ async function install({
   }
   verifyBinary(asset, binary, checksumText);
 
-  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(binDir, { recursive: true, mode: dirMode });
   const destPath = path.join(binDir, 'constellation');
   installBinary(binary, destPath);
   log(`installed constellation binary at ${destPath}`);
@@ -207,7 +209,7 @@ async function main() {
     log(`CONSTELLATION_BINARY=${process.env.CONSTELLATION_BINARY} set; skipping download (bin shim will use it directly).`);
     return;
   }
-  await install();
+  await install(process.argv[2] === '--lazy' ? { binDir: cacheBinDir(), dirMode: 0o700 } : {});
 }
 
 if (require.main === module) {
