@@ -159,7 +159,9 @@ resolves inside the Hub to a directory on this machine. A node with no
 remote. A node with a refused `path` is not registered and gets no id from
 the manifest. A copied directory with the same id is refused until
 `--new-id` gives it one of its own. The workspace's own file wins over
-flags: `register` refuses a flag that disagrees with it.
+flags: `register` refuses a flag that disagrees with it. The exception is
+`--name` under `--new-id`, which may give the copy a name that differs from
+the copied file's; a conflicting description, division or label is still refused.
 
 A node's dependencies and a Hub registered as a node of another Hub
 (a parent Hub) are checked for cycles. `remove --confirm` forgets the
