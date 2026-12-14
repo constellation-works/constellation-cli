@@ -198,6 +198,15 @@ pub(crate) struct PluginUninstallArgs {
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct PluginListArgs {}
 
+/// The command a plan was for.
+#[derive(Clone, Copy)]
+enum PlanVerb {
+    /// `plugin install`.
+    Install,
+    /// `plugin upgrade`.
+    Upgrade,
+}
+
 /// Run one `plugin` verb through the `plugin` app, pass the payload to
 /// `finish`, then settle the audit record.
 pub(super) fn run<R>(
@@ -206,8 +215,13 @@ pub(super) fn run<R>(
     origin: &Origin,
     finish: impl FnOnce(Result<Output, Error>) -> R,
 ) -> (R, Option<AuditWarning>) {
+    let verb = if matches!(command, PluginCommand::Upgrade(_)) {
+        PlanVerb::Upgrade
+    } else {
+        PlanVerb::Install
+    };
     let (outcome, audit) = plugin::exec(runtime, origin, app_command(command)).into_parts();
-    let rendered = finish(outcome.map(output));
+    let rendered = finish(outcome.map(|outcome| output(outcome, verb)));
     (rendered, audit.settle())
 }
 
@@ -241,8 +255,9 @@ fn app_command(command: PluginCommand) -> plugin::Command {
 }
 
 /// The app's outcome as the payload every output mode renders, with the
-/// line that names what was written (STD-01 R30).
-fn output(outcome: Outcome) -> Output {
+/// line that names what was written (STD-01 R30). `verb` is the command the
+/// user ran, for the notice of a plan.
+fn output(outcome: Outcome, verb: PlanVerb) -> Output {
     match outcome {
         Outcome::Found(report) => {
             let payload = PluginSearchPayload::from(&report);
@@ -269,9 +284,14 @@ fn output(outcome: Outcome) -> Output {
         Outcome::Changed(report) => {
             let detail = &report.detail;
             let notice = match report.result {
-                ChangeResult::Planned => Some(String::from(
-                    "nothing was installed; pass --digest and --confirm to install",
-                )),
+                ChangeResult::Planned => Some(match verb {
+                    PlanVerb::Install => String::from(
+                        "nothing was installed; pass --digest and --confirm to install",
+                    ),
+                    PlanVerb::Upgrade => {
+                        String::from("nothing was upgraded; pass --digest and --confirm to upgrade")
+                    }
+                }),
                 ChangeResult::Installed | ChangeResult::Upgraded | ChangeResult::Recorded => {
                     Some(format!(
                         "{} {} {} {} into {} as {}, disabled; recorded in registry.db",
