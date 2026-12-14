@@ -329,7 +329,15 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
         }
     }
     let expected_sha256 = sha256_hex(expected_bytes);
-    let entries = fs::read_dir(journal).map_err(|source| io_error("list", journal, source))?;
+    #[cfg(test)]
+    run_before_journal_list();
+    let entries = match fs::read_dir(journal) {
+        Ok(entries) => entries,
+        // Another writer pruned the journal it left empty after the inspection
+        // above. A missing journal records no stage, so there is nothing to reconcile.
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => return Err(io_error("list", journal, source)),
+    };
     for entry in entries {
         let entry = entry.map_err(|source| io_error("list", journal, source))?;
         let name = entry.file_name();
@@ -510,6 +518,22 @@ fn reconcile_tmp_record(
 thread_local! {
     pub(crate) static TMP_FAILURE: std::cell::Cell<Option<&'static str>> =
         const { std::cell::Cell::new(None) };
+}
+
+// Test-only seam: runs once in the calling thread after the journal is inspected
+// and before it is listed, so a test can change the journal at that exact point.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_JOURNAL_LIST: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_before_journal_list() {
+    let hook = BEFORE_JOURNAL_LIST.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 fn tmp_metadata(path: &Path, operation: &'static str) -> io::Result<fs::Metadata> {

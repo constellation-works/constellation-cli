@@ -35,7 +35,7 @@ use crate::error::{Error, Result};
 
 pub use materialize::{TreeFile, materialize};
 #[cfg(test)]
-pub(crate) use shared::TMP_FAILURE;
+pub(crate) use shared::{BEFORE_JOURNAL_LIST, TMP_FAILURE};
 pub use shared::{
     canonical, create_shared, ensure_shared_dir, link_shared, read_shared, remove_file,
     store_snapshot, write_shared,

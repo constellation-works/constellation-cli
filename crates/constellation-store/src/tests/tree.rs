@@ -5,12 +5,14 @@
     reason = "a test builds the tree it walks with std::fs"
 )]
 
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -741,6 +743,129 @@ fn retry_preserves_live_unowned_and_ambiguous_temporary_owner_records() {
     );
     assert_eq!(sorted_names(&journal), before);
     drop(live_file);
+}
+
+/// An existing, empty, owner-only journal directory: the state a writer sees
+/// when another writer has not yet pruned it.
+fn empty_private_journal(temp: &cw_testkit::TempRoot) -> PathBuf {
+    let journal = temp.path().join("journal");
+    fs::create_dir(&journal).unwrap();
+    fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+    journal
+}
+
+/// The operating system's kind for a failed listing of a journal, or `None`
+/// when the error is anything else.
+fn journal_listing_kind(err: &cw_base::Error) -> Option<io::ErrorKind> {
+    let Some(crate::error::Error::Io {
+        action: "list",
+        source,
+        ..
+    }) = err.downcast_ref::<crate::error::Error>()
+    else {
+        return None;
+    };
+    Some(source.kind())
+}
+
+#[test]
+fn a_journal_pruned_after_inspection_does_not_fail_an_unrelated_create() {
+    let temp = temp();
+    let journal = empty_private_journal(&temp);
+    let first_dir = temp.path().join("first");
+    let second_dir = temp.path().join("second");
+    fs::create_dir(&first_dir).unwrap();
+    fs::create_dir(&second_dir).unwrap();
+    let first = first_dir.join("template.md");
+    let second = second_dir.join("template.md");
+    let bytes = b"complete template contents\n";
+
+    // Writer B creates its own template between writer A's inspection of the
+    // journal and A's listing of it. B prunes the journal it leaves empty.
+    let second_outcome: Rc<RefCell<Option<Result<Change, cw_base::Error>>>> =
+        Rc::new(RefCell::new(None));
+    let hook_outcome = Rc::clone(&second_outcome);
+    let (hook_second, hook_journal) = (second.clone(), journal.clone());
+    tree::BEFORE_JOURNAL_LIST.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            *hook_outcome.borrow_mut() = Some(tree::create_shared(
+                &hook_second,
+                bytes,
+                false,
+                &hook_journal,
+            ));
+        }));
+    });
+
+    assert_eq!(
+        tree::create_shared(&first, bytes, false, &journal).unwrap(),
+        Change::Created
+    );
+    let second_result = second_outcome
+        .borrow_mut()
+        .take()
+        .expect("the hook did not run before the journal was listed");
+    assert_eq!(second_result.unwrap(), Change::Created);
+    assert_eq!(
+        tree::read_shared(&first, 100).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+    assert_eq!(
+        tree::read_shared(&second, 100).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+    assert_eq!(tree::entry(&journal).unwrap(), Entry::Missing);
+}
+
+#[test]
+fn a_journal_replaced_by_a_file_after_inspection_still_fails_the_create() {
+    let temp = temp();
+    let journal = empty_private_journal(&temp);
+    let path = temp.path().join("template.md");
+    let bytes = b"complete template contents\n";
+
+    let hook_journal = journal.clone();
+    tree::BEFORE_JOURNAL_LIST.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_journal).unwrap();
+            fs::write(&hook_journal, b"not a directory\n").unwrap();
+        }));
+    });
+
+    let err = tree::create_shared(&path, bytes, false, &journal).unwrap_err();
+    assert_eq!(
+        journal_listing_kind(&err),
+        Some(io::ErrorKind::NotADirectory)
+    );
+    assert_eq!(tree::entry(&path).unwrap(), Entry::Missing);
+    assert_eq!(fs::read(&journal).unwrap(), b"not a directory\n");
+}
+
+#[test]
+fn an_unreadable_journal_after_inspection_still_fails_the_create() {
+    let temp = temp();
+    let journal = empty_private_journal(&temp);
+    let path = temp.path().join("template.md");
+    let bytes = b"complete template contents\n";
+
+    // Directory permissions do not bind root, so this case needs a non-root user.
+    let hook_journal = journal.clone();
+    tree::BEFORE_JOURNAL_LIST.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::set_permissions(&hook_journal, fs::Permissions::from_mode(0o000)).unwrap();
+        }));
+    });
+
+    let result = tree::create_shared(&path, bytes, false, &journal);
+    fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+    let Err(err) = result else {
+        panic!("a journal without read permission was listed; run the test as a non-root user");
+    };
+    assert_eq!(
+        journal_listing_kind(&err),
+        Some(io::ErrorKind::PermissionDenied)
+    );
+    assert_eq!(tree::entry(&path).unwrap(), Entry::Missing);
 }
 
 #[test]
