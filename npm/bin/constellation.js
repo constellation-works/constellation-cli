@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { StringDecoder } = require('node:string_decoder');
 
 const PKG_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BIN = path.join(PKG_ROOT, 'binaries', 'constellation');
 const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-const POLL_MS = 25;
 const MAX_TIMER_MS = 2147483647;
 
 // Bounded wait between the polite signal and SIGKILL on cancellation.
@@ -38,65 +38,159 @@ function signalGroup(pgid, signal) {
   }
 }
 
-// A probe that cannot answer counts as survival.
-function groupAlive(pgid) {
+// The group leader the wrapper actually spawns. It runs the job as its own
+// child inside the leader's group and reports on fd 3, a pipe the job and its
+// descendants inherit. It then stays alive, unreaped, until the wrapper sweeps
+// the group, so the group identity is never released before the sweep.
+//   "ready\n"     the job is started and this leader catches the group signals
+//   "<json>\n"    how the job ended: {code, signal} or {error}
+// The wrapper sees EOF on fd 3 once the job and every descendant that kept the
+// pipe are gone, which is how survival of the group is probed.
+function groupLeader() {
+  const fs = require('node:fs');
+  const { spawn } = require('node:child_process');
+  const [command, ...args] = process.argv.slice(1);
+  const parent = process.ppid;
+  const send = (line) => {
+    try {
+      fs.writeSync(3, `${line}\n`);
+    } catch {
+      // The wrapper is gone; nobody is left to inform.
+    }
+  };
+  // Group signals reach this leader too; the job decides how to react.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
+  const child = spawn(command, args, { stdio: ['inherit', 'inherit', 'inherit', 3] });
+  let reported = false;
+  const report = (outcome) => {
+    if (reported) return;
+    reported = true;
+    send(JSON.stringify(outcome));
+    try {
+      fs.closeSync(3);
+    } catch {
+      // Already closed.
+    }
+    // Wait for the wrapper's sweep, but never outlive a wrapper that is gone.
+    setInterval(() => {
+      if (process.ppid !== parent) process.exit(1);
+    }, 250);
+  };
+  child.on('error', (err) => {
+    if (child.pid === undefined) report({ error: err.message });
+  });
+  child.on('exit', (code, signal) => report({ code, signal }));
+  send('ready');
+}
+
+// Signal a whole process group. A group that is already gone is not an error.
+// Callers only do this while the group's leader is spawned by this process
+// and not yet reaped.
+function signalGroup(pgid, signal) {
   try {
-    process.kill(-pgid, 0);
-    return true;
+    process.kill(-pgid, signal);
   } catch (err) {
-    return err.code !== 'ESRCH';
+    if (err.code !== 'ESRCH') throw err;
   }
 }
 
-// Run a child as the leader of its own process group so it and everything it
-// starts can be signalled as one unit. Resolves once the child is reaped and
-// its group swept, with how it actually ended.
+// Run a job inside a process group led by a leader this wrapper spawned, so the
+// job and everything it starts can be signalled as one unit. Resolves once the
+// leader is reaped, after the group was swept while the leader was still alive,
+// with how the job actually ended. The group is never signalled after the
+// leader has been reaped, because the numeric id no longer proves ownership.
 function supervise(command, args) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: 'inherit', detached: true });
-    const job = { child, exited: false, cancelling: false, force: false, killTimer: null };
+    const child = spawn(process.execPath, ['-e', `(${groupLeader})()`, '--', command, ...args], {
+      stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
+      detached: true,
+    });
+    const job = {
+      child,
+      exited: false, // the leader was reaped: its id may be reused
+      ready: false, // the leader catches group signals
+      held: null, // a cancellation signal waiting for the leader to be ready
+      outcome: null, // how the job ended, as the leader reported it
+      drained: false, // nothing but the leader holds the group any more
+      cancelling: false,
+      killTimer: null,
+    };
+
+    // SIGKILL the group, which includes the unreaped leader. A no-op once the
+    // leader is gone.
+    const sweep = () => {
+      if (!job.exited && child.pid !== undefined) signalGroup(child.pid, 'SIGKILL');
+    };
+    // Once the job has ended: sweep at once, or on cancellation wait for the
+    // rest of the group to leave within the grace period.
+    const settle = () => {
+      if (job.outcome && (!job.cancelling || job.drained)) sweep();
+    };
 
     job.cancel = (signal) => {
-      if (job.exited) {
-        job.force = true; // already reaped: only the sweep wait is left to cut short
-        return;
-      }
+      if (job.exited || child.pid === undefined) return;
       if (job.cancelling) {
-        signalGroup(child.pid, 'SIGKILL'); // a second signal escalates at once
+        sweep(); // a second signal escalates at once
         return;
       }
       job.cancelling = true;
-      signalGroup(child.pid, signal);
-      job.killTimer = setTimeout(() => {
-        if (job.finish) job.finish();
-        else signalGroup(child.pid, 'SIGKILL');
-      }, graceMs());
+      if (job.ready) signalGroup(child.pid, signal);
+      else job.held = signal;
+      job.killTimer = setTimeout(sweep, graceMs());
+      settle();
     };
+
+    const onLine = (line) => {
+      if (line === 'ready') {
+        job.ready = true;
+        if (job.held) signalGroup(child.pid, job.held);
+        job.held = null;
+        return;
+      }
+      if (job.outcome) return;
+      try {
+        job.outcome = JSON.parse(line);
+      } catch {
+        return;
+      }
+      settle();
+    };
+    const lines = child.stdio[3];
+    if (lines) {
+      const decoder = new StringDecoder('utf8');
+      let buffered = '';
+      lines.on('data', (chunk) => {
+        buffered += decoder.write(chunk);
+        for (let at = buffered.indexOf('\n'); at >= 0; at = buffered.indexOf('\n')) {
+          onLine(buffered.slice(0, at));
+          buffered = buffered.slice(at + 1);
+        }
+      });
+      const drained = () => {
+        job.drained = true;
+        settle();
+      };
+      lines.on('end', drained);
+      lines.on('close', drained);
+      lines.on('error', drained);
+    }
 
     child.on('error', (err) => {
       if (child.pid !== undefined) return;
+      clearTimeout(job.killTimer);
       current = null;
       resolve({ error: err });
     });
 
     child.on('exit', (code, signal) => {
+      // Reaped: the id is released, so nothing below may signal it.
       job.exited = true;
-      const pgid = child.pid;
-      const finish = () => {
-        clearTimeout(job.killTimer);
-        clearTimeout(job.pollTimer);
-        signalGroup(pgid, 'SIGKILL'); // sweep any survivor
-        current = null;
-        resolve({ code, signal });
-      };
-      job.finish = finish;
-      if (!job.cancelling) return finish();
-      // The original cancellation timer bounds the remaining group wait.
-      const poll = () => {
-        if (job.force || !groupAlive(pgid)) return finish();
-        job.pollTimer = setTimeout(poll, POLL_MS);
-      };
-      poll();
+      clearTimeout(job.killTimer);
+      current = null;
+      const { outcome } = job;
+      if (outcome && outcome.error) resolve({ error: new Error(outcome.error) });
+      else if (outcome) resolve({ code: outcome.code, signal: outcome.signal });
+      else resolve({ code, signal }); // the leader itself ended first
     });
 
     current = job;

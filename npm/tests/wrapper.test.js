@@ -328,7 +328,10 @@ test('cancelling during the lazy install reaches the installer and its descendan
   await assertGone(lead, grandchild);
 });
 
-// Exercise the wrapper entry point with a controlled clock and process group.
+// Exercise the wrapper entry point with a controlled clock and a fake group
+// leader. The fake records every signal with whether the leader was already
+// reaped, so the ordering of cleanup against the release of the leader's
+// identity can be asserted without real processes.
 async function clockWrapper(grace) {
   const vm = require('node:vm');
   const { EventEmitter } = require('node:events');
@@ -337,12 +340,21 @@ async function clockWrapper(grace) {
   fakeProcess.argv = ['node', WRAPPER];
   fakeProcess.pid = 1;
   fakeProcess.stderr = { write() {} };
-  fakeProcess.exit = () => {};
+  const exits = [];
+  fakeProcess.exit = (code) => exits.push(code);
   const signals = [];
   let now = 0;
-  fakeProcess.kill = (pid, signal) => { if (signal !== 0) signals.push({ pid, signal, at: now }); };
+  let reaped = false;
+  const selfSignals = [];
+  fakeProcess.kill = (pid, signal) => {
+    if (signal === 0) return;
+    // Group signals are negative ids; a signal to the wrapper itself is how it ends like the job.
+    (pid < 0 ? signals : selfSignals).push({ pid, signal, at: now, afterReap: reaped });
+  };
   const child = new EventEmitter();
   child.pid = 42;
+  const lines = new EventEmitter();
+  child.stdio = [null, null, null, lines];
   const timers = new Map();
   let nextId = 0;
   const context = {
@@ -354,10 +366,23 @@ async function clockWrapper(grace) {
   };
   vm.runInNewContext(fs.readFileSync(WRAPPER, 'utf8'), context, { filename: WRAPPER });
   await Promise.resolve(); // resolveBinary() completes and starts the supervised child
+  lines.emit('data', Buffer.from('ready\n'));
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
   return {
     cancel: () => fakeProcess.emit('SIGTERM'),
-    exit: () => child.emit('exit', null, 'SIGTERM'),
+    // The job ended; the leader is still alive and holds the group identity.
+    ended: (code, signal) => lines.emit('data', Buffer.from(`${JSON.stringify({ code, signal })}\n`)),
+    // Every other member of the group has gone.
+    drained: () => lines.emit('end'),
+    // The leader is reaped by the wrapper's process; its id is free to be reused.
+    reap: async (code, signal) => {
+      reaped = true;
+      child.emit('exit', code, signal);
+      await settled();
+    },
     signals,
+    selfSignals,
+    exits,
     advance(target) {
       for (;;) {
         const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
@@ -371,28 +396,71 @@ async function clockWrapper(grace) {
   };
 }
 
-test('late leader exit keeps the original cancellation deadline', async () => {
+const sigkills = (clock) => clock.signals.filter((entry) => entry.signal === 'SIGKILL');
+
+test('a normal exit sweeps the group before the leader is reaped and keeps the native status', async () => {
+  const clock = await clockWrapper('400');
+  clock.ended(7, null);
+  assert.deepEqual(clock.signals, [{ pid: -42, signal: 'SIGKILL', at: 0, afterReap: false }]);
+  await clock.reap(null, 'SIGKILL'); // the sweep ends the leader too
+  assert.equal(clock.signals.length, 1, 'no group signal once the leader is reaped');
+  assert.deepEqual(clock.exits, [7]);
+});
+
+test('the wrapper ends like the job after the sweep', async () => {
+  const clock = await clockWrapper('400');
+  clock.cancel();
+  clock.ended(null, 'SIGTERM');
+  clock.drained();
+  await clock.reap(null, 'SIGKILL');
+  assert.deepEqual(clock.selfSignals.map((entry) => entry.signal), ['SIGTERM']);
+});
+
+test('cancellation sweeps within the grace period and signals nothing after the reap', async () => {
+  const clock = await clockWrapper('400');
+  clock.cancel();
+  clock.ended(null, 'SIGTERM');
+  clock.drained(); // nothing else survives the polite signal
+  assert.deepEqual(clock.signals.map((entry) => [entry.signal, entry.afterReap]), [
+    ['SIGTERM', false],
+    ['SIGKILL', false],
+  ]);
+  await clock.reap(null, 'SIGKILL');
+  clock.advance(10000);
+  assert.equal(clock.signals.length, 2, 'the grace timer does not signal a reaped leader');
+});
+
+test('a leader reaped on its own is never signalled afterwards', async () => {
+  const clock = await clockWrapper('400');
+  clock.cancel();
+  await clock.reap(null, 'SIGKILL');
+  clock.advance(10000);
+  assert.deepEqual(clock.signals.map((entry) => entry.signal), ['SIGTERM']);
+  assert.equal(clock.signals.filter((entry) => entry.afterReap).length, 0);
+});
+
+test('late job exit keeps the original cancellation deadline', async () => {
   const clock = await clockWrapper('400');
   clock.cancel();
   clock.advance(350);
-  clock.exit(); // the process group still survives
+  clock.ended(null, 'SIGTERM'); // the group still has other members
   clock.advance(399);
-  assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0);
+  assert.equal(sigkills(clock).length, 0);
   clock.advance(400);
-  assert.deepEqual(clock.signals.filter((entry) => entry.signal === 'SIGKILL'), [
-    { pid: -42, signal: 'SIGKILL', at: 400 },
-  ]);
+  assert.deepEqual(sigkills(clock), [{ pid: -42, signal: 'SIGKILL', at: 400, afterReap: false }]);
+  await clock.reap(null, 'SIGKILL');
+  assert.equal(sigkills(clock).length, 1);
 });
 
 test('out-of-range cancellation grace falls back to five seconds', async () => {
   const clock = await clockWrapper('2147483648');
   clock.cancel();
   clock.advance(350);
-  clock.exit();
+  clock.ended(null, 'SIGTERM');
   clock.advance(4999);
-  assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0);
+  assert.equal(sigkills(clock).length, 0);
   clock.advance(5000);
-  assert.equal(clock.signals.find((entry) => entry.signal === 'SIGKILL').at, 5000);
+  assert.equal(sigkills(clock)[0].at, 5000);
 });
 
 test('grace override accepts timer bounds and rejects malformed values', async () => {
@@ -401,9 +469,9 @@ test('grace override accepts timer bounds and rejects malformed values', async (
     clock.cancel();
     if (expected > 0) {
       clock.advance(expected - 1);
-      assert.equal(clock.signals.filter((entry) => entry.signal === 'SIGKILL').length, 0, value);
+      assert.equal(sigkills(clock).length, 0, value);
     }
     clock.advance(expected);
-    assert.equal(clock.signals.find((entry) => entry.signal === 'SIGKILL').at, expected, value);
+    assert.equal(sigkills(clock)[0].at, expected, value);
   }
 });
