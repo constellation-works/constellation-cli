@@ -456,6 +456,9 @@ pub enum Error {
         /// What it said.
         detail: String,
     },
+    /// The registry, a file or a port refused or failed, with its own code.
+    #[error(transparent)]
+    Failed(#[from] cw_base::Error),
     /// A catalog refused or failed, with its own code.
     #[error(transparent)]
     Catalog(#[from] catalog::Error),
@@ -480,6 +483,7 @@ impl Error {
             Self::NotInstalled { .. } => "plugin_not_installed",
             Self::ConfirmRequired { .. } => "confirm_required",
             Self::OrbitFailed { .. } => "orbit_failed",
+            Self::Failed(err) => err.code(),
             Self::Catalog(err) => err.code(),
         }
     }
@@ -501,14 +505,9 @@ impl Error {
             | Self::NamespaceTaken { .. }
             | Self::Installed { .. } => Kind::Refused,
             Self::OrbitFailed { .. } => Kind::Io,
+            Self::Failed(err) => err.kind(),
             Self::Catalog(err) => err.kind(),
         }
-    }
-}
-
-impl From<cw_base::Error> for Error {
-    fn from(err: cw_base::Error) -> Self {
-        Self::Catalog(catalog::Error::Failed(err))
     }
 }
 
@@ -516,6 +515,9 @@ impl From<cw_base::Error> for Error {
 /// (STD-02 R12).
 impl From<Error> for cw_base::Error {
     fn from(err: Error) -> Self {
+        if let Error::Failed(inner) = err {
+            return inner;
+        }
         if let Error::Catalog(inner) = err {
             return inner.into();
         }
