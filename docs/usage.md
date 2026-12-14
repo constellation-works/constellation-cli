@@ -133,9 +133,15 @@ remains `pending` until a later setup binds it. For example, a new workspace
 set up with `--without-orbit` is `pending`. A rerun of `init` for the same
 workspace refuses before changing anything when its own
 `constellation.toml` is malformed (`manifest_invalid`) or holds another
-workspace's id (`id_conflict`). For `manifest_invalid`, use the diagnostic's
-path and details to restore a valid manifest or fix its TOML syntax and
-supported schema; changing only its id does not repair it. For `id_conflict`,
+workspace's id (`id_conflict`). An id that is not `cws_` followed by a
+26-character ULID makes the file `manifest_invalid`: the id is refused as the
+file is read, before it is compared with the registry. A well-formed id that
+differs from the registry's is `id_conflict`. For `manifest_invalid`, use the
+diagnostic's path and details. When the malformed id is the file's only defect,
+restoring only the workspace's original id repairs it. Confirm that id against
+the registry id that `hub list --json` or `node list --json` shows, then change
+only the id back and leave the rest of the file as it is. Otherwise, restore a
+valid manifest or fix its TOML syntax and supported schema. For `id_conflict`,
 compare the reported id with the registry id and, after confirming this is the
 intended workspace, change only the manifest's id to the registry id. Then run
 the command again. A Hub `init` rerun whose own manifest is missing rebuilds
