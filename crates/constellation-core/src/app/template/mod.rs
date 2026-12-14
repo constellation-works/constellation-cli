@@ -381,8 +381,7 @@ pub enum Error {
     /// The template makes the other kind.
     #[error(
         "{name} is a {actual} template, not a {wanted} one; {wanted} templates: \
-         {}", known.join(",
-        ")
+         {}", known.join(", ")
     )]
     WrongKind {
         /// The name.
