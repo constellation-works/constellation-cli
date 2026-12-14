@@ -94,10 +94,31 @@ pub(crate) fn create_shared_with_writer(
     executable: bool,
     write: impl FnOnce(&mut fs::File, &Path, &[u8], u32) -> Result<()>,
 ) -> std::result::Result<Change, cw_base::Error> {
+    create_shared_with_writer_inner(path, bytes, executable, write, &NEXT_STAGED_FILE)
+}
+
+/// Create a template file using an isolated staged-file sequence.
+#[cfg(test)]
+pub(crate) fn create_shared_with_sequence(
+    path: &Path,
+    bytes: &[u8],
+    executable: bool,
+    staged_sequence: &AtomicU64,
+) -> std::result::Result<Change, cw_base::Error> {
+    create_shared_with_writer_inner(path, bytes, executable, write_staged_file, staged_sequence)
+}
+
+fn create_shared_with_writer_inner(
+    path: &Path,
+    bytes: &[u8],
+    executable: bool,
+    write: impl FnOnce(&mut fs::File, &Path, &[u8], u32) -> Result<()>,
+    staged_sequence: &AtomicU64,
+) -> std::result::Result<Change, cw_base::Error> {
     match inspect(path)? {
         Entry::Missing => {
             let mode = if executable { 0o755 } else { 0o644 };
-            let (staged, mut file) = open_staged_file(path, mode)?;
+            let (staged, mut file) = open_staged_file(path, mode, staged_sequence)?;
             if let Err(source) = write(&mut file, &staged, bytes, mode) {
                 drop(file);
                 let _ = fs::remove_file(&staged);
@@ -139,12 +160,20 @@ fn existing_template_file_change(path: &Path, bytes: &[u8]) -> Change {
 /// Reserve a unique file in the directory of `path` for a staged create. The
 /// staged name does not build on the basename, so a basename at the
 /// filesystem's component limit can still be staged and published.
-fn open_staged_file(path: &Path, mode: u32) -> Result<(PathBuf, fs::File)> {
+fn open_staged_file(
+    path: &Path,
+    mode: u32,
+    staged_sequence: &AtomicU64,
+) -> Result<(PathBuf, fs::File)> {
     let mut last_candidate = PathBuf::new();
     for _attempt in 0..32 {
-        let sequence = NEXT_STAGED_FILE.fetch_add(1, Ordering::Relaxed);
+        let sequence = staged_sequence.fetch_add(1, Ordering::Relaxed);
         let name = format!(".cw-staged.{}.{}.partial", std::process::id(), sequence);
         let staged = path.with_file_name(name);
+        if staged == path {
+            last_candidate = staged;
+            continue;
+        }
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)

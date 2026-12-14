@@ -9,6 +9,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
 
 use crate::tree::{self, Change, Entry};
 use crate::{digest, receipt};
@@ -314,6 +315,34 @@ fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() 
         tree::create_shared(&path, bytes, false).unwrap(),
         Change::Unchanged
     );
+}
+
+#[test]
+fn create_shared_keeps_the_first_staging_candidate_distinct_from_its_destination() {
+    let temp = temp();
+    let dir = temp.path().join("templates");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join(format!(".cw-staged.{}.0.partial", std::process::id()));
+    let sequence = AtomicU64::new(0);
+    let bytes = b"complete template contents\n";
+
+    assert_eq!(
+        tree::create_shared_with_sequence(&path, bytes, false, &sequence).unwrap(),
+        Change::Created
+    );
+    assert_eq!(
+        tree::read_shared(&path, 100).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+    assert_eq!(
+        tree::create_shared_with_sequence(&path, bytes, false, &sequence).unwrap(),
+        Change::Unchanged
+    );
+    let names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, [path.file_name().unwrap()]);
 }
 
 #[test]
