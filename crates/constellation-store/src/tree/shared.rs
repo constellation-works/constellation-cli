@@ -136,13 +136,15 @@ fn existing_template_file_change(path: &Path, bytes: &[u8]) -> Change {
     }
 }
 
-/// Reserve a unique sibling file for a staged create.
+/// Reserve a unique file in the directory of `path` for a staged create. The
+/// staged name does not build on the basename, so a basename at the
+/// filesystem's component limit can still be staged and published.
 fn open_staged_file(path: &Path, mode: u32) -> Result<(PathBuf, fs::File)> {
     let mut last_candidate = PathBuf::new();
     for _attempt in 0..32 {
         let sequence = NEXT_STAGED_FILE.fetch_add(1, Ordering::Relaxed);
-        let suffix = format!(".{}.{}.partial", std::process::id(), sequence);
-        let staged = sibling(path, &suffix);
+        let name = format!(".cw-staged.{}.{}.partial", std::process::id(), sequence);
+        let staged = path.with_file_name(name);
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
