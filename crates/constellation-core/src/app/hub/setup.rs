@@ -337,10 +337,9 @@ fn check(
         )?),
         How::Init => None,
     };
-    let own = match &found {
-        Some(found) => found.own.clone(),
-        None => file::read(host, &path).ok().flatten(),
-    };
+    // A new `init` has no file yet (the target must be empty); one that
+    // resumes a row reads its file after the role checks below.
+    let mut own = found.as_ref().and_then(|found| found.own.clone());
     let entry = found.as_ref().and_then(|found| found.entry.clone());
 
     // The name, and the row this command resumes or refreshes.
@@ -422,6 +421,10 @@ fn check(
                 wanted: "node",
             });
         }
+    }
+
+    if let (How::Init, Some(row)) = (how, &existing) {
+        own = resumed_manifest(host, &book, row, role)?;
     }
 
     // A new init lays a template over nothing.
@@ -791,6 +794,31 @@ pub(super) fn resolve_hub(
         })
 }
 
+/// The manifest of the workspace `row` that an `init` resumes: its file
+/// when it holds `row`'s id, nothing for a node whose file is missing, and
+/// for a Hub whose file is missing the manifest the registry supports, so
+/// the restored file keeps its members. A malformed file or another
+/// workspace's id declines before anything is written.
+fn resumed_manifest(
+    host: &Host,
+    book: &Book,
+    row: &Workspace,
+    role: Role,
+) -> Result<Option<Manifest>, Error> {
+    match file::read(host, &row.path)? {
+        Some(found) if found.workspace.id != row.id => Err(Error::HubIdConflict {
+            path: row.path.clone(),
+            expected: row.id.clone(),
+            found: found.workspace.id,
+        }),
+        Some(found) => Ok(Some(found)),
+        None if role == Role::Hub && book.is_hub(&row.id) => {
+            registry_manifest(host, book, row).map(Some)
+        }
+        None => Ok(None),
+    }
+}
+
 /// The Hub's manifest, or one made from the registry when its file is
 /// missing.
 pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
@@ -804,6 +832,12 @@ pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<
         }
         return Ok(found);
     }
+    registry_manifest(host, book, hub)
+}
+
+/// The manifest the registry supports for `hub`: its members, their
+/// dependencies and the templates its rows were pinned to.
+fn registry_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
     let extras = Extras::read(host, &hub.id)?;
     let snapshot = host.store().read()?;
     let mut manifest = Manifest {

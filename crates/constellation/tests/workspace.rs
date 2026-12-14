@@ -1428,3 +1428,136 @@ fn conflicting_hub_manifest_refuses_setup_and_update_without_writes() {
         assert_eq!(tree(&world.path("workshop")), before);
     }
 }
+
+/// What the registry lists for Hubs and nodes.
+fn registry(world: &World) -> [serde_json::Value; 2] {
+    [world.ok(&["hub", "list"]), world.ok(&["node", "list"])]
+}
+
+#[test]
+fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_writes() {
+    let world = World::new();
+    let hub = world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    world.ok(&[
+        "node",
+        "init",
+        "alpha",
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let other = world.ok(&["hub", "init", "other", "--without-orbit"]);
+    let path = world.path("workshop/constellation.toml");
+    let foreign = read(&world.path("other/constellation.toml"));
+    for (held, code) in [
+        (foreign.as_str(), "id_conflict"),
+        ("this is [not a manifest", "manifest_invalid"),
+    ] {
+        fs::write(&path, held).unwrap();
+        let tree_before = tree(&world.path("workshop"));
+        let registry_before = registry(&world);
+        let out = world.run(&["--json", "hub", "init", "workshop", "--without-orbit"]);
+        assert!(!out.status.success());
+        let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], code, "{error}");
+        if code == "id_conflict" {
+            let text = error.to_string();
+            assert!(text.contains(hub["id"].as_str().unwrap()), "{text}");
+            assert!(text.contains(other["id"].as_str().unwrap()), "{text}");
+        }
+        assert_eq!(read(&path), held, "the manifest was rewritten");
+        assert_eq!(tree(&world.path("workshop")), tree_before);
+        assert_eq!(registry(&world), registry_before);
+    }
+}
+
+#[test]
+fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
+    let world = World::new();
+    let hub_dir = template_dir(&world);
+    world.ok(&["template", "register", "studio", hub_dir.to_str().unwrap()]);
+    let node_dir = world.path("templates/node");
+    fs::create_dir_all(&node_dir).unwrap();
+    fs::write(
+        node_dir.join("constellation-template.toml"),
+        "schema = 1\nkind = \"node\"\nsummary = \"Studio node\"\nsubstitute = []\nnext = []\n",
+    )
+    .unwrap();
+    fs::write(node_dir.join("README.md"), "node\n").unwrap();
+    world.ok(&[
+        "template",
+        "register",
+        "studio-node",
+        node_dir.to_str().unwrap(),
+    ]);
+    world.ok(&[
+        "hub",
+        "init",
+        "gallery",
+        "--template",
+        "studio",
+        "--without-orbit",
+    ]);
+    let first = world.ok(&[
+        "node",
+        "init",
+        "alpha",
+        "--hub",
+        "gallery",
+        "--without-orbit",
+    ]);
+    let second = world.ok(&[
+        "node",
+        "init",
+        "beta",
+        "--hub",
+        "gallery",
+        "--template",
+        "studio-node",
+        "--dependency",
+        "alpha",
+        "--without-orbit",
+    ]);
+    let path = world.path("gallery/constellation.toml");
+    let index = world.path("gallery/INDEX.md");
+    let manifest_before = read(&path);
+    let index_before = read(&index);
+    let registry_before = registry(&world);
+    assert!(manifest_before.contains("name = \"studio-node\""));
+    assert!(index_before.contains("alpha") && index_before.contains("beta"));
+
+    // The manifest is gone and the generated index block is empty.
+    fs::remove_file(&path).unwrap();
+    let begin = index_before
+        .find("<!-- constellation:nodes:begin -->")
+        .unwrap();
+    let end = index_before
+        .find("<!-- constellation:nodes:end -->")
+        .unwrap();
+    let stale = format!(
+        "{}<!-- constellation:nodes:begin -->\n{}",
+        &index_before[..begin],
+        &index_before[end..]
+    );
+    fs::write(&index, &stale).unwrap();
+
+    world.ok(&["hub", "init", "gallery", "--without-orbit"]);
+
+    let manifest = read(&path);
+    assert!(
+        manifest.contains(first["id"].as_str().unwrap()),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains(second["id"].as_str().unwrap()),
+        "{manifest}"
+    );
+    assert!(manifest.contains("depends_on = [{ id = "), "{manifest}");
+    assert!(manifest.contains("name = \"studio-node\""), "{manifest}");
+    assert_eq!(manifest, manifest_before, "the restored manifest differs");
+    assert_eq!(read(&index), index_before, "the index is not regenerated");
+    assert_eq!(registry(&world), registry_before);
+    let settled = tree(&world.path("gallery"));
+    world.ok(&["hub", "init", "gallery", "--without-orbit"]);
+    assert_eq!(tree(&world.path("gallery")), settled);
+}

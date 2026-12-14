@@ -689,13 +689,13 @@ pub enum Error {
         /// The directory's id.
         found: WorkspaceId,
     },
-    /// A Hub's file belongs to a different workspace.
+    /// A workspace's file belongs to a different workspace.
     #[error(
-        "Hub at {} is registered as {expected}, but its constellation.toml holds {found}; \
+        "The workspace at {} is registered as {expected}, but its constellation.toml holds {found}; \
          decide which file is right before continuing", path.display()
     )]
     HubIdConflict {
-        /// The Hub directory.
+        /// The workspace directory.
         path: PathBuf,
         /// Registry identity.
         expected: WorkspaceId,
