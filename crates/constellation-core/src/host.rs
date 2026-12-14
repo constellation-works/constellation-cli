@@ -1,4 +1,4 @@
-//! Holds the application name, registry, machine and ports; imports port.
+//! Holds the application name, registry, machine and ports; imports next and port.
 //!
 //! [`Host`] is the runtime's state: the registry ([`Store`]), the facts of
 //! this machine and invocation ([`Machine`]) and the ports ([`Ports`]). A
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
+use crate::next::shell_quote;
 use crate::port::{
     Entropy, FileTree, LocalEntropy, LocalRepository, LocalRunner, LocalTree, LocalVerifier,
     Repository, Runner, Verifier,
@@ -517,11 +518,15 @@ impl Machine {
     }
 
     /// `constellation <args>` as the user would type it in this invocation:
-    /// with `--root <dir>` when the flag named the home.
+    /// with `--root <dir>` when the flag named the home. The directory is
+    /// shell-quoted, so a path with spaces or quotes stays one argument.
     #[must_use]
     pub fn command(&self, args: &str) -> String {
         match &self.root_flag {
-            Some(root) => format!("constellation {args} --root {}", root.display()),
+            Some(root) => format!(
+                "constellation {args} --root {}",
+                shell_quote(&root.display().to_string())
+            ),
             None => format!("constellation {args}"),
         }
     }

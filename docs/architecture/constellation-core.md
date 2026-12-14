@@ -123,7 +123,7 @@ app/                 Defines one app per subject; imports composition, host and 
   status/
     mod.rs           Command, Outcome, Report, Error, exec; StatusApp (nothing audited)
     show.rs          each app's part and steps, merged into one ordered next list
-host.rs              Holds the application name, registry, machine and ports; imports port.
+host.rs              Holds the application name, registry, machine and ports; imports next and port.
 port/                Declares what the apps need from outside the registry; imports no sibling modules.
   mod.rs             FileTree, Runner, Verifier, Entropy, Repository
   local.rs           the real ports, over the store's tree and constellation-system
