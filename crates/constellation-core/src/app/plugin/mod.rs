@@ -180,7 +180,8 @@ pub struct Detail {
     pub requested: Vec<String>,
     /// What this CLI recorded installing, when it did.
     pub installed: Option<PluginInstall>,
-    /// The command that installs this version.
+    /// The command that installs this version, or upgrades to it for an
+    /// upgrade plan.
     pub install_command: String,
     /// What the user does after installing.
     pub then: String,

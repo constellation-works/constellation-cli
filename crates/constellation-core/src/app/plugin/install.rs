@@ -81,13 +81,21 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
         Some(orbit) => Some(orbit::held(host, orbit)?),
         None => None,
     };
-    let detail = find::detail(
+    let mut detail = find::detail(
         host,
         plugin,
         &resolved,
         change.version.as_ref(),
         held.as_deref(),
     )?;
+    if mode == Mode::Upgrade {
+        // `plugin install` refuses a plugin that is installed at another
+        // version, so an upgrade plan must print the upgrade command.
+        detail.install_command = host.machine().command(&format!(
+            "plugin upgrade {plugin} --version {} --digest {} --confirm",
+            detail.version.version, detail.version.digest
+        ));
+    }
     let version = &detail.version;
     let holds = held.as_deref().map(|held| {
         held.iter()
@@ -172,7 +180,6 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
     ctx.state().checkpoint("record")?;
     let row = row(ctx, &detail);
     host.store().write(|tx| tx.plugin_installs().put(&row))?;
-    let mut detail = detail;
     detail.installed = Some(row);
     detail.namespace = NamespaceState::Installed;
     let result = if use_upgrade {

@@ -366,6 +366,12 @@ fn install_without_confirm_prints_the_plan_and_calls_no_change() {
     assert_eq!(plan["result"], "planned");
     assert_eq!(plan["steps"].as_array().unwrap().len(), 6);
     assert!(
+        plan["install"]
+            .as_str()
+            .unwrap()
+            .starts_with("constellation plugin install acme/release-notes --version"),
+    );
+    assert!(
         fx.orbit_calls(&state)
             .iter()
             .all(|call| call.starts_with("plugin list"))
@@ -575,6 +581,69 @@ fn upgrades_and_uninstalls_prune_only_empty_staging_parents() {
     fx.ok(&["plugin", "uninstall", plugin, "--confirm"]);
     assert!(!catalog.join("release-notes").exists());
     assert_eq!(fs::read_to_string(sibling.join("keep")).unwrap(), "keep");
+}
+
+#[test]
+fn an_upgrade_plan_prints_the_upgrade_command_and_that_command_upgrades() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    let plugin = "acme/release-notes";
+    fx.ok(&[
+        "plugin",
+        "install",
+        plugin,
+        "--digest",
+        &listed_digest(&fx, plugin),
+        "--confirm",
+    ]);
+    let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+    let digest = fx.digest_of(&source, &revision);
+    let next = entry(
+        "release-notes",
+        "Draft release notes",
+        &[("1.3.0", &source, &revision, &digest)],
+    );
+    fx.repository(
+        &fx.elsewhere("catalogs/acme"),
+        &[("plugins/release-notes.toml", &next, false)],
+    );
+    fx.ok(&["catalog", "fetch", "acme"]);
+
+    let before = changes(&fx, &state).len();
+    let planned = fx.ok(&["plugin", "upgrade", plugin, "--json"]);
+    let plan = json(&planned.stdout);
+    assert_eq!(plan["result"], "planned");
+    let printed = plan["install"]
+        .as_str()
+        .expect("the plan prints a command")
+        .to_owned();
+    assert_eq!(
+        printed,
+        format!(
+            "constellation plugin upgrade {plugin} --version 1.3.0 --digest {digest} --confirm"
+        )
+    );
+    assert_eq!(changes(&fx, &state).len(), before, "a plan changes nothing");
+    let notice = String::from_utf8_lossy(&planned.stderr).into_owned();
+    assert!(notice.contains("nothing was upgraded"), "{notice}");
+    assert!(notice.contains("to upgrade"), "{notice}");
+
+    let text = fx.ok(&["plugin", "upgrade", plugin]);
+    assert!(
+        String::from_utf8_lossy(&text.stdout).contains(&printed),
+        "the human plan prints the same command"
+    );
+
+    let args: Vec<&str> = printed
+        .strip_prefix("constellation ")
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    let done = json(&fx.ok(&[&args[..], &["--json"]].concat()).stdout);
+    assert_eq!(done["result"], "upgraded");
+    assert_eq!(done["from"], "1.2.0");
+    let recorded = json(&fx.ok(&["plugin", "list", "--json"]).stdout).to_string();
+    assert!(recorded.contains("1.3.0"), "{recorded}");
 }
 
 /// Publish catalog `liar` offering `liar` at `version` from a source whose
