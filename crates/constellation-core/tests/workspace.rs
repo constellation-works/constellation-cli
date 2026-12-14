@@ -1,14 +1,206 @@
 //! Resume every Hub and node setup boundary against the real registry.
 
 #![allow(clippy::unwrap_used, reason = "fixture setup and expected outcomes")]
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "staging recovery tests inspect real workspace files and spawn a child"
+)]
 
 mod support;
 
+use constellation_core::Runtime;
 use constellation_core::app::{hub, node, status, template};
 use constellation_core::contract::{Digest, TemplateKind, Tool};
+use constellation_core::fake::{self, Fakes};
+use constellation_core::host::{Host, Machine};
+use constellation_core::port::{FileTree, LocalTree};
+use constellation_store::Store;
+use constellation_store::digest::{self, TreeDigest};
+use constellation_store::tree::{self, Change, Entry, Program, TreeFile, Walk};
+use cw_base::Clock;
+use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use time::macros::datetime;
 
 use support::World;
+
+/// Panic-safe child guard that terminates and reaps the child on drop (STD-03 R18).
+struct ChildGuard {
+    child: Option<Child>,
+}
+
+impl ChildGuard {
+    fn new(child: Child) -> Self {
+        Self { child: Some(child) }
+    }
+
+    fn wait_until(&mut self, deadline: Instant) -> ExitStatus {
+        let child = self.child.as_mut().unwrap();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                self.child = None;
+                return status;
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                self.child = None;
+                panic!("interrupted setup child did not exit before the deadline");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Real `LocalTree` wrapper that exits abruptly while staging one target file.
+#[derive(Debug)]
+struct InterruptingTree {
+    target: PathBuf,
+    phase: String,
+}
+
+impl FileTree for InterruptingTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        LocalTree.entry(path)
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.ensure_dir(path)
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        LocalTree.read_file(path, limit)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        LocalTree.write_file(path, bytes)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        LocalTree.create_file(path, bytes)
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.link(link, target)
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.swap_link(link, target)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_link(link)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_tree(dir)
+    }
+
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        LocalTree.prune_empty(dir)
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        LocalTree.list(dir)
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.unpack(archive, dest)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        LocalTree.file_digest(path)
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        LocalTree.tree_digest(root, exclude)
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        LocalTree.programs(dirs, name)
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        LocalTree.materialize(dest, files)
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        LocalTree.walk(root, exclude)
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        LocalTree.read_shared(path, limit)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        LocalTree.write_shared(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+        journal: &Path,
+    ) -> Result<Change, cw_base::Error> {
+        if path == self.target {
+            let phase = self.phase.clone();
+            let _ = tree::create_shared_with_writer(
+                path,
+                bytes,
+                executable,
+                journal,
+                move |file, _staged, contents, _mode| {
+                    if phase == "write" {
+                        file.write_all(&contents[..contents.len().min(7)]).unwrap();
+                    }
+                    std::process::exit(73);
+                },
+            );
+            panic!("interrupted setup tree did not exit");
+        }
+        LocalTree.create_shared(path, bytes, executable, journal)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.ensure_shared_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.link_shared(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_file(path)
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        LocalTree.canonical(path)
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        LocalTree.store_snapshot(from, dest, exclude)
+    }
+}
 
 fn setup(world: &World, child: bool) -> Result<(), constellation_core::Error> {
     let request = Box::new(hub::SetupRequest {
@@ -300,4 +492,301 @@ fn status_resumes_a_pending_nested_hub_with_a_command_setup_accepts() {
     .unwrap();
     let snapshot = world.runtime.state().store().read().unwrap();
     assert_eq!(snapshot.memberships().all().unwrap().len(), 1);
+}
+
+fn local_runtime(
+    home: &Path,
+    user_home: &Path,
+    cwd: &Path,
+    second_identity: bool,
+    tree_port: Arc<dyn FileTree>,
+) -> Runtime {
+    let fakes = Fakes::new(|_call| Ok(fake::reply(0, "")));
+    let mut ports = fakes.ports();
+    ports.tree = tree_port;
+    if second_identity {
+        ports.entropy = Arc::new(fake::FixedEntropy([9; 10]));
+    }
+    let machine = Machine::new(home, Some(user_home), Vec::new()).with_cwd(cwd);
+    let host = Host::new(Store::open(home), machine, ports);
+    Runtime::new(home, host).with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)))
+}
+
+fn run_local_setup(runtime: &Runtime, workspace_dir: &Path, is_node: bool) -> hub::SetupReport {
+    let request = Box::new(hub::SetupRequest {
+        name: Some(
+            if is_node { "toolkit" } else { "workshop" }
+                .parse()
+                .unwrap(),
+        ),
+        hub: is_node.then(|| String::from("workshop")),
+        path: Some(workspace_dir.display().to_string()),
+        without_orbit: true,
+        ..Default::default()
+    });
+    if is_node {
+        let node::Outcome::Set(report) =
+            node::exec(runtime, &World::origin(), node::Command::Init(request))
+                .settle()
+                .0
+                .unwrap()
+        else {
+            panic!("node init did not return setup report");
+        };
+        *report
+    } else {
+        let hub::Outcome::Set(report) =
+            hub::exec(runtime, &World::origin(), hub::Command::Init(request))
+                .settle()
+                .0
+                .unwrap()
+        else {
+            panic!("hub init did not return setup report");
+        };
+        *report
+    }
+}
+
+fn stage_entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".cw-staged."))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn interrupted_setup_stage_child() {
+    let Some(role) = std::env::var_os("CONSTELLATION_INTERRUPTED_SETUP_ROLE") else {
+        return;
+    };
+    let home = PathBuf::from(std::env::var_os("CONSTELLATION_INTERRUPTED_SETUP_HOME").unwrap());
+    let user_home =
+        PathBuf::from(std::env::var_os("CONSTELLATION_INTERRUPTED_SETUP_USER_HOME").unwrap());
+    let workspace_dir =
+        PathBuf::from(std::env::var_os("CONSTELLATION_INTERRUPTED_SETUP_DIR").unwrap());
+    let phase = std::env::var("CONSTELLATION_INTERRUPTED_SETUP_PHASE").unwrap();
+    let is_node = role == "node";
+    let real_workspace_parent = fs::canonicalize(workspace_dir.parent().unwrap()).unwrap();
+    let real_workspace = real_workspace_parent.join(workspace_dir.file_name().unwrap());
+    let runtime = local_runtime(
+        &home,
+        &user_home,
+        &real_workspace_parent,
+        is_node,
+        Arc::new(InterruptingTree {
+            target: real_workspace.join("README.md"),
+            phase,
+        }),
+    );
+    let _ = run_local_setup(&runtime, &workspace_dir, is_node);
+    panic!("interrupted setup child did not exit");
+}
+
+#[test]
+fn resumed_hub_and_node_setup_reclaim_abandoned_stages_and_preserve_others() {
+    for is_node in [false, true] {
+        for phase in ["create", "write"] {
+            let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+            let home = temp.path().join("constellation");
+            let user_home = temp.path().join("user");
+            let work = temp.path().join("work");
+            fs::create_dir_all(&user_home).unwrap();
+            fs::create_dir_all(&work).unwrap();
+
+            if is_node {
+                let hub_dir = work.join("workshop");
+                let hub_runtime =
+                    local_runtime(&home, &user_home, &work, false, Arc::new(LocalTree));
+                run_local_setup(&hub_runtime, &hub_dir, false);
+            }
+
+            let workspace_dir = work.join(if is_node { "toolkit" } else { "workshop" });
+            let child = temp
+                .command(std::env::current_exe().unwrap())
+                .arg("--exact")
+                .arg("interrupted_setup_stage_child")
+                .env(
+                    "CONSTELLATION_INTERRUPTED_SETUP_ROLE",
+                    if is_node { "node" } else { "hub" },
+                )
+                .env("CONSTELLATION_INTERRUPTED_SETUP_HOME", &home)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_USER_HOME", &user_home)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_DIR", &workspace_dir)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_PHASE", phase)
+                .spawn()
+                .unwrap();
+            let mut guard = ChildGuard::new(child);
+            let status = guard.wait_until(Instant::now() + Duration::from_secs(15));
+            assert_eq!(status.code(), Some(73), "is_node={is_node}, phase={phase}");
+
+            assert!(
+                !workspace_dir.join("README.md").exists(),
+                "is_node={is_node}, phase={phase}: README.md should not exist before retry"
+            );
+            let abandoned = stage_entries(&workspace_dir);
+            assert_eq!(
+                abandoned.len(),
+                1,
+                "is_node={is_node}, phase={phase}: expected one abandoned stage: {abandoned:?}"
+            );
+
+            // Seed unrelated, unowned, ambiguous, and live stage entries.
+            let unrelated = workspace_dir.join("notes.txt");
+            fs::write(&unrelated, b"keep my notes\n").unwrap();
+
+            let unowned_stage = workspace_dir.join(".cw-staged.deadbeef.partial");
+            fs::write(&unowned_stage, b"unowned stage bytes\n").unwrap();
+
+            let journal = home.join("staging").join("template-files");
+            let abandoned_record_path = fs::read_dir(&journal)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|entry| entry.extension().and_then(|ext| ext.to_str()) == Some("stage"))
+                .unwrap();
+            let abandoned_record: serde_json::Value =
+                serde_json::from_slice(&fs::read(&abandoned_record_path).unwrap()).unwrap();
+            let real_sha256 = abandoned_record["expected_sha256"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let real_len = abandoned_record["expected_len"].as_u64().unwrap();
+
+            let real_workspace = fs::canonicalize(&workspace_dir).unwrap();
+            let ambiguous_name = ".cw-staged.aaaa1111bbbb2222.partial";
+            let ambiguous_stage = workspace_dir.join(ambiguous_name);
+            fs::write(&ambiguous_stage, b"not-a-prefix").unwrap();
+            let ambiguous_record = serde_json::json!({
+                "schema": 1,
+                "target_dir": real_workspace.to_str().unwrap(),
+                "target_name": "README.md",
+                "staged_name": ambiguous_name,
+                "expected_sha256": real_sha256,
+                "expected_len": real_len,
+            });
+            fs::write(
+                journal.join("aaaa1111bbbb2222.stage"),
+                serde_json::to_vec(&ambiguous_record).unwrap(),
+            )
+            .unwrap();
+
+            let live_name = ".cw-staged.cccc3333dddd4444.partial";
+            let live_stage = workspace_dir.join(live_name);
+            fs::write(&live_stage, b"# ").unwrap();
+            let live_record_path = journal.join("cccc3333dddd4444.stage");
+            let live_record = serde_json::json!({
+                "schema": 1,
+                "target_dir": real_workspace.to_str().unwrap(),
+                "target_name": "README.md",
+                "staged_name": live_name,
+                "expected_sha256": real_sha256,
+                "expected_len": real_len,
+            });
+            fs::write(&live_record_path, serde_json::to_vec(&live_record).unwrap()).unwrap();
+            let live_lock = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&live_record_path)
+                .unwrap();
+            live_lock.try_lock().unwrap();
+
+            // Resume Hub or node setup with the real LocalTree.
+            let runtime = local_runtime(&home, &user_home, &work, is_node, Arc::new(LocalTree));
+            let report = run_local_setup(&runtime, &workspace_dir, is_node);
+            assert!(
+                report
+                    .files
+                    .iter()
+                    .all(|file| !file.path.to_string_lossy().contains(".cw-staged.")),
+                "file report must not include stage paths: {:?}",
+                report.files
+            );
+
+            let readme = fs::read_to_string(workspace_dir.join("README.md")).unwrap();
+            let expected_name = if is_node { "toolkit" } else { "workshop" };
+            assert!(
+                readme.contains(expected_name),
+                "is_node={is_node}, phase={phase}: README should hold rendered template: {readme:?}"
+            );
+            assert!(
+                !workspace_dir.join(&abandoned[0]).exists(),
+                "is_node={is_node}, phase={phase}: abandoned stage {} must be removed",
+                abandoned[0]
+            );
+            assert_eq!(fs::read(&unrelated).unwrap(), b"keep my notes\n");
+            assert_eq!(fs::read(&unowned_stage).unwrap(), b"unowned stage bytes\n");
+            assert_eq!(fs::read(&ambiguous_stage).unwrap(), b"not-a-prefix");
+            assert_eq!(fs::read(&live_stage).unwrap(), b"# ");
+            assert_eq!(
+                stage_entries(&workspace_dir),
+                vec![
+                    String::from(ambiguous_name),
+                    String::from(live_name),
+                    String::from(".cw-staged.deadbeef.partial"),
+                ],
+                "is_node={is_node}, phase={phase}"
+            );
+            drop(live_lock);
+        }
+    }
+}
+
+#[test]
+fn clean_resumed_hub_and_node_setup_leaves_zero_stage_files() {
+    for is_node in [false, true] {
+        for phase in ["create", "write"] {
+            let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+            let home = temp.path().join("constellation");
+            let user_home = temp.path().join("user");
+            let work = temp.path().join("work");
+            fs::create_dir_all(&user_home).unwrap();
+            fs::create_dir_all(&work).unwrap();
+
+            if is_node {
+                let hub_dir = work.join("workshop");
+                let hub_runtime =
+                    local_runtime(&home, &user_home, &work, false, Arc::new(LocalTree));
+                run_local_setup(&hub_runtime, &hub_dir, false);
+            }
+
+            let workspace_dir = work.join(if is_node { "toolkit" } else { "workshop" });
+            let child = temp
+                .command(std::env::current_exe().unwrap())
+                .arg("--exact")
+                .arg("interrupted_setup_stage_child")
+                .env(
+                    "CONSTELLATION_INTERRUPTED_SETUP_ROLE",
+                    if is_node { "node" } else { "hub" },
+                )
+                .env("CONSTELLATION_INTERRUPTED_SETUP_HOME", &home)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_USER_HOME", &user_home)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_DIR", &workspace_dir)
+                .env("CONSTELLATION_INTERRUPTED_SETUP_PHASE", phase)
+                .spawn()
+                .unwrap();
+            let mut guard = ChildGuard::new(child);
+            let status = guard.wait_until(Instant::now() + Duration::from_secs(15));
+            assert_eq!(status.code(), Some(73), "is_node={is_node}, phase={phase}");
+
+            let runtime = local_runtime(&home, &user_home, &work, is_node, Arc::new(LocalTree));
+            run_local_setup(&runtime, &workspace_dir, is_node);
+
+            let walked = tree::walk(&workspace_dir, digest::TOOL_OWNED).unwrap();
+            assert!(
+                walked
+                    .entries
+                    .iter()
+                    .all(|entry| !entry.path.contains(".cw-staged.")),
+                "is_node={is_node}, phase={phase}: abandoned stage remained in tree: {:?}",
+                walked.entries
+            );
+            assert_eq!(
+                tree::entry(&home.join("staging").join("template-files")).unwrap(),
+                Entry::Missing,
+                "is_node={is_node}, phase={phase}: empty stage journal should be pruned"
+            );
+        }
+    }
 }

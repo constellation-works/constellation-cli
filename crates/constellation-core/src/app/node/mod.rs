@@ -71,7 +71,7 @@ pub enum Outcome {
     /// What `init` or `register` did or would do.
     Set(Box<SetupReport>),
     /// Every node.
-    Listed(Vec<NodeInfo>),
+    Listed(crate::app::Listing<Vec<NodeInfo>>),
     /// One node.
     Shown(Box<WorkspaceDetail>),
     /// What `update` did or would do.
@@ -104,7 +104,11 @@ impl App for NodeApp {
                     .map(|report| Outcome::Set(Box::new(report)))
             }
             Command::List { hub } => {
-                hub::engine::list_nodes(ctx, hub.as_deref()).map(Outcome::Listed)
+                let snapshot = ctx.state().store().read()?;
+                let items = hub::engine::list_nodes(ctx, hub.as_deref(), &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
             }
             Command::Show { node } => hub::engine::show(ctx, Role::Node, &node)
                 .map(|detail| Outcome::Shown(Box::new(detail))),

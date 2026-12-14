@@ -165,16 +165,20 @@ pub trait FileTree: Debug + Send + Sync {
     /// `path_occupied`, `io_error`.
     fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error>;
 
-    /// Write a workspace's file at `path` only when nothing is there.
+    /// Write a workspace's file at `path` only when nothing is there,
+    /// recording stage ownership in `journal` so interrupted writes recover
+    /// safely on retry.
     ///
     /// # Errors
     ///
-    /// `io_error`.
+    /// `io_error`, `path_occupied`, `path_not_utf8`, or a store permission
+    /// error on `journal`.
     fn create_shared(
         &self,
         path: &Path,
         bytes: &[u8],
         executable: bool,
+        journal: &Path,
     ) -> Result<Change, cw_base::Error>;
 
     /// Make a workspace's directory `path` and its missing parents, `0755`.

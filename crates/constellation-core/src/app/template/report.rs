@@ -25,14 +25,18 @@ pub(super) enum SourceCheck {
 }
 
 /// Every template, built-in first, then registered ones by name.
-pub(super) fn list(host: &Host, kind: Option<TemplateKind>) -> Result<Vec<TemplateInfo>, Error> {
+pub(super) fn list(
+    host: &Host,
+    kind: Option<TemplateKind>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Vec<TemplateInfo>, Error> {
     let wanted = |found: TemplateKind| kind.is_none_or(|kind| kind == found);
     let mut out: Vec<TemplateInfo> = builtin::ALL
         .iter()
         .filter(|found| wanted(found.kind))
         .map(builtin_info)
         .collect::<Result<_, _>>()?;
-    for row in host.store().read()?.templates().all()? {
+    for row in snapshot.templates().all()? {
         if wanted(row.kind) {
             let source_changed = directory_changed(host, &row)?;
             out.push(registered_info(&row, source_changed));

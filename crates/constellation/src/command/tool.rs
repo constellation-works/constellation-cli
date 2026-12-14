@@ -265,8 +265,9 @@ fn app_command(command: ToolCommand) -> Result<tool::Command, Error> {
 fn output(outcome: Outcome, plan_only: bool) -> Output {
     match outcome {
         Outcome::Listed(tools) => Output::new(Payload::Tools(
-            tools.iter().map(ToolRowPayload::from).collect(),
-        )),
+            tools.items.iter().map(ToolRowPayload::from).collect(),
+        ))
+        .with_rejected(&tools.rejected),
         Outcome::Shown(status) => Output::new(Payload::Tool(ToolDetailPayload::from(&*status))),
         Outcome::Installed(report) => {
             let payload = InstallPayload::from(&report);

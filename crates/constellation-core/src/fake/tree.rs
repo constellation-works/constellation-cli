@@ -372,6 +372,7 @@ impl FileTree for FakeTree {
         path: &Path,
         bytes: &[u8],
         executable: bool,
+        _journal: &Path,
     ) -> Result<Change, cw_base::Error> {
         let change = self.create_file(path, bytes)?;
         if change == Change::Created && executable {

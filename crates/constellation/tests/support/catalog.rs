@@ -303,6 +303,15 @@ impl Fixture {
             .collect()
     }
 
+    /// Every call the stand-in `orbit` recorded, including version probes.
+    pub fn all_orbit_calls(&self, state: &Path) -> Vec<String> {
+        fs::read_to_string(state.join("calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// Every call the stand-in `orbit` recorded, except `--version`.
     pub fn orbit_calls(&self, state: &Path) -> Vec<String> {
         fs::read_to_string(state.join("calls.log"))

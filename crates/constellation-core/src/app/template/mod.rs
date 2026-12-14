@@ -99,7 +99,7 @@ pub enum Outcome {
     /// What `register` did or would do.
     Registered(RegisterReport),
     /// Every template.
-    Listed(Vec<TemplateInfo>),
+    Listed(crate::app::Listing<Vec<TemplateInfo>>),
     /// One template.
     Shown(Box<TemplateDetail>),
     /// What `remove` did or would do.
@@ -501,7 +501,13 @@ impl App for TemplateApp {
             Command::Register(request) => {
                 register::register(ctx, *request).map(Outcome::Registered)
             }
-            Command::List { kind } => report::list(ctx.state(), kind).map(Outcome::Listed),
+            Command::List { kind } => {
+                let snapshot = ctx.state().store().read()?;
+                let items = report::list(ctx.state(), kind, &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
+            }
             Command::Show {
                 name,
                 files,

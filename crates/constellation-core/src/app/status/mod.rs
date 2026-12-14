@@ -59,6 +59,8 @@ pub struct Report {
     pub hubs: Vec<WorkspaceDetail>,
     /// Every workspace in no Hub.
     pub unattached: Vec<WorkspaceDetail>,
+    /// Registry records that could not be read, from the same snapshot.
+    pub rejected: Vec<constellation_store::RejectedRecord>,
     /// What to run next, what unblocks the most first.
     pub next: Vec<Next>,
 }

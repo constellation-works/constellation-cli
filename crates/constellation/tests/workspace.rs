@@ -118,6 +118,64 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
+fn listings_report_invalid_registry_rows_and_keep_valid_hubs() {
+    let world = World::new();
+    let good = world.ok(&["hub", "init", "good", "--without-orbit"]);
+    let child = world.ok(&["node", "init", "child", "--hub", "good", "--without-orbit"]);
+    let good_id = good["id"].as_str().unwrap();
+    let child_id = child["id"].as_str().unwrap();
+    let broken = world.ok(&["hub", "init", "broken", "--without-orbit"]);
+    let broken_id = broken["id"].as_str().unwrap();
+    support::execute(
+        &world.fx.root(),
+        "UPDATE workspace SET name = 'Bad Name' WHERE name = 'broken'",
+    );
+    support::execute(
+        &world.fx.root(),
+        "UPDATE membership SET joined_at = 'not-a-date'",
+    );
+    support::execute(
+        &world.fx.root(),
+        "INSERT INTO catalog (name, url, origin, added_at) VALUES ('broken-catalog', 'https://example.org', 'third-party', 'not-a-date')",
+    );
+    for args in [
+        vec!["--json", "status"],
+        vec!["--json", "hub", "list"],
+        vec!["--json", "node", "list"],
+        vec!["--json", "template", "list"],
+        vec!["--json", "tool", "list"],
+        vec!["--json", "catalog", "list"],
+        vec!["--json", "plugin", "list"],
+    ] {
+        let output = world.run(&args);
+        assert!(output.status.success(), "{:?}", output);
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        if args.contains(&"status") || args.contains(&"hub") {
+            assert!(body.to_string().contains("good"), "{body}");
+        }
+        let warning = String::from_utf8_lossy(&output.stderr);
+        for text in [
+            "incomplete",
+            "workspace",
+            broken_id,
+            "name",
+            "catalog",
+            "broken-catalog",
+            "added_at",
+            "membership",
+            good_id,
+            child_id,
+            "joined_at",
+        ] {
+            assert!(
+                warning.contains(text),
+                "{args:?}: missing {text}: {warning}"
+            );
+        }
+    }
+}
+
+#[test]
 fn hub_init_makes_a_ready_hub_and_running_it_twice_changes_nothing() {
     let world = World::new();
     let first = world.ok(&["hub", "init", "workshop", "--description", "Tools"]);

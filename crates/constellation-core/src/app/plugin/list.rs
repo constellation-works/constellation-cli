@@ -6,9 +6,12 @@ use super::{Error, ListReport, ListRow};
 use crate::host::Host;
 
 /// Every recorded plugin, and every plugin the tool holds without a record.
-pub(super) fn list(host: &Host) -> Result<ListReport, Error> {
-    let records = host.store().read()?.plugin_installs().all()?;
-    let found = orbit::find(host)?;
+pub(super) fn list(
+    host: &Host,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<ListReport, Error> {
+    let records = snapshot.plugin_installs().all()?;
+    let found = orbit::find_in(host, snapshot)?;
     let mut held = match &found {
         Some(orbit) => orbit::held(host, orbit)?,
         None => Vec::new(),

@@ -10,7 +10,15 @@ use crate::next::shell_quote;
 
 /// Every known catalog: the official one first, then the others by name.
 pub(super) fn list(host: &Host) -> Result<Vec<CatalogStatus>, Error> {
-    let rows = super::rows(host)?;
+    let snapshot = host.store().read()?;
+    list_in(host, &snapshot)
+}
+
+pub(super) fn list_in(
+    host: &Host,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Vec<CatalogStatus>, Error> {
+    let rows = snapshot.catalogs().all()?;
     let official = CatalogName::official();
     let mut statuses = Vec::new();
     if !rows.iter().any(|row| row.name == official) {
@@ -64,13 +72,33 @@ pub(super) fn show(host: &Host, name: &CatalogName) -> Result<CatalogStatus, Err
 }
 
 /// The official catalog's directory of third-party catalogs.
-pub(super) fn listed(host: &Host) -> Result<Vec<ListedRow>, Error> {
-    let official = super::fetched(host, &CatalogName::official())?;
-    let statuses = list(host)?;
+pub(super) fn listed(
+    host: &Host,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Vec<ListedRow>, Error> {
+    let statuses = list_in(host, snapshot)?;
+    let official_name = CatalogName::official();
+    let official = statuses
+        .iter()
+        .find(|status| status.name == official_name)
+        .ok_or_else(|| Error::Unknown {
+            name: official_name.clone(),
+            known: statuses
+                .iter()
+                .map(|status| status.name.to_string())
+                .collect(),
+        })?;
+    if official.contents.is_none() {
+        return Err(Error::NotFetched {
+            command: official.fetch_command.clone(),
+            name: official_name,
+        });
+    }
     let listings = official
         .contents
-        .and_then(|contents| contents.listed)
-        .map(|listed| listed.catalogs)
+        .as_ref()
+        .and_then(|contents| contents.listed.as_ref())
+        .map(|listed| listed.catalogs.clone())
         .unwrap_or_default();
     Ok(listings
         .into_iter()

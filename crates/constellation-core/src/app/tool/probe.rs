@@ -21,9 +21,19 @@ const RECEIPT_LIMIT: u64 = 64 * 1024;
 
 /// Everything about `tool` on this machine.
 pub(super) fn probe(host: &Host, tool: Tool) -> Result<ToolStatus, Error> {
+    let snapshot = host.store().read()?;
+    probe_in(host, tool, &snapshot)
+}
+
+/// Probe using the caller's registry snapshot.
+pub(super) fn probe_in(
+    host: &Host,
+    tool: Tool,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<ToolStatus, Error> {
     let recipe = rule::recipe(tool);
     let machine = host.machine();
-    let managed = managed(host, tool)?;
+    let managed = managed_in(host, tool, snapshot)?;
     let managed_program = host
         .tree()
         .programs(&[machine.bin_dir()], tool.name())
@@ -99,7 +109,11 @@ pub(super) fn probe(host: &Host, tool: Tool) -> Result<ToolStatus, Error> {
 }
 
 /// The install `bin/<tool>` points at, checked against its receipt.
-pub(super) fn managed(host: &Host, tool: Tool) -> Result<Option<Managed>, Error> {
+fn managed_in(
+    host: &Host,
+    tool: Tool,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Option<Managed>, Error> {
     let machine = host.machine();
     let link = machine.bin_dir().join(tool.name());
     let Entry::Link { target } = host.tree().entry(&link)? else {
@@ -119,7 +133,7 @@ pub(super) fn managed(host: &Host, tool: Tool) -> Result<Option<Managed>, Error>
     let Some(version) = version else {
         return Ok(None);
     };
-    let row = host.store().read()?.tool_installs().get(tool)?;
+    let row = snapshot.tool_installs().get(tool)?;
     let receipt_ok = receipt_matches(host, version_dir, &target)?;
     Ok(Some(Managed {
         version,

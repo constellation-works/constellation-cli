@@ -257,8 +257,13 @@ fn output(outcome: Outcome) -> Output {
             }
         }
         Outcome::Listed(templates) => Output::new(Payload::Templates(
-            templates.iter().map(TemplateRowPayload::from).collect(),
-        )),
+            templates
+                .items
+                .iter()
+                .map(TemplateRowPayload::from)
+                .collect(),
+        ))
+        .with_rejected(&templates.rejected),
         Outcome::Shown(detail) => {
             Output::new(Payload::Template(TemplateDetailPayload::from(&*detail)))
         }

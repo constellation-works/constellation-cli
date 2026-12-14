@@ -5,14 +5,54 @@
     reason = "a test builds the tree it walks with std::fs"
 )]
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
-use std::sync::atomic::AtomicU64;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crate::tree::{self, Change, Entry};
 use crate::{digest, receipt};
+
+/// Panic-safe child process guard that kills and reaps the child on drop (STD-03 R18).
+struct ChildGuard {
+    child: Option<Child>,
+}
+
+impl ChildGuard {
+    fn new(child: Child) -> Self {
+        Self { child: Some(child) }
+    }
+
+    fn wait_until(&mut self, deadline: Instant) -> ExitStatus {
+        let child = self.child.as_mut().unwrap();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                self.child = None;
+                return status;
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                self.child = None;
+                panic!("interrupted writer did not exit before the deadline");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
 
 fn temp() -> cw_testkit::TempRoot {
     cw_testkit::TempRoot::new("CONSTELLATION").unwrap()
@@ -285,13 +325,46 @@ fn files_are_written_when_they_differ_and_created_only_once() {
     );
 }
 
+fn sorted_names(dir: &Path) -> Vec<OsString> {
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    names
+}
+
+fn spawn_interrupted_writer(
+    temp: &cw_testkit::TempRoot,
+    path: &Path,
+    journal: &Path,
+    phase: &str,
+) -> ExitStatus {
+    let child = temp
+        .command(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("tests::tree::interrupted_template_writer_child")
+        .env("CONSTELLATION_INTERRUPTED_TEMPLATE", path)
+        .env("CONSTELLATION_INTERRUPTED_JOURNAL", journal)
+        .env("CONSTELLATION_INTERRUPTED_PHASE", phase)
+        .spawn()
+        .unwrap();
+    let mut guard = ChildGuard::new(child);
+    guard.wait_until(Instant::now() + Duration::from_secs(10))
+}
+
 #[test]
 fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() {
     let temp = temp();
     let path = temp.path().join("template.md");
+    let journal = temp.path().join("journal");
     let bytes = b"complete template contents\n";
-    let failed =
-        tree::create_shared_with_writer(&path, bytes, false, |file, staged, contents, _mode| {
+    let failed = tree::create_shared_with_writer(
+        &path,
+        bytes,
+        false,
+        &journal,
+        |file, staged, contents, _mode| {
             file.write_all(&contents[..7])
                 .map_err(|source| crate::tree::io_error("write", staged, source))?;
             Err(crate::tree::io_error(
@@ -299,12 +372,13 @@ fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() 
                 staged,
                 io::Error::other("simulated interrupted template write"),
             ))
-        });
+        },
+    );
     assert!(failed.is_err());
     assert_eq!(tree::entry(&path).unwrap(), Entry::Missing);
 
     assert_eq!(
-        tree::create_shared(&path, bytes, false).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Created
     );
     assert_eq!(
@@ -312,22 +386,22 @@ fn a_failed_partial_template_write_is_removed_and_retry_creates_the_full_file() 
         Some(&bytes[..])
     );
     assert_eq!(
-        tree::create_shared(&path, bytes, false).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Unchanged
     );
 }
 
 #[test]
-fn create_shared_keeps_the_first_staging_candidate_distinct_from_its_destination() {
+fn create_shared_keeps_a_stage_shaped_destination_distinct_from_its_stage() {
     let temp = temp();
     let dir = temp.path().join("templates");
     fs::create_dir(&dir).unwrap();
-    let path = dir.join(format!(".cw-staged.{}.0.partial", std::process::id()));
-    let sequence = AtomicU64::new(0);
+    let path = dir.join(".cw-staged.0123456789abcdef0123456789abcdef.partial");
+    let journal = temp.path().join("journal");
     let bytes = b"complete template contents\n";
 
     assert_eq!(
-        tree::create_shared_with_sequence(&path, bytes, false, &sequence).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Created
     );
     assert_eq!(
@@ -335,7 +409,7 @@ fn create_shared_keeps_the_first_staging_candidate_distinct_from_its_destination
         Some(&bytes[..])
     );
     assert_eq!(
-        tree::create_shared_with_sequence(&path, bytes, false, &sequence).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Unchanged
     );
     let names: Vec<_> = fs::read_dir(&dir)
@@ -343,6 +417,218 @@ fn create_shared_keeps_the_first_staging_candidate_distinct_from_its_destination
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(names, [path.file_name().unwrap()]);
+}
+
+#[test]
+fn interrupted_template_writer_child() {
+    let Some(path) = std::env::var_os("CONSTELLATION_INTERRUPTED_TEMPLATE") else {
+        return;
+    };
+    let journal = PathBuf::from(std::env::var_os("CONSTELLATION_INTERRUPTED_JOURNAL").unwrap());
+    let phase = std::env::var("CONSTELLATION_INTERRUPTED_PHASE").unwrap();
+    let path = PathBuf::from(path);
+    let _ = tree::create_shared_with_writer(
+        &path,
+        b"complete template contents\n",
+        false,
+        &journal,
+        |file, staged, contents, _| match phase.as_str() {
+            "create" => std::process::exit(73),
+            "write" => {
+                file.write_all(&contents[..7])
+                    .map_err(|source| crate::tree::io_error("write", staged, source))?;
+                std::process::exit(73);
+            }
+            "after_link" => {
+                file.write_all(contents)
+                    .and_then(|()| file.sync_all())
+                    .map_err(|source| crate::tree::io_error("write", staged, source))?;
+                fs::hard_link(staged, &path)
+                    .map_err(|source| crate::tree::io_error("link", &path, source))?;
+                std::process::exit(73);
+            }
+            other => panic!("unexpected phase {other}"),
+        },
+    );
+    panic!("the writer did not interrupt the child");
+}
+
+#[test]
+fn an_abrupt_template_write_leaves_no_stage_after_retry() {
+    let bytes = b"complete template contents\n";
+    for (phase, expected_change) in [
+        ("create", Change::Created),
+        ("write", Change::Created),
+        ("after_link", Change::Unchanged),
+    ] {
+        let temp = temp();
+        let dir = temp.path().join("workspace");
+        fs::create_dir(&dir).unwrap();
+        let journal = temp.path().join("journal");
+        let path = dir.join("template.md");
+
+        let status = spawn_interrupted_writer(&temp, &path, &journal, phase);
+        assert_eq!(status.code(), Some(73), "phase={phase}");
+
+        let before_retry = sorted_names(&dir);
+        assert!(
+            before_retry
+                .iter()
+                .any(|name| name.to_string_lossy().starts_with(".cw-staged.")),
+            "phase={phase} should leave an abandoned stage before retry: {before_retry:?}"
+        );
+
+        assert_eq!(
+            tree::create_shared(&path, bytes, false, &journal).unwrap(),
+            expected_change,
+            "phase={phase}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), bytes, "phase={phase}");
+        assert_eq!(
+            sorted_names(&dir),
+            vec![OsString::from("template.md")],
+            "phase={phase}"
+        );
+        assert_eq!(
+            tree::entry(&journal).unwrap(),
+            Entry::Missing,
+            "phase={phase} should prune the empty journal"
+        );
+    }
+}
+
+#[test]
+fn retry_preserves_unrelated_ambiguous_and_live_stages() {
+    let temp = temp();
+    let dir = temp.path().join("workspace");
+    fs::create_dir(&dir).unwrap();
+    let journal = temp.path().join("journal");
+    let path = dir.join("template.md");
+    let bytes = b"complete template contents\n";
+
+    // Produce one genuinely abandoned stage via abrupt child exit.
+    let status = spawn_interrupted_writer(&temp, &path, &journal, "write");
+    assert_eq!(status.code(), Some(73));
+
+    // Unrelated pre-existing user file.
+    let unrelated = dir.join("notes.txt");
+    fs::write(&unrelated, b"user notes\n").unwrap();
+
+    // Unowned file matching the stage name pattern with no owner record.
+    let unowned_stage = dir.join(".cw-staged.deadbeef.partial");
+    fs::write(&unowned_stage, &bytes[..7]).unwrap();
+
+    // Recorded stage whose bytes do not match a prefix of the template (ambiguous).
+    let tampered_name = ".cw-staged.1111222233334444.partial";
+    let tampered_stage = dir.join(tampered_name);
+    fs::write(&tampered_stage, b"user edited content\n").unwrap();
+    let real_dir = fs::canonicalize(&dir).unwrap();
+    let expected_sha256 = digest::bytes(bytes).hex().to_owned();
+    let tampered_record = serde_json::json!({
+        "schema": 1,
+        "target_dir": real_dir.to_str().unwrap(),
+        "target_name": "template.md",
+        "staged_name": tampered_name,
+        "expected_sha256": expected_sha256,
+        "expected_len": bytes.len(),
+    });
+    fs::write(
+        journal.join("1111222233334444.stage"),
+        serde_json::to_vec(&tampered_record).unwrap(),
+    )
+    .unwrap();
+
+    // Even matching content cannot prove ownership with a mismatched record name.
+    let mut mismatched = tampered_record.clone();
+    mismatched["staged_name"] = serde_json::json!(".cw-staged.deadbeef.partial");
+    fs::write(
+        journal.join("badc0de.stage"),
+        serde_json::to_vec(&mismatched).unwrap(),
+    )
+    .unwrap();
+
+    // Recorded stage replaced by a symlink (ambiguous / not a regular file).
+    let link_stage_name = ".cw-staged.5555666677778888.partial";
+    let link_stage = dir.join(link_stage_name);
+    std::os::unix::fs::symlink(&unrelated, &link_stage).unwrap();
+    let link_record = serde_json::json!({
+        "schema": 1,
+        "target_dir": real_dir.to_str().unwrap(),
+        "target_name": "template.md",
+        "staged_name": link_stage_name,
+        "expected_sha256": expected_sha256,
+        "expected_len": bytes.len(),
+    });
+    fs::write(
+        journal.join("5555666677778888.stage"),
+        serde_json::to_vec(&link_record).unwrap(),
+    )
+    .unwrap();
+
+    // Corrupt owner record in journal.
+    fs::write(journal.join("corrupt.stage"), b"{not json").unwrap();
+
+    // Concurrent live writer paused while holding its locks on the stage and owner record.
+    let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let live_path = path.clone();
+    let live_journal = journal.clone();
+    let live_handle = std::thread::spawn(move || {
+        tree::create_shared_with_writer(
+            &live_path,
+            bytes,
+            false,
+            &live_journal,
+            |file, staged, contents, _| {
+                file.write_all(&contents[..5])
+                    .map_err(|source| crate::tree::io_error("write", staged, source))?;
+                entered_tx.send(staged.to_path_buf()).unwrap();
+                release_rx.recv().unwrap();
+                file.write_all(&contents[5..])
+                    .and_then(|()| file.sync_all())
+                    .map_err(|source| crate::tree::io_error("write", staged, source))
+            },
+        )
+    });
+
+    let live_staged = entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("live writer did not enter staging");
+
+    // Concurrent retry reconciles only the dead abandoned stage and publishes the template.
+    assert_eq!(
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
+        Change::Created
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(
+        live_staged.exists(),
+        "retry must not delete a live writer's active stage"
+    );
+
+    release_tx.send(()).unwrap();
+    assert_eq!(live_handle.join().unwrap().unwrap(), Change::Unchanged);
+    assert!(
+        !live_staged.exists(),
+        "live writer removes its own stage on completion"
+    );
+
+    let mut expected_names = vec![
+        OsString::from(".cw-staged.1111222233334444.partial"),
+        OsString::from(".cw-staged.5555666677778888.partial"),
+        OsString::from(".cw-staged.deadbeef.partial"),
+        OsString::from("notes.txt"),
+        OsString::from("template.md"),
+    ];
+    expected_names.sort();
+    assert_eq!(sorted_names(&dir), expected_names);
+    assert_eq!(fs::read(&unrelated).unwrap(), b"user notes\n");
+    assert_eq!(fs::read(&unowned_stage).unwrap(), &bytes[..7]);
+    assert_eq!(fs::read(&tampered_stage).unwrap(), b"user edited content\n");
+    assert_eq!(
+        tree::entry(&link_stage).unwrap(),
+        Entry::Link { target: unrelated }
+    );
 }
 
 #[test]
@@ -350,10 +636,11 @@ fn a_template_file_whose_name_fills_the_component_limit_is_created() {
     let temp = temp();
     let dir = temp.path().join("templates");
     fs::create_dir(&dir).unwrap();
+    let journal = temp.path().join("journal");
     let path = dir.join("a".repeat(255));
     let bytes = b"long name template\n";
     assert_eq!(
-        tree::create_shared(&path, bytes, false).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Created
     );
     assert_eq!(
@@ -361,24 +648,22 @@ fn a_template_file_whose_name_fills_the_component_limit_is_created() {
         Some(&bytes[..])
     );
     assert_eq!(
-        tree::create_shared(&path, bytes, false).unwrap(),
+        tree::create_shared(&path, bytes, false, &journal).unwrap(),
         Change::Unchanged
     );
-    let names: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    assert_eq!(names, [path.file_name().unwrap()]);
+    assert_eq!(sorted_names(&dir), vec![path.file_name().unwrap()]);
 }
 
 #[test]
 fn a_file_created_while_a_template_is_staged_is_kept() {
     let temp = temp();
     let path = temp.path().join("template.md");
+    let journal = temp.path().join("journal");
     let result = tree::create_shared_with_writer(
         &path,
         b"template contents\n",
         false,
+        &journal,
         |file, staged, contents, _mode| {
             file.write_all(contents)
                 .map_err(|source| crate::tree::io_error("write", staged, source))?;

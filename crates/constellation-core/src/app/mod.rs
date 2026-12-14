@@ -24,3 +24,25 @@ pub mod plugin;
 pub mod status;
 pub mod template;
 pub mod tool;
+
+/// A listing and the registry rows rejected from the same snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing<T> {
+    /// The readable records.
+    pub items: T,
+    /// Invalid records that make the registry incomplete.
+    pub rejected: Vec<constellation_store::RejectedRecord>,
+}
+
+impl<T> Listing<T> {
+    /// Attach all rejected rows from the snapshot used for the listing.
+    pub(crate) fn from_snapshot(
+        items: T,
+        snapshot: &constellation_store::Snapshot,
+    ) -> Result<Self, cw_base::Error> {
+        Ok(Self {
+            items,
+            rejected: snapshot.bad_records()?,
+        })
+    }
+}

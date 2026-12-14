@@ -71,8 +71,9 @@ pub use driver::sqlite::{STORE_FILE, current_format};
 pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
 pub use repository::{
     Catalogs, CatalogsMut, Dependencies, DependenciesMut, Hubs, HubsMut, Memberships,
-    MembershipsMut, OrbitBindings, OrbitBindingsMut, PluginInstalls, PluginInstallsMut, Snapshot,
-    Templates, TemplatesMut, ToolInstalls, ToolInstallsMut, Tx, Workspaces, WorkspacesMut,
+    MembershipsMut, OrbitBindings, OrbitBindingsMut, PluginInstalls, PluginInstallsMut,
+    RejectedRecord, Snapshot, Templates, TemplatesMut, ToolInstalls, ToolInstallsMut, Tx,
+    Workspaces, WorkspacesMut,
 };
 pub use store::{CatalogObjectGuard, CatalogPluginGuard, Store, ToolGuard};
 

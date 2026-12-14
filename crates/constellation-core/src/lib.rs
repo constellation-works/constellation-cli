@@ -60,6 +60,7 @@ pub mod next;
 pub mod port;
 
 pub use composition::{Runtime, State, start};
+pub use constellation_store::RejectedRecord;
 pub use constellation_store::contract;
 pub use constellation_store::tree::Change;
 pub use cw_app::env;

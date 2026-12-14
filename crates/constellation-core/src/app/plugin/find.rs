@@ -11,6 +11,7 @@ use super::{
 };
 use crate::app::catalog::{self, CatalogState, CatalogStatus, source};
 use crate::host::Host;
+use crate::next::shell_quote;
 
 /// What a plugin is resolved against: its catalog as fetched, its entry,
 /// and the tool on this machine.
@@ -170,8 +171,12 @@ pub(super) fn detail(
         "plugin install {plugin} --version {} --digest {} --confirm",
         version.version, version.digest
     ));
+    let prefix = match (host.machine().scoped(), orbit::orbit_root(host)?) {
+        (true, Some(root)) => format!("ORBIT_ROOT={} ", shell_quote(&root.display().to_string())),
+        _ => String::new(),
+    };
     let then = format!(
-        "orbit plugin show {ns}, and orbit plugin enable {ns} with the grants you choose",
+        "{prefix}orbit plugin show {ns}, and {prefix}orbit plugin enable {ns} with the grants you choose",
         ns = entry.namespace
     );
     Ok(Detail {

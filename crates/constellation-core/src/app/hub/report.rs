@@ -25,10 +25,11 @@ type Inspected = (Vec<WorkspaceDetail>, Vec<WorkspaceDetail>, Vec<Next>);
 
 /// Every Hub, optionally of one division.
 pub(super) fn list_hubs(
-    ctx: &Ctx<'_>,
+    _ctx: &Ctx<'_>,
     division: Option<&DivisionName>,
+    snapshot: &constellation_store::Snapshot,
 ) -> Result<Vec<HubInfo>, Error> {
-    let book = Book::read(ctx.state())?;
+    let book = Book::of(snapshot)?;
     Ok(book
         .workspaces
         .iter()
@@ -51,8 +52,12 @@ pub(super) fn list_hubs(
 }
 
 /// Every node, optionally of one Hub.
-pub(crate) fn list_nodes(ctx: &Ctx<'_>, hub: Option<&str>) -> Result<Vec<NodeInfo>, Error> {
-    let book = Book::read(ctx.state())?;
+pub(crate) fn list_nodes(
+    _ctx: &Ctx<'_>,
+    hub: Option<&str>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Vec<NodeInfo>, Error> {
+    let book = Book::of(snapshot)?;
     let wanted = match hub {
         Some(text) => Some(super::setup::resolve_hub(&book, Some(text), None, None)?.id),
         None => None,
@@ -85,7 +90,8 @@ pub(crate) fn list_nodes(ctx: &Ctx<'_>, hub: Option<&str>) -> Result<Vec<NodeInf
 /// One Hub or node in detail, with its checks.
 pub(crate) fn show(ctx: &Ctx<'_>, role: Role, text: &str) -> Result<WorkspaceDetail, Error> {
     let host = ctx.state();
-    let book = Book::read(host)?;
+    let snapshot = host.store().read()?;
+    let book = Book::of(&snapshot)?;
     let row = book.find(text).ok_or_else(|| Error::Unknown {
         text: text.to_owned(),
         known: book.names(),
@@ -96,25 +102,28 @@ pub(crate) fn show(ctx: &Ctx<'_>, role: Role, text: &str) -> Result<WorkspaceDet
             known: book.hub_names(),
         });
     }
-    let known = orbit_list(host, &book)?;
+    let known = orbit_list(host, &book, &snapshot)?;
     let mut next = Vec::new();
-    detail(host, &book, &known, row, &mut next)
+    detail(host, &book, &known, row, &mut next, &snapshot)
 }
 
 /// What `status` reports: every Hub with its nodes, every workspace in no
 /// Hub, and the steps they suggest.
-pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<Inspected, Error> {
+pub(crate) fn inspect(
+    ctx: &Ctx<'_>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Inspected, Error> {
     let host = ctx.state();
-    let book = Book::read(host)?;
-    let known = orbit_list(host, &book)?;
+    let book = Book::of(snapshot)?;
+    let known = orbit_list(host, &book, snapshot)?;
     let mut next = Vec::new();
     let mut hubs = Vec::new();
     let mut loose = Vec::new();
     for row in &book.workspaces {
         if book.is_hub(&row.id) {
-            hubs.push(detail(host, &book, &known, row, &mut next)?);
+            hubs.push(detail(host, &book, &known, row, &mut next, snapshot)?);
         } else if book.membership(&row.id).is_none() {
-            loose.push(detail(host, &book, &known, row, &mut next)?);
+            loose.push(detail(host, &book, &known, row, &mut next, snapshot)?);
             next.push(Next::new(
                 Rank::Workspace,
                 host.machine()
@@ -128,11 +137,15 @@ pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<Inspected, Error> {
 
 /// Orbit's workspaces, or why they cannot be read; not asked when no
 /// workspace is registered.
-fn orbit_list(host: &Host, book: &Book) -> Result<Result<Vec<OrbitWorkspace>, String>, Error> {
+fn orbit_list(
+    host: &Host,
+    book: &Book,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Result<Vec<OrbitWorkspace>, String>, Error> {
     if book.workspaces.is_empty() {
         return Ok(Ok(Vec::new()));
     }
-    let found = Orbit::find(host)?;
+    let found = Orbit::find_in(host, snapshot)?;
     if found.state != ToolState::Ready {
         return Ok(Err(String::from(match found.state {
             ToolState::Absent => "Orbit is not installed",
@@ -158,10 +171,11 @@ fn detail(
     known: &Result<Vec<OrbitWorkspace>, String>,
     row: &Workspace,
     next: &mut Vec<Next>,
+    snapshot: &constellation_store::Snapshot,
 ) -> Result<WorkspaceDetail, Error> {
     let is_hub = book.is_hub(&row.id);
     let hub = book.hub_of(&row.id);
-    let extras = Extras::read(host, &row.id)?;
+    let extras = Extras::of(snapshot, &row.id)?;
     let mut checks = Vec::new();
 
     let present = host.tree().entry(&row.path)? == TreeEntry::Dir;
@@ -223,7 +237,7 @@ fn detail(
         ));
         let mut missing = Vec::new();
         let mut refused = Vec::new();
-        let rows = host.store().read()?.templates().all()?;
+        let rows = snapshot.templates().all()?;
         for listed in &found.templates {
             let held = rows
                 .iter()
@@ -295,7 +309,7 @@ fn detail(
     // Tools.
     let mut tools = Vec::new();
     for found in &extras.tools {
-        let installed = tool::status(host, found.tool)
+        let installed = tool::status_in(host, found.tool, snapshot)
             .map_err(cw_base::Error::from)?
             .state
             != ToolState::Absent;
@@ -427,7 +441,7 @@ fn detail(
 
     if is_hub {
         for member in book.members(&row.id) {
-            let found = detail(host, book, known, member, next)?;
+            let found = detail(host, book, known, member, next, snapshot)?;
             node_details.insert(
                 node_details
                     .iter()

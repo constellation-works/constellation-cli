@@ -95,6 +95,60 @@ fn status_returns_what_json_prints() {
 }
 
 #[test]
+fn listings_return_registry_warnings_to_mcp_clients() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    fx.ok(&[
+        "hub",
+        "init",
+        "good",
+        "--without-orbit",
+        "--path",
+        fx.elsewhere("good").to_str().unwrap(),
+    ]);
+    let broken = fx.ok(&[
+        "--json",
+        "hub",
+        "init",
+        "broken",
+        "--without-orbit",
+        "--path",
+        fx.elsewhere("broken").to_str().unwrap(),
+    ]);
+    let value: Value = serde_json::from_slice(&broken.stdout).unwrap();
+    let id = value["id"].as_str().unwrap();
+    support::execute(
+        &root,
+        "UPDATE workspace SET name = 'Bad Name' WHERE name = 'broken'",
+    );
+    let mut session = Session::start(&fx);
+    for name in [
+        "status",
+        "hub_list",
+        "node_list",
+        "template_list",
+        "tool_list",
+        "catalog_list",
+        "plugin_list",
+    ] {
+        let result = structured(&session.call(name, &json!({})));
+        let warnings = result["warnings"].as_array().unwrap();
+        let warning = warnings
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        for text in ["incomplete", "workspace", id, "name"] {
+            assert!(warning.contains(text), "{name}: {warning}");
+        }
+        if name == "status" || name == "hub_list" {
+            assert!(result.to_string().contains("good"), "{result}");
+        }
+    }
+    session.close();
+}
+
+#[test]
 fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
     // STD-01 R25, R36: the tool list is derived from the command tree.
     let fx = Fixture::new();

@@ -52,6 +52,19 @@ impl Output {
             warnings: Vec::new(),
         }
     }
+
+    /// Add warnings for rows omitted from this snapshot.
+    pub(crate) fn with_rejected(mut self, rejected: &[constellation_core::RejectedRecord]) -> Self {
+        self.warnings.extend(rejected.iter().map(|row| {
+            format!(
+                "registry listing incomplete: table {}, key {:?}, cause {:?}",
+                row.table,
+                row.record.locator.to_string(),
+                row.record.reason.to_string()
+            )
+        }));
+        self
+    }
 }
 
 /// The payload a command produced.

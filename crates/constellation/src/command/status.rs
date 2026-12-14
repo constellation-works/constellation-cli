@@ -42,6 +42,7 @@ pub(super) fn run<R>(
 /// The app's outcome as the payload every output mode renders.
 fn output(outcome: Outcome) -> Output {
     match outcome {
-        Outcome::Shown(report) => Output::new(Payload::Status(StatusPayload::from(&report))),
+        Outcome::Shown(report) => Output::new(Payload::Status(StatusPayload::from(&report)))
+            .with_rejected(&report.rejected),
     }
 }

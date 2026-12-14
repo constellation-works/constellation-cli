@@ -19,7 +19,7 @@ pub mod rule;
 pub mod source;
 
 use constellation_store::contract::{
-    Catalog, CatalogName, CatalogOrigin, Digest, ListedCatalog, PluginEntry,
+    CatalogName, CatalogOrigin, Digest, ListedCatalog, PluginEntry,
 };
 use constellation_store::tree::Entry;
 use cw_app::{App, AuditMeta, Finished, Origin};
@@ -97,9 +97,9 @@ pub enum Outcome {
     /// What `add` did or would do.
     Added(Box<AddReport>),
     /// Every known catalog.
-    Listed(Vec<CatalogStatus>),
+    Listed(crate::app::Listing<Vec<CatalogStatus>>),
     /// The official catalog's directory of third-party catalogs.
-    ListedDirectory(Vec<ListedRow>),
+    ListedDirectory(crate::app::Listing<Vec<ListedRow>>),
     /// One catalog.
     Shown(Box<CatalogStatus>),
     /// What `fetch` did or would do, catalog by catalog.
@@ -449,9 +449,19 @@ impl App for CatalogApp {
             Command::Add { name, url, dry_run } => {
                 add::add(ctx, name, &url, dry_run).map(|report| Outcome::Added(Box::new(report)))
             }
-            Command::List { listed: false } => Ok(Outcome::Listed(list::list(ctx.state())?)),
+            Command::List { listed: false } => {
+                let snapshot = ctx.state().store().read()?;
+                let items = list::list_in(ctx.state(), &snapshot)?;
+                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
+            }
             Command::List { listed: true } => {
-                Ok(Outcome::ListedDirectory(list::listed(ctx.state())?))
+                let snapshot = ctx.state().store().read()?;
+                let items = list::listed(ctx.state(), &snapshot)?;
+                Ok(Outcome::ListedDirectory(
+                    crate::app::Listing::from_snapshot(items, &snapshot)?,
+                ))
             }
             Command::Show { name } => {
                 list::show(ctx.state(), &name).map(|status| Outcome::Shown(Box::new(status)))
@@ -518,23 +528,20 @@ pub(crate) fn fetched(host: &Host, name: &CatalogName) -> Result<CatalogStatus, 
     Ok(status)
 }
 
-/// The registry rows of every catalog, the official one included when it
-/// has been fetched.
-pub(crate) fn rows(host: &Host) -> Result<Vec<Catalog>, Error> {
-    Ok(host.store().read()?.catalogs().all()?)
-}
-
 /// The known catalogs and the steps `status` suggests for them: fetch a
 /// third-party catalog whose data is gone. Reads only.
 ///
 /// # Errors
 ///
 /// The registry's refusals.
-pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(Vec<CatalogStatus>, Vec<Next>), Error> {
+pub(crate) fn inspect(
+    ctx: &Ctx<'_>,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<(Vec<CatalogStatus>, Vec<Next>), Error> {
     let host = ctx.state();
     let mut catalogs = Vec::new();
     let mut next = Vec::new();
-    for row in rows(host)? {
+    for row in snapshot.catalogs().all()? {
         let store = rule::catalog_store(host.machine().home(), &row.name);
         let present = host.tree().entry(&store)? == Entry::Dir;
         let state = match (&row.revision, present) {

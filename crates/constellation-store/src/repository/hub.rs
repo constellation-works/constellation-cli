@@ -385,6 +385,17 @@ pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadReco
     Ok(found.into_iter().next())
 }
 
+pub(super) fn rejected_records(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Vec<super::RejectedRecord>> {
+    let mut found = super::rejected("hub", hubs(conn, path)?);
+    found.extend(super::rejected("membership", memberships(conn, path)?));
+    found.extend(super::rejected("dependency", dependencies(conn, path)?));
+    found.extend(super::rejected("orbit_binding", bindings(conn, path)?));
+    Ok(found)
+}
+
 fn hubs(conn: &Connection, path: &Path) -> Result<Rows<Hub>> {
     let raws = row::select(
         conn,
@@ -418,7 +429,7 @@ fn memberships(conn: &Connection, path: &Path) -> Result<Rows<Membership>> {
     Ok(raws
         .into_iter()
         .map(|raw| {
-            let mut fields = Fields::new(raw, path, 0);
+            let mut fields = Fields::with_key(raw, path, &[1, 0]);
             let node_id = fields.parsed(0, "node_id")?;
             Ok(Membership {
                 hub_id: fields.parsed(1, "hub_id")?,
@@ -441,7 +452,7 @@ fn dependencies(conn: &Connection, path: &Path) -> Result<Rows<Dependency>> {
     Ok(raws
         .into_iter()
         .map(|raw| {
-            let mut fields = Fields::new(raw, path, 0);
+            let mut fields = Fields::with_key(raw, path, &[0, 1]);
             Ok(Dependency {
                 workspace_id: fields.parsed(0, "workspace_id")?,
                 depends_on: fields.parsed(1, "depends_on")?,

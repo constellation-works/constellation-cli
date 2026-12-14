@@ -184,6 +184,10 @@ impl Extras {
     /// The labels and tools of `id`.
     pub(super) fn read(host: &Host, id: &WorkspaceId) -> Result<Self, cw_base::Error> {
         let snapshot = host.store().read()?;
+        Self::of(&snapshot, id)
+    }
+
+    pub(super) fn of(snapshot: &Snapshot, id: &WorkspaceId) -> Result<Self, cw_base::Error> {
         Ok(Self {
             labels: snapshot.workspaces().labels(id)?,
             tools: snapshot.workspaces().tools(id)?,

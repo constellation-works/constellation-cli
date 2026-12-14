@@ -130,6 +130,13 @@ pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadReco
     Ok(row::bad(all_rows(conn, path)?).into_iter().next())
 }
 
+pub(super) fn rejected_records(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Vec<super::RejectedRecord>> {
+    Ok(super::rejected("template", all_rows(conn, path)?))
+}
+
 fn all_rows(
     conn: &Connection,
     path: &Path,

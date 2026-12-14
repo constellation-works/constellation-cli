@@ -425,8 +425,9 @@ fn output(outcome: Outcome) -> Output {
     match outcome {
         Outcome::Set(report) => workspace::setup(&report),
         Outcome::Listed(nodes) => Output::new(Payload::Nodes(
-            nodes.iter().map(NodeRowPayload::from).collect(),
-        )),
+            nodes.items.iter().map(NodeRowPayload::from).collect(),
+        ))
+        .with_rejected(&nodes.rejected),
         Outcome::Shown(detail) => workspace::detail(&detail),
         Outcome::Updated(report) => workspace::update(&report),
         Outcome::Removed(report) => workspace::remove(&report),

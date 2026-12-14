@@ -210,7 +210,8 @@ fn call(runtime: &Runtime, origin: &Origin, command: Command) -> Result<Value, E
         tracing::warn!(warning = ?warning, "store warning");
     }
 
-    let mut extra_warnings = Vec::new();
+    let mut extra_warnings: Vec<Value> =
+        output.warnings.iter().cloned().map(Value::String).collect();
 
     if let Some(warning) = audit_warning {
         extra_warnings.push(Value::String(warning));
