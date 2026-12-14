@@ -202,3 +202,22 @@ fn remove_dry_run_predicts_a_snapshot_kept_for_a_record_only_ghost() {
         "the real run forgets the removed name"
     );
 }
+
+#[test]
+fn template_kind_mismatch_renders_on_one_line() {
+    let err = template::Error::WrongKind {
+        name: "my-hub".to_owned(),
+        actual: TemplateKind::Hub,
+        wanted: TemplateKind::Node,
+        known: vec!["alpha".to_owned(), "beta".to_owned()],
+    };
+    let message = err.to_string();
+    assert!(
+        !message.contains('\n') && !message.contains('\r'),
+        "the message stays on one line, got: {message:?}"
+    );
+    assert!(
+        message.contains("alpha, beta"),
+        "the message lists the known templates, got: {message:?}"
+    );
+}
