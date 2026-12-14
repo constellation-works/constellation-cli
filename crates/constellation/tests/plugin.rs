@@ -486,7 +486,7 @@ fn a_scoped_orbit_root_link_to_an_inside_directory_is_refused_in_every_spelling(
         assert!(!output.status.success(), "{case}");
         let error = json(&output.stderr);
         assert_eq!(error["code"], "plugin_orbit_root_linked", "{case}");
-        let message = error["message"].as_str().unwrap_or_default();
+        let message = error["error"].as_str().unwrap_or_default();
         assert!(message.contains("real directory"), "{case}: {message}");
         assert!(!message.contains("is outside"), "{case}: {message}");
         assert_eq!(
