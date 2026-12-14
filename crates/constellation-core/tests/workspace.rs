@@ -4,9 +4,9 @@
 
 mod support;
 
-use constellation_core::app::{hub, node};
-use constellation_core::contract::Tool;
-use std::path::Path;
+use constellation_core::app::{hub, node, template};
+use constellation_core::contract::{Digest, TemplateKind, Tool};
+use std::path::{Path, PathBuf};
 
 use support::World;
 
@@ -84,4 +84,121 @@ fn every_hub_and_node_step_resumes_to_the_same_tree_and_registry() {
             );
         }
     }
+}
+
+fn register_template(world: &World, name: &str, source: &str) -> Digest {
+    let finished = template::exec(
+        &world.runtime,
+        &World::origin(),
+        template::Command::Register(Box::new(template::RegisterRequest {
+            name: name.parse().unwrap(),
+            source: source.to_owned(),
+            kind: Some(TemplateKind::Hub),
+            summary: None,
+            subdir: None,
+            revision: None,
+            refresh: false,
+            digest: None,
+            dry_run: false,
+        })),
+    );
+    let template::Outcome::Registered(report) = finished.settle().0.unwrap() else {
+        panic!("register did not report registered");
+    };
+    report.digest
+}
+
+fn remove_template(world: &World, name: &str, dry_run: bool) -> template::RemoveReport {
+    let finished = template::exec(
+        &world.runtime,
+        &World::origin(),
+        template::Command::Remove {
+            name: name.parse().unwrap(),
+            confirm: !dry_run,
+            dry_run,
+        },
+    );
+    let template::Outcome::Removed(report) = finished.settle().0.unwrap() else {
+        panic!("remove did not report removed");
+    };
+    report
+}
+
+#[test]
+fn remove_dry_run_predicts_a_snapshot_kept_for_a_record_only_ghost() {
+    let world = World::new();
+    let source: PathBuf = world.home.join("template-source");
+    world
+        .fakes
+        .tree
+        .put_file(&source.join("README.md"), b"hello\n", false);
+    let source_text = source.display().to_string();
+    let digest = register_template(&world, "other", &source_text);
+    let ghost_digest = register_template(&world, "ghost", &source_text);
+    assert_eq!(
+        digest, ghost_digest,
+        "both names share one snapshot for the test"
+    );
+    let ghost_name: constellation_core::contract::TemplateName = "ghost".parse().unwrap();
+    world
+        .runtime
+        .state()
+        .store()
+        .write(|tx| tx.templates().delete(&ghost_name))
+        .unwrap();
+    let templates = world.runtime.state().machine().templates_dir();
+    let snapshot = templates.join(format!("sha256-{}", digest.hex()));
+    let record = templates.join(format!("sha256-{}.toml", digest.hex()));
+    assert!(
+        world.fakes.tree.describe().contains_key(&snapshot),
+        "the snapshot exists before the dry run"
+    );
+    assert!(
+        world.fakes.tree.describe().contains_key(&record),
+        "the record exists before the dry run"
+    );
+    let tree_before = world.fakes.tree.describe();
+    let dry = remove_template(&world, "other", true);
+    assert!(dry.dry_run, "the prediction is a dry run");
+    assert_eq!(dry.digest, digest, "the prediction is for this snapshot");
+    assert!(
+        !dry.snapshot_removed,
+        "the record names a ghost with no row, so the snapshot is kept"
+    );
+    assert_eq!(
+        world.fakes.tree.describe(),
+        tree_before,
+        "a dry run writes nothing"
+    );
+    let real = remove_template(&world, "other", false);
+    assert!(!real.dry_run, "the real run is not a dry run");
+    assert_eq!(
+        dry.snapshot_removed, real.snapshot_removed,
+        "the dry run predicts the real run"
+    );
+    assert!(
+        !real.snapshot_removed,
+        "the real run keeps a snapshot its record still names"
+    );
+    assert!(
+        world.fakes.tree.describe().contains_key(&snapshot),
+        "the real run keeps the snapshot"
+    );
+    assert!(
+        world.fakes.tree.file(&record).is_some(),
+        "the real run keeps the record"
+    );
+    let rows = world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .templates()
+        .all()
+        .unwrap();
+    assert!(
+        !rows.iter().any(|row| row.name.as_str() == "other"),
+        "the real run forgets the removed name"
+    );
 }

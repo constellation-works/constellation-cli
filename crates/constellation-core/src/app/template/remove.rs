@@ -3,7 +3,7 @@
 
 use constellation_store::contract::TemplateName;
 
-use super::register::forget;
+use super::register::{forget, read_record};
 use super::resolve::find_builtin;
 use super::{Error, RemoveReport};
 use crate::composition::Ctx;
@@ -23,9 +23,15 @@ pub(super) fn remove(
         return Err(Error::NotFound { name: name.clone() });
     };
     if dry_run {
-        let shared = rows
+        let record_shared = read_record(host, &row.digest)?
+            .map(|record| record.registrations)
+            .unwrap_or_default()
+            .iter()
+            .any(|entry| entry.name != row.name);
+        let row_shared = rows
             .iter()
             .any(|other| other.digest == row.digest && other.name != row.name);
+        let shared = row_shared || record_shared;
         return Ok(RemoveReport {
             name: name.clone(),
             digest: row.digest.clone(),
