@@ -13,13 +13,9 @@ use cw_base::Kind;
 use std::fmt;
 use std::path::PathBuf;
 
-/// Where a bad record sits in the database: its record's id when it is a
-/// valid one, otherwise the row's raw id.
+/// Where a bad record sits in the database, identified by its row's key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordLocator {
-    /// The row's id is not a valid id of its record; identified by the raw
-    /// value.
-    Row(i64),
     /// The row's key, as text: a tool's name, for a row keyed on it.
     Key(String),
 }
@@ -27,7 +23,6 @@ pub enum RecordLocator {
 impl fmt::Display for RecordLocator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Row(row) => write!(f, "row {row}"),
             Self::Key(key) => write!(f, "'{key}'"),
         }
     }
@@ -55,7 +50,7 @@ pub enum BadRecordReason {
 pub struct BadRecord {
     /// The database holding the record.
     pub path: PathBuf,
-    /// The record's id, or the row's raw id when that is not one.
+    /// The record the row holds, identified by its key.
     pub locator: RecordLocator,
     /// Why the record was rejected.
     pub reason: BadRecordReason,

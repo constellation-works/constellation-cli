@@ -51,8 +51,9 @@ impl Store {
     }
 
     /// Override how long a writer waits for another connection.
+    #[cfg(test)]
     #[must_use]
-    pub fn with_lock_wait(mut self, wait: Duration) -> Self {
+    pub(crate) fn with_lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = wait;
         self
     }
