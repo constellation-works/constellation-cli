@@ -4,7 +4,6 @@
 //! Hub's manifest and `INDEX.md`.
 
 use super::book::Book;
-use super::file::IndexMissing;
 use super::setup::hub_manifest;
 use super::{Error, FileReport, RemoveReport, Role, file};
 use crate::composition::Ctx;
@@ -83,14 +82,13 @@ pub(crate) fn remove(
             let mut found = hub_manifest(host, &book, hub)?;
             let before = found.nodes.len();
             file::drop_node(&mut found.nodes, &row.id);
-            if found.nodes.len() != before {
-                files.push(file::write(host, &hub.path, &found, dry_run)?);
-                if let Some(index) =
-                    file::sync_index(host, &hub.path, &found, IndexMissing::Leave, dry_run)?
-                {
-                    files.push(index);
-                }
-            }
+            files.extend(file::write_hub(
+                host,
+                &hub.path,
+                &found,
+                file::HubWrite::Changed(found.nodes.len() != before),
+                dry_run,
+            )?);
         }
     }
     Ok(report(role, &row, forgotten, files, dry_run))
