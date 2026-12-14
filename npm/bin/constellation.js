@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 
 const PKG_ROOT = path.resolve(__dirname, '..');
@@ -28,15 +28,6 @@ function fail(message, status = 1) {
 // cancelled this wrapper, if any.
 let current = null;
 let cancelledBy = null;
-
-// Signal a whole process group. A group that is already gone is not an error.
-function signalGroup(pgid, signal) {
-  try {
-    process.kill(-pgid, signal);
-  } catch (err) {
-    if (err.code !== 'ESRCH') throw err;
-  }
-}
 
 // The group leader the wrapper actually spawns. It runs the job as its own
 // child inside the leader's group and reports on fd 3, a pipe the job and its
@@ -94,6 +85,94 @@ function signalGroup(pgid, signal) {
   }
 }
 
+// The process table as {pid, ppid, pgid} entries, or [] when it cannot be read.
+function processTable() {
+  try {
+    if (fs.existsSync('/proc/self/stat')) {
+      const table = [];
+      for (const name of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(name)) continue;
+        try {
+          // "pid (comm) state ppid pgrp ...": comm may hold spaces and parentheses.
+          const stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
+          const [, ppid, pgid] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+          table.push({ pid: Number(name), ppid: Number(ppid), pgid: Number(pgid) });
+        } catch {
+          // The process ended while the table was read.
+        }
+      }
+      return table;
+    }
+    const listing = execFileSync('/bin/ps', ['-Ao', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 2000 });
+    return listing
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).map(Number))
+      .filter((fields) => fields.length === 3 && fields.every(Number.isInteger))
+      .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+  } catch {
+    return [];
+  }
+}
+
+// The native CLI runs its own work in subordinate process groups (cw-supervise
+// gives each subprocess a new group), which a signal to the leader's group does
+// not reach. Find what the job owns outside that group: every descendant of a
+// member of the group whose group differs. A subordinate group whose leader is
+// itself a descendant is one target; any other descendant is a target on its
+// own, so a group id is only signalled when this tree provably created it.
+// Descendants are found through their parents, so this must run while the job
+// is still alive; a process already orphaned can no longer be attributed.
+function subordinateTargets(rootPgid) {
+  const table = processTable();
+  const childrenOf = new Map();
+  for (const entry of table) {
+    if (!childrenOf.has(entry.ppid)) childrenOf.set(entry.ppid, []);
+    childrenOf.get(entry.ppid).push(entry);
+  }
+  const owned = new Map();
+  const pending = table.filter((entry) => entry.pgid === rootPgid);
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    if (owned.has(entry.pid)) continue;
+    owned.set(entry.pid, entry);
+    pending.push(...(childrenOf.get(entry.pid) || []));
+  }
+  const targets = [];
+  const groups = new Set();
+  for (const entry of owned.values()) {
+    if (entry.pgid === rootPgid || entry.pid <= 1) continue;
+    if (owned.has(entry.pgid) && entry.pgid > 1) {
+      if (!groups.has(entry.pgid)) targets.push({ group: entry.pgid });
+      groups.add(entry.pgid);
+    } else {
+      targets.push({ pid: entry.pid });
+    }
+  }
+  return targets;
+}
+
+// SIGKILL a job's group together with everything it owns in subordinate
+// groups. The subordinate groups go first, while the job still lives to own
+// them; the job's group, including the unreaped leader, goes last.
+function killJob(pgid, subordinates) {
+  if (subordinates) {
+    for (const target of subordinateTargets(pgid)) {
+      if (target.group) signalGroup(target.group, 'SIGKILL');
+      else signalPid(target.pid, 'SIGKILL');
+    }
+  }
+  signalGroup(pgid, 'SIGKILL');
+}
+
+// Signal one process. A process that is already gone is not an error.
+function signalPid(pid, signal) {
+  try {
+    process.kill(pid, signal);
+  } catch (err) {
+    if (err.code !== 'ESRCH') throw err;
+  }
+}
+
 // Run a job inside a process group led by a leader this wrapper spawned, so the
 // job and everything it starts can be signalled as one unit. Resolves once the
 // leader is reaped, after the group was swept while the leader was still alive,
@@ -113,13 +192,21 @@ function supervise(command, args) {
       outcome: null, // how the job ended, as the leader reported it
       drained: false, // nothing but the leader holds the group any more
       cancelling: false,
+      swept: false,
       killTimer: null,
     };
 
-    // SIGKILL the group, which includes the unreaped leader. A no-op once the
-    // leader is gone.
+    // SIGKILL the group, which includes the unreaped leader, and on
+    // cancellation also what the job owns in subordinate groups: the job may
+    // be killed before its own cleanup has ended them. A no-op once the leader
+    // is gone.
     const sweep = () => {
-      if (!job.exited && child.pid !== undefined) signalGroup(child.pid, 'SIGKILL');
+      // The outcome, pipe EOF and close can all arrive before child exit.
+      // A second SIGKILL can hit an already dying group (EPERM on macOS).
+      if (job.swept || job.exited || child.pid === undefined) return;
+      job.swept = true;
+      clearTimeout(job.killTimer);
+      killJob(child.pid, job.cancelling);
     };
     // Once the job has ended: sweep at once, or on cancellation wait for the
     // rest of the group to leave within the grace period.
@@ -128,7 +215,7 @@ function supervise(command, args) {
     };
 
     job.cancel = (signal) => {
-      if (job.exited || child.pid === undefined) return;
+      if (job.swept || job.exited || child.pid === undefined) return;
       if (job.cancelling) {
         sweep(); // a second signal escalates at once
         return;
@@ -143,7 +230,7 @@ function supervise(command, args) {
     const onLine = (line) => {
       if (line === 'ready') {
         job.ready = true;
-        if (job.held) signalGroup(child.pid, job.held);
+        if (!job.swept && job.held) signalGroup(child.pid, job.held);
         job.held = null;
         return;
       }
@@ -208,7 +295,7 @@ for (const signal of FORWARDED) {
 
 // Last resort when the wrapper dies before reaping its child.
 process.on('exit', () => {
-  if (current && !current.exited) signalGroup(current.child.pid, 'SIGKILL');
+  if (current && !current.exited) killJob(current.child.pid, current.cancelling);
 });
 
 // End the wrapper the way the child ended: by the same signal, or its code.
