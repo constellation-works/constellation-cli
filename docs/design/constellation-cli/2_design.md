@@ -857,9 +857,9 @@ An author checks a catalog before publishing with `constellation catalog add <na
       "id": "cws_01JF4T7Q2M8XK3V9B6N5RDWHPA", "name": "workshop", "state": "pending",
       "identified": true, "operational": false, "division": "studio",
       "checks": [
-        {"check": "path", "ok": true},
-        {"check": "identity", "ok": true},
-        {"check": "manifest", "ok": true},
+        {"check": "path", "ok": true, "detail": null},
+        {"check": "identity", "ok": true, "detail": null},
+        {"check": "manifest", "ok": true, "detail": null},
         {"check": "orbit", "ok": false, "detail": "orbit workspace init exited 1: base branch main does not exist"}
       ],
       "nodes": []

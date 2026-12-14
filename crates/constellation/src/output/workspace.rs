@@ -282,8 +282,7 @@ pub(crate) struct CheckPayload {
     pub(crate) check: String,
     /// Whether it passes.
     pub(crate) ok: bool,
-    /// Why it fails.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Why it fails; `null` when it passes (STD-01 R11).
     pub(crate) detail: Option<String>,
 }
 

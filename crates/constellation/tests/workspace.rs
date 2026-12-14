@@ -211,6 +211,27 @@ fn hub_init_makes_a_ready_hub_and_running_it_twice_changes_nothing() {
     );
 }
 
+/// A passing check carries `"detail": null` rather than omitting the key
+/// (STD-01 R11): a consumer reads the same keys on every check.
+#[test]
+fn a_passing_check_serializes_a_null_detail() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    let shown = world.ok(&["hub", "show", "workshop"]);
+    let checks = shown["checks"].as_array().unwrap();
+    let path = checks
+        .iter()
+        .find(|check| check["check"] == "path")
+        .expect("a path check");
+    assert_eq!(path["ok"], true, "{path}");
+    let fields = path.as_object().unwrap();
+    assert!(
+        fields.contains_key("detail"),
+        "a passing check omitted detail: {path}"
+    );
+    assert!(path["detail"].is_null(), "{path}");
+}
+
 #[test]
 fn dry_run_reports_identified_only_when_registered() {
     let world = World::new();
