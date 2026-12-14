@@ -19,8 +19,15 @@ gates on Node.js 26.14.0 (the package itself requires Node.js 18 or later).
 
 ## Required checks
 
-A pull request targets `agent-main` and must pass `make ci` on Linux and
-macOS in CI. Before handing a change over, run at least:
+A pull request targets `agent-main` and must pass CI. CI runs two separate
+jobs, `ci (ubuntu-latest)` and `ci (macos-latest)`. The Linux job always runs
+on an eligible open pull request; the macOS job runs as well unless the
+`changes` classifier reports the diff `portable=true`. Only a fully portable
+diff skips macOS: Markdown docs, or pure core-module and test Rust with no
+risky path or content tokens (OS names, processes, filesystem access,
+`unsafe`, and the rest of the classifier's list) on either side of the diff.
+Any other change, and any classification uncertainty, keeps macOS coverage.
+Before handing a change over, run at least:
 
 ```sh
 make ci-fast          # formatting, structure and source style, docs and standards
@@ -32,10 +39,11 @@ bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"  # packed install sm
 make ci               # run all gates
 ```
 
-Both CI jobs in the Linux and macOS matrix run `make ci` followed by the
-npm wrapper tests (`npm test --prefix npm`) and the packed install smoke
-check (`bash scripts/smoke-npm.sh`), so run all three locally before handing
-a change over.
+Each selected CI job runs the same checks: `make ci` followed by the npm
+wrapper tests (`npm test --prefix npm`) and the packed install smoke check
+(`bash scripts/smoke-npm.sh`), so run all three locally before handing a
+change over. A documentation-only Markdown diff therefore needs only the
+Linux job, while a native-sensitive diff needs both Linux and macOS.
 
 After an intended help or output change, run `make goldens UPDATE=1`
 and review the diff. After a design stage or next step changes, run
