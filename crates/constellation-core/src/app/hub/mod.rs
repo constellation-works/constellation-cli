@@ -784,15 +784,20 @@ pub enum Error {
         role: &'static str,
     },
     /// Orbit is installed but its first run has not happened.
-    #[error("Orbit is installed but not initialised, and a {role} needs it to operate")]
+    #[error(
+        "Orbit is installed but not initialised, and a {role} needs it to operate; \
+         run `{init}`"
+    )]
     OrbitNotReady {
         /// Hub or node.
         role: &'static str,
+        /// The command that sets Orbit up, on the registry this run binds in.
+        init: String,
     },
     /// Orbit uses the name at another path.
     #[error(
-        "Orbit already has a workspace named {name} at {path}; run `orbit \
-         workspace init --name <other>` in {} and run this again to adopt it",
+        "Orbit already has a workspace named {name} at {path}; run `{init}` in {} \
+         and run this again to adopt it",
         here.display()
     )]
     OrbitNameTaken {
@@ -800,6 +805,9 @@ pub enum Error {
         name: String,
         /// Where Orbit's workspace of that name sits.
         path: String,
+        /// The command that makes the workspace under another name, on the
+        /// registry this run binds in.
+        init: String,
         /// The directory being bound.
         here: PathBuf,
     },

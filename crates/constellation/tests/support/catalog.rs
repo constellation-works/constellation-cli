@@ -47,15 +47,21 @@ exit 127
 /// in `plugins.json` and the workspaces it made in `workspaces.tsv` beside
 /// its log, fails `workspace init` while a `fail-init` file is there, and
 /// records every call in `calls.log` and the `ORBIT_ROOT` it ran with in
-/// `roots.log` (neither records `--version`).
+/// `roots.log` (neither records `--version`). `[--root <dir>] init` sets the
+/// root up by writing its `config.toml`.
 const ORBIT: &str = r#"#!/bin/sh
 state='@STATE@'
 printf '%s\n' "$*" >> "$state/calls.log"
 case "$1" in
   --version) echo "orbit @VERSION@"; echo "commit test"; exit 0 ;;
 esac
+# Orbit's own `--root <dir>` overrides `ORBIT_ROOT`, as the real one does.
+if [ "$1" = '--root' ]; then ORBIT_ROOT="$2"; export ORBIT_ROOT; shift 2; fi
 printf '%s\n' "${ORBIT_ROOT-unset}" >> "$state/roots.log"
 case "$1 $2" in
+  "init "*)
+    root="${ORBIT_ROOT:-$HOME/.orbit}"
+    mkdir -p "$root" && : > "$root/config.toml" ;;
   "plugin list")
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
   "plugin add")

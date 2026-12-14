@@ -183,10 +183,13 @@ pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
 }
 
 /// The command that does a tool's workspace step, for the user.
-pub(super) fn tool_command(tool: Tool, path: &Path, update: &str) -> String {
+///
+/// `orbit_mcp` is Orbit's `workspace init --mcp` as it reaches the registry
+/// the run selects.
+pub(super) fn tool_command(tool: Tool, path: &Path, update: &str, orbit_mcp: &str) -> String {
     let place = shell_quote(&path.display().to_string());
     match tool {
-        Tool::Orbit => format!("orbit workspace init --mcp    # in {place}"),
+        Tool::Orbit => format!("{orbit_mcp}    # in {place}"),
         Tool::Scribe => format!("scribe init --provider <claude-code|codex> --target {place}"),
         Tool::Canon => format!(
             "canon adopt <ids> --canon-url <url>    # in {place}, then canon sync and canon check"

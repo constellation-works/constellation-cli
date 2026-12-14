@@ -167,13 +167,7 @@ pub(crate) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
         return Ok(machine.dir(&ORBIT_ROOT));
     }
     let home = machine.home();
-    // Lexical spelling only: drop trailing separators and `.` so the final
-    // link check sees the same name for every spelling of one directory.
-    let root: PathBuf = machine
-        .set_dir(&ORBIT_ROOT)
-        .map_or_else(|| home.join("orbit"), Path::to_path_buf)
-        .components()
-        .collect();
+    let root = scoped_root(host);
     let outside = || Error::OrbitOutsideScope {
         root: root.clone(),
         scope: home.to_path_buf(),
@@ -202,6 +196,21 @@ pub(crate) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
         });
     }
     Ok(Some(root))
+}
+
+/// The registry a scoped run gives Orbit, as spelled and unchecked: an
+/// `ORBIT_ROOT` the run was given, else `<home>/orbit`. Lexical spelling
+/// only: trailing separators and `.` are dropped so the link check sees the
+/// same name for every spelling of one directory. For a command shown to
+/// the user; a call to Orbit uses [`orbit_root`], which refuses a root that
+/// leaves the scope.
+pub(crate) fn scoped_root(host: &Host) -> PathBuf {
+    let machine = host.machine();
+    machine
+        .set_dir(&ORBIT_ROOT)
+        .map_or_else(|| machine.home().join("orbit"), Path::to_path_buf)
+        .components()
+        .collect()
 }
 
 /// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
