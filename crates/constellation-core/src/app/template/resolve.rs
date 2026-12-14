@@ -7,7 +7,7 @@ use constellation_store::contract::{
 };
 use constellation_store::digest::{self, TOOL_OWNED};
 use constellation_store::manifest::{self, MANIFEST_LIMIT, TEMPLATE_MANIFEST_FILE};
-use constellation_store::tree::{Walked, WalkedKind};
+use constellation_store::tree::{TreeFile, WalkedKind};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -141,79 +141,50 @@ pub(crate) fn resolve(host: &Host, name: &str, kind: TemplateKind) -> Result<Res
 
 /// The built-in template `found`.
 pub(super) fn open_builtin(found: &Builtin) -> Result<Resolved, cw_base::Error> {
-    let mut entries = Vec::new();
     let mut manifest = TemplateManifest::default();
+    let mut files = Vec::new();
+    let mut dirs = BTreeSet::new();
     for item in found.items {
         match item {
-            Item::Dir(path) => entries.push(Entry::Dir((*path).to_owned())),
-            Item::File(path, text) if *path == TEMPLATE_MANIFEST_FILE => {
-                manifest = manifest::parse_template_manifest(Path::new(path), text.as_bytes())?;
+            Item::Dir(path) => {
+                dirs.insert((*path).to_owned());
             }
-            Item::File(path, text) => entries.push(Entry::File {
-                path: (*path).to_owned(),
-                bytes: text.as_bytes().to_vec(),
-                executable: false,
+            Item::File(path, text) => {
+                if *path == TEMPLATE_MANIFEST_FILE {
+                    manifest = manifest::parse_template_manifest(Path::new(path), text.as_bytes())?;
+                }
+                files.push(TreeFile {
+                    path: (*path).to_owned(),
+                    bytes: text.as_bytes().to_vec(),
+                    executable: false,
+                });
+            }
+        }
+    }
+    let explicit: Vec<&str> = dirs.iter().map(String::as_str).collect();
+    let digest = digest::of_files(&files, &explicit);
+    dirs.extend(digest::implied_dirs(
+        files.iter().map(|file| file.path.as_str()),
+    ));
+    let mut entries: Vec<Entry> = dirs.into_iter().map(Entry::Dir).collect();
+    entries.extend(
+        files
+            .into_iter()
+            .filter(|file| file.path != TEMPLATE_MANIFEST_FILE)
+            .map(|file| Entry::File {
+                path: file.path,
+                bytes: file.bytes,
+                executable: file.executable,
             }),
-        }
-    }
-    let mut dirs = BTreeSet::new();
-    for entry in &entries {
-        if let Entry::File { path, .. } = entry {
-            let mut parent = Path::new(path).parent();
-            while let Some(dir) = parent.filter(|dir| !dir.as_os_str().is_empty()) {
-                dirs.insert(dir.to_string_lossy().into_owned());
-                parent = dir.parent();
-            }
-        }
-    }
-    for dir in dirs {
-        if !entries.contains(&Entry::Dir(dir.clone())) {
-            entries.push(Entry::Dir(dir));
-        }
-    }
+    );
     entries.sort_by(|left, right| entry_path(left).cmp(entry_path(right)));
     Ok(Resolved {
         name: found.name.to_owned(),
         kind: found.kind,
-        digest: builtin_digest(found),
+        digest,
         manifest,
         entries,
     })
-}
-
-/// The digest of a built-in template: the digest its tree would have on
-/// disk, manifest included.
-pub(super) fn builtin_digest(found: &Builtin) -> Digest {
-    let mut walked = Vec::new();
-    let mut dirs = BTreeSet::new();
-    for item in found.items {
-        let path = match item {
-            Item::Dir(path) => {
-                dirs.insert((*path).to_owned());
-                continue;
-            }
-            Item::File(path, text) => {
-                walked.push(Walked {
-                    path: (*path).to_owned(),
-                    kind: WalkedKind::File {
-                        executable: false,
-                        sha256: digest::sha256(text.as_bytes()),
-                    },
-                });
-                *path
-            }
-        };
-        let mut parent = Path::new(path).parent();
-        while let Some(dir) = parent.filter(|dir| !dir.as_os_str().is_empty()) {
-            dirs.insert(dir.to_string_lossy().into_owned());
-            parent = dir.parent();
-        }
-    }
-    walked.extend(dirs.into_iter().map(|path| Walked {
-        path,
-        kind: WalkedKind::Dir,
-    }));
-    digest::of_entries(walked)
 }
 
 /// A registered template's snapshot, hashed again before it is read.

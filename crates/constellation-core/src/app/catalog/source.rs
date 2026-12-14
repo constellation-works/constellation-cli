@@ -6,9 +6,8 @@
 use constellation_store::catalog::PLUGIN_ROOT;
 use constellation_store::contract::Digest;
 use constellation_store::digest;
-use constellation_store::tree::{TreeFile, Walked, WalkedKind};
+use constellation_store::tree::TreeFile;
 use constellation_system::{StoredFile, StoredKind};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::Error;
@@ -66,7 +65,7 @@ pub fn fetch(host: &Host, objects: &Path, source: &str, revision: &str) -> Resul
         .repository()
         .files(objects, revision, PLUGIN_ROOT, FILE_LIMIT)?;
     let files = plugin_files(source, stored)?;
-    let digest = digest_of(&files);
+    let digest = digest::of_files(&files, &[]);
     Ok(Source {
         revision: fetched,
         files,
@@ -103,37 +102,4 @@ fn plugin_files(source: &str, stored: Vec<StoredFile>) -> Result<Vec<TreeFile>, 
             ))),
         })
         .collect()
-}
-
-/// The tree digest of `files` written under an empty root: each file, and
-/// each directory its path implies.
-#[must_use]
-pub fn digest_of(files: &[TreeFile]) -> Digest {
-    let mut dirs = BTreeSet::new();
-    let mut entries = Vec::new();
-    for file in files {
-        let mut prefix = String::new();
-        let parts: Vec<&str> = file.path.split('/').collect();
-        if let Some((_name, parents)) = parts.split_last() {
-            for part in parents {
-                if !prefix.is_empty() {
-                    prefix.push('/');
-                }
-                prefix.push_str(part);
-                dirs.insert(prefix.clone());
-            }
-        }
-        entries.push(Walked {
-            path: file.path.clone(),
-            kind: WalkedKind::File {
-                executable: file.executable,
-                sha256: digest::sha256(&file.bytes),
-            },
-        });
-    }
-    entries.extend(dirs.into_iter().map(|path| Walked {
-        path,
-        kind: WalkedKind::Dir,
-    }));
-    digest::of_entries(entries)
 }

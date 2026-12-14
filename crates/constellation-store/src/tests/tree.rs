@@ -80,6 +80,48 @@ fn the_tree_digest_matches_its_documented_encoding() {
 }
 
 #[test]
+fn an_in_memory_digest_equals_the_tree_digest_of_the_same_files_on_disk() {
+    use crate::tree::TreeFile;
+    let files = [
+        TreeFile {
+            path: String::from("a/b/c.txt"),
+            bytes: b"hello\n".to_vec(),
+            executable: false,
+        },
+        TreeFile {
+            path: String::from("bin/run"),
+            bytes: b"#!/bin/sh\n".to_vec(),
+            executable: true,
+        },
+        TreeFile {
+            path: String::from("top.txt"),
+            bytes: Vec::new(),
+            executable: false,
+        },
+    ];
+    let temp = temp();
+    let root = temp.path().join("tree");
+    tree::materialize(&root, &files).unwrap();
+    fs::create_dir_all(root.join("empty/inner")).unwrap();
+    let on_disk = digest::tree(&root, &[]).unwrap().digest;
+    assert_eq!(digest::of_files(&files, &["empty", "empty/inner"]), on_disk);
+    assert_ne!(
+        digest::of_files(&files, &[]),
+        on_disk,
+        "an explicit empty directory is part of the digest"
+    );
+    // A repeated directory, explicit or implied, is listed once.
+    assert_eq!(
+        digest::of_files(&files, &["a", "empty", "empty/inner", "empty"]),
+        on_disk
+    );
+    assert_eq!(
+        digest::implied_dirs(["a/b/c.txt", "a/x", "top.txt"]),
+        ["a", "a/b"].into_iter().map(String::from).collect()
+    );
+}
+
+#[test]
 fn bytes_digest_is_sha256() {
     assert_eq!(
         digest::bytes(b"").to_string(),
