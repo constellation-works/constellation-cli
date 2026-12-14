@@ -495,3 +495,68 @@ fn a_dry_run_install_writes_nothing() {
     assert!(!world.home.join("registry.db").exists());
     assert_eq!(world.downloads(), 0);
 }
+
+#[test]
+fn mutations_wait_for_the_tool_lock_before_touching_installed_state() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    for command in [
+        Command::Install {
+            tool: Tool::Orbit,
+            version: Some(Version::from_str("0.61.0").unwrap()),
+            dry_run: false,
+        },
+        Command::Upgrade {
+            target: Target::One(Tool::Orbit),
+            confirm: false,
+            dry_run: false,
+        },
+        Command::Upgrade {
+            target: Target::All,
+            confirm: true,
+            dry_run: false,
+        },
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    ] {
+        let world = World::new();
+        world.publish("0.60.0");
+        install(&world, Some("0.60.0")).unwrap();
+        world.publish("0.61.0");
+        world.server.lock().unwrap().latest = String::from("0.61.0");
+        let before_tree = world.fakes.tree.describe();
+        let before_rows = world.rows();
+        let guard = cw_fs::Lock::acquire(
+            &world.home.join("tool-orbit.lock"),
+            "test holder",
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        std::thread::scope(|scope| {
+            let (started_tx, started_rx) = mpsc::channel();
+            let (done_tx, done_rx) = mpsc::channel();
+            let world_ref = &world;
+            scope.spawn(move || {
+                started_tx.send(()).unwrap();
+                done_tx.send(run(world_ref, command)).unwrap();
+            });
+            started_rx.recv().unwrap();
+            let premature = done_rx.recv_timeout(Duration::from_millis(300));
+            assert_eq!(world.fakes.tree.describe(), before_tree);
+            assert_eq!(world.rows(), before_rows);
+            drop(guard);
+            assert!(
+                premature.is_err(),
+                "mutation completed while the lock was held"
+            );
+            done_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+        });
+    }
+}

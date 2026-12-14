@@ -25,7 +25,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::contract::CatalogName;
+use crate::contract::{CatalogName, Tool};
 use crate::driver::sqlite::{self, STORE_FILE};
 use crate::error::{Error, Result};
 use crate::repository::{self, Snapshot, Tx};
@@ -45,6 +45,12 @@ pub struct CatalogPluginGuard {
 /// A guard owning one catalog's fetched object store across processes.
 #[derive(Debug)]
 pub struct CatalogObjectGuard {
+    _lock: cw_fs::Lock,
+}
+
+/// A guard serializing changes to one managed tool.
+#[derive(Debug)]
+pub struct ToolGuard {
     _lock: cw_fs::Lock,
 }
 
@@ -119,6 +125,24 @@ impl Store {
         )
         .map_err(Error::from)?;
         Ok(CatalogObjectGuard { _lock: lock })
+    }
+
+    /// Serialize changes to one managed tool, before reading its state and
+    /// until its files and registry record are settled. The lock is outside
+    /// the removable tool directory and is acquired before registry writes.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unsafe store or a lock that cannot be acquired in time.
+    pub fn tool_guard(&self, tool: Tool) -> std::result::Result<ToolGuard, cw_base::Error> {
+        self.prepare_root()?;
+        let lock = cw_fs::Lock::acquire(
+            &self.root.join(format!("tool-{}.lock", tool.name())),
+            &format!("tool {} mutation", tool.name()),
+            self.lock_wait,
+        )
+        .map_err(Error::from)?;
+        Ok(ToolGuard { _lock: lock })
     }
 
     /// The database, `<root>/registry.db`. Public for the apps, which name it

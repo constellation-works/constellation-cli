@@ -50,6 +50,11 @@ pub(super) fn upgrade(
 
 /// One named tool: it must be a managed install, unaltered.
 fn upgrade_one(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeItem, Error> {
+    let _guard = super::mutation_guard(ctx, tool, mode)?;
+    upgrade_one_locked(ctx, tool, mode)
+}
+
+fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeItem, Error> {
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     let target = install::manageable(host, &recipe)?;
@@ -91,6 +96,7 @@ fn upgrade_one(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeItem, Err
 /// One tool of `--all`: a managed one is upgraded or planned; an external,
 /// absent or unmanageable one is listed and skipped.
 fn plan_or_apply_all(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeItem, Error> {
+    let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     let status = super::probe::probe(host, tool)?;
@@ -105,7 +111,7 @@ fn plan_or_apply_all(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIte
         };
         return Ok(item(tool, version, None, action));
     }
-    upgrade_one(ctx, tool, mode)
+    upgrade_one_locked(ctx, tool, mode)
 }
 
 /// An item with no follow-ups.
