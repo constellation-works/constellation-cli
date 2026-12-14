@@ -848,19 +848,9 @@ fn an_unreadable_journal_after_inspection_still_fails_the_create() {
     let path = temp.path().join("template.md");
     let bytes = b"complete template contents\n";
 
-    // Directory permissions do not bind root, so this case needs a non-root user.
-    let hook_journal = journal.clone();
-    tree::BEFORE_JOURNAL_LIST.with(|hook| {
-        *hook.borrow_mut() = Some(Box::new(move || {
-            fs::set_permissions(&hook_journal, fs::Permissions::from_mode(0o000)).unwrap();
-        }));
-    });
-
-    let result = tree::create_shared(&path, bytes, false, &journal);
-    fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
-    let Err(err) = result else {
-        panic!("a journal without read permission was listed; run the test as a non-root user");
-    };
+    // Inject the listing error at the filesystem boundary, independently of host privileges.
+    tree::JOURNAL_LIST_DENIED.with(|failure| failure.set(true));
+    let err = tree::create_shared(&path, bytes, false, &journal).unwrap_err();
     assert_eq!(
         journal_listing_kind(&err),
         Some(io::ErrorKind::PermissionDenied)
