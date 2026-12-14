@@ -57,6 +57,25 @@ test('stdin and stdout pass through to the native binary', async (t) => {
   assert.equal((await child).stdout, '{"version":1}\n');
 });
 
+test('native exit and pipe drain trigger only one group sweep', async (t) => {
+  const { root, binary } = fixtureBinary(t, 'exit 0');
+  const probe = path.join(root, 'observe.cjs');
+  // Observe actual signals in the wrapper only. Linux may otherwise accept
+  // repeated signals to an exiting group that macOS rejects with EPERM.
+  fs.writeFileSync(probe, `
+    const kill = process.kill.bind(process);
+    process.kill = (pid, signal) => {
+      if (pid < 0 && signal === 'SIGKILL') process.stderr.write('sweep\\n');
+      return kill(pid, signal);
+    };
+  `);
+  const { stderr } = await promisify(execFile)(process.execPath, ['-r', probe, WRAPPER], {
+    env: childEnv(t, { CONSTELLATION_BINARY: binary }),
+    timeout: 15000,
+  });
+  assert.equal(stderr, 'sweep\n');
+});
+
 test('the native exit status is the wrapper exit status', async (t) => {
   const { binary } = fixtureBinary(t, 'echo out; echo err >&2; exit "$1"');
   for (const code of [0, 1, 2, 64, 127]) {
