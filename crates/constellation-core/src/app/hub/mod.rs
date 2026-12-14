@@ -761,16 +761,12 @@ pub enum Error {
     ToolAbsent {
         /// The tool.
         tool: Tool,
-        /// The command that installs it.
-        hint: String,
     },
     /// Orbit is not installed.
     #[error("Orbit is not installed, and a {role} needs it to operate")]
     OrbitAbsent {
         /// Hub or node.
         role: &'static str,
-        /// The command that installs it.
-        hint: String,
     },
     /// Orbit is installed but its first run has not happened.
     #[error("Orbit is installed but not initialised, and a {role} needs it to operate")]
