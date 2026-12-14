@@ -43,18 +43,25 @@ pub(super) fn remove(
         #[cfg(feature = "test-support")]
         host.catalog_write_checkpoint();
         host.store().write(|tx| {
-            let current = tx.catalogs().get(name)?.ok_or_else(|| Error::Unknown {
-                name: name.clone(),
-                known: Vec::new(),
-            })?;
+            let Some(current) = tx.catalogs().get(name)? else {
+                let mut known = vec![CatalogName::official().to_string()];
+                known.extend(
+                    tx.catalogs()
+                        .all()?
+                        .into_iter()
+                        .filter(|row| !row.name.is_official())
+                        .map(|row| row.name.to_string()),
+                );
+                return Err(Error::Unknown {
+                    name: name.clone(),
+                    known,
+                }
+                .into());
+            };
             if rule::git_url(&current.url) != rule::git_url(&status.url)
                 || Some(current.added_at) != status.added_at
             {
-                return Err(Error::Exists {
-                    name: name.clone(),
-                    url: current.url,
-                }
-                .into());
+                return Err(Error::Changed { name: name.clone() }.into());
             }
             let plugins: Vec<String> = tx
                 .plugin_installs()

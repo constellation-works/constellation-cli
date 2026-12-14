@@ -301,6 +301,14 @@ pub enum Error {
         /// Its address.
         url: String,
     },
+    /// The catalog changed while the operation was in progress.
+    #[error(
+        "catalog {name} changed during the operation; run `constellation catalog show {name}` and retry"
+    )]
+    Changed {
+        /// The catalog whose state changed.
+        name: CatalogName,
+    },
     /// No catalog has that name.
     #[error("no catalog is named {name}; known: {}", known.join(", "))]
     Unknown {
@@ -378,6 +386,7 @@ impl Error {
             Self::UrlInvalid { .. } => "catalog_url_invalid",
             Self::Exists { .. } => "catalog_exists",
             Self::Unknown { .. } => "catalog_unknown",
+            Self::Changed { .. } => "catalog_changed",
             Self::NotFetched { .. } => "catalog_not_fetched",
             Self::Invalid { .. } => "catalog_invalid",
             Self::FetchFailed { .. } => "catalog_fetch_failed",
@@ -396,6 +405,7 @@ impl Error {
         match self {
             Self::NameReserved
             | Self::Exists { .. }
+            | Self::Changed { .. }
             | Self::Invalid { .. }
             | Self::Builtin
             | Self::InUse { .. }

@@ -585,3 +585,116 @@ fn unused_catalog_can_be_removed() {
             .is_none()
     );
 }
+
+#[test]
+fn concurrent_first_official_fetch_reports_retryable_change() {
+    let world = World::new();
+    let url = catalog::rule::OFFICIAL_URL;
+    world.fakes.repository.publish(
+        url,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"official\"\nowner = \"Official\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    world.runtime.state().before_catalog_write(|store| {
+        let row = constellation_store::contract::Catalog {
+            name: CatalogName::official(),
+            url: catalog::rule::OFFICIAL_URL.into(),
+            origin: constellation_store::contract::CatalogOrigin::Official,
+            revision: None,
+            added_at: time::OffsetDateTime::UNIX_EPOCH,
+            fetched_at: None,
+        };
+        store.write(|tx| tx.catalogs().put(&row)).unwrap();
+    });
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: Some(CatalogName::official()),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_changed");
+    assert!(error.to_string().contains("retry"));
+    assert!(!error.to_string().contains("remove"));
+}
+
+#[test]
+fn same_address_replacement_is_preserved_by_fetch_and_remove() {
+    for remove in [false, true] {
+        let world = World::new();
+        publish_catalog(&world);
+        add(&world, false);
+        world.runtime.state().before_catalog_write(|store| {
+            store
+                .write(|tx| {
+                    let mut row = tx.catalogs().get(&"acme".parse().unwrap())?.unwrap();
+                    row.added_at = time::OffsetDateTime::UNIX_EPOCH;
+                    tx.catalogs().put(&row)
+                })
+                .unwrap();
+        });
+        let command = if remove {
+            catalog::Command::Remove {
+                name: "acme".parse().unwrap(),
+                confirm: true,
+                dry_run: false,
+            }
+        } else {
+            catalog::Command::Fetch {
+                name: Some("acme".parse().unwrap()),
+                dry_run: false,
+            }
+        };
+        let error = catalog::exec(&world.runtime, &World::origin(), command)
+            .settle()
+            .0
+            .unwrap_err();
+        assert_eq!(error.code(), "catalog_changed");
+        assert!(error.to_string().contains("retry"));
+        let row = world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.url, URL);
+        assert_eq!(row.added_at, time::OffsetDateTime::UNIX_EPOCH);
+    }
+}
+
+#[test]
+fn removal_that_loses_target_reports_known_catalogs() {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    world.runtime.state().before_catalog_write(|store| {
+        store
+            .write(|tx| tx.catalogs().delete(&"acme".parse().unwrap()).map(|_| ()))
+            .unwrap();
+    });
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Remove {
+            name: "acme".parse().unwrap(),
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_unknown");
+    assert!(error.to_string().contains("official"));
+}
