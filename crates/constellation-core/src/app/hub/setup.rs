@@ -234,6 +234,7 @@ fn run(
         files,
         orbit: bound,
         state,
+        identified: true,
         nodes: Vec::new(),
         next,
         dry_run: false,
@@ -1528,6 +1529,7 @@ fn dry_run(ctx: &Ctx<'_>, plan: &Plan) -> Result<SetupReport, Error> {
             .existing
             .as_ref()
             .map_or(StepState::Pending, |row| row.state),
+        identified: plan.existing.is_some(),
         nodes: Vec::new(),
         next: Vec::new(),
         dry_run: true,

@@ -211,6 +211,36 @@ fn hub_init_makes_a_ready_hub_and_running_it_twice_changes_nothing() {
 }
 
 #[test]
+fn dry_run_reports_identified_only_when_registered() {
+    let world = World::new();
+    let before = world.ok(&["hub", "init", "workshop", "--dry-run"]);
+    assert_eq!(before["identified"], false);
+    assert_eq!(before["dry_run"], true);
+    assert!(
+        !world.path("workshop").exists(),
+        "a dry run wrote the workspace"
+    );
+
+    let done = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(done["identified"], true);
+
+    let after = world.ok(&["hub", "init", "workshop", "--dry-run"]);
+    assert_eq!(after["identified"], true);
+    assert_eq!(after["dry_run"], true);
+    assert_eq!(after["id"], done["id"]);
+    assert_eq!(after["state"], "ready");
+
+    let node_before = world.ok(&["node", "init", "toolkit", "--hub", "workshop", "--dry-run"]);
+    assert_eq!(node_before["identified"], false);
+    let node_done = world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    assert_eq!(node_done["identified"], true);
+    let node_after = world.ok(&["node", "init", "toolkit", "--hub", "workshop", "--dry-run"]);
+    assert_eq!(node_after["identified"], true);
+    assert_eq!(node_after["dry_run"], true);
+    assert_eq!(node_after["id"], node_done["id"]);
+}
+
+#[test]
 fn a_failed_orbit_step_leaves_the_hub_pending_and_a_rerun_finishes_it() {
     let world = World::new();
     fs::write(world.orbit.join("fail-init"), "").unwrap();
