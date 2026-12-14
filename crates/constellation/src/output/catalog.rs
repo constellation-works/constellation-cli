@@ -253,7 +253,7 @@ pub(crate) struct FetchItemPayload {
     pub(crate) from: Option<String>,
     /// The commit after.
     pub(crate) to: Option<String>,
-    /// `fetched`, `unchanged`, `would fetch` or `failed`.
+    /// `fetched`, `unchanged` or `would fetch`.
     pub(crate) result: &'static str,
     /// How many plugins it offers now.
     pub(crate) plugins: Option<usize>,

@@ -225,10 +225,7 @@ pub(crate) fn update(
             .state
             == ToolState::Absent
         {
-            return Err(Error::ToolAbsent {
-                tool,
-                hint: format!("constellation tool install {tool}"),
-            });
+            return Err(Error::ToolAbsent { tool });
         }
         if !tools.contains(&tool) {
             changes.push(change("tool", None, Some(tool.to_string())));

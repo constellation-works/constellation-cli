@@ -248,8 +248,6 @@ pub enum FetchResult {
     Unchanged,
     /// A dry run.
     WouldFetch,
-    /// The fetch or the read failed; what was fetched before is kept.
-    Failed(String),
 }
 
 impl FetchResult {
@@ -260,7 +258,6 @@ impl FetchResult {
             Self::Fetched => "fetched",
             Self::Unchanged => "unchanged",
             Self::WouldFetch => "would fetch",
-            Self::Failed(_) => "failed",
         }
     }
 }

@@ -10,9 +10,9 @@ use std::path::Path;
 
 use super::book::{Book, Extras};
 use super::orbit::{self, Orbit};
-use super::setup::commit_command;
+use super::setup::{commit_command, rerun};
 use super::{
-    Check, Error, HubInfo, NodeInfo, Role, ToolUse, WorkspaceDetail, WorkspaceRef, file, rule,
+    Check, Error, How, HubInfo, NodeInfo, Role, ToolUse, WorkspaceDetail, WorkspaceRef, file, rule,
 };
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
@@ -393,28 +393,21 @@ fn detail(
 
     // Next steps for this workspace.
     if row.state == StepState::Pending {
-        let role = if is_hub { "hub" } else { "node" };
-        let hub_flag = hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name));
-        let args = match row.origin {
-            WorkspaceOrigin::Init => format!(
-                "{role} init {}{hub_flag} --path {}",
-                row.name,
-                shell_quote(&row.path.display().to_string())
-            ),
-            WorkspaceOrigin::Register => {
-                format!(
-                    "{role} register {}{hub_flag}",
-                    shell_quote(&row.path.display().to_string())
-                )
-            }
-        };
+        let (role, how) = (
+            if is_hub { Role::Hub } else { Role::Node },
+            match row.origin {
+                WorkspaceOrigin::Init => How::Init,
+                WorkspaceOrigin::Register => How::Register,
+            },
+        );
+        let command = rerun(host, role, how, &row.name, &row.path, hub);
         let stopped = checks
             .iter()
             .find(|found| !found.ok && found.check == "orbit")
             .map_or("setup", |_| "orbit");
         next.push(Next::new(
             Rank::Workspace,
-            host.machine().command(&args),
+            command,
             format!("{} is identified and stopped at {stopped}", row.name),
         ));
     }
