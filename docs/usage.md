@@ -116,8 +116,18 @@ changes nothing. `--dry-run` lists every file and step and writes nothing.
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
 `register` reads it from there, then from the Hub's manifest, then from the
 registry, and mints one only when none is found, so a fresh clone or a new
-home keeps the same id. `hub register` also registers the nodes its
-manifest lists. A copied directory with the same id is refused until
+home keeps the same id. In the manifest, a node is matched to a directory by
+its `path` when that path resolves inside the Hub to the directory, and
+otherwise by its Git remote. A node with no `path` can be matched by remote
+only. A node whose `path` is refused (absolute, containing `..`, itself a
+link, or resolving outside the Hub or to the Hub itself) is not matched at
+all, by path or by remote.
+
+`hub register` also registers a listed node, but only when its `path`
+resolves inside the Hub to a directory on this machine. A node with no
+`path` is left for `node register <path> --hub <hub>`, which matches it by
+remote. A node with a refused `path` is not registered and gets no id from
+the manifest. A copied directory with the same id is refused until
 `--new-id` gives it one of its own. The workspace's own file wins over
 flags: `register` refuses a flag that disagrees with it.
 
