@@ -353,6 +353,8 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
     assert_eq!(excluded, [".git", ".orbit"]);
     let snapshot = PathBuf::from(registered["snapshot"].as_str().unwrap());
     assert!(!snapshot.join(".git").exists() && !snapshot.join(".orbit").exists());
+    let shown = world.ok(&["template", "show", "studio", "--files"]);
+    assert_eq!(shown["verified"], true);
 
     let made = world.ok(&["hub", "init", "gallery", "--template", "studio"]);
     assert_eq!(made["state"], "ready");
@@ -368,6 +370,40 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
         .collect();
     assert!(next.contains(&String::from("sh scripts/setup.sh gallery")));
 
+    let node_dir = world.path("templates/node");
+    fs::create_dir_all(&node_dir).unwrap();
+    fs::write(
+        node_dir.join("constellation-template.toml"),
+        "schema = 1\nkind = \"node\"\nsummary = \"Studio node\"\nsubstitute = [\"README.md\"]\nnext = []\n",
+    )
+    .unwrap();
+    fs::write(node_dir.join("README.md"), "# {{name}}\n").unwrap();
+    fs::write(node_dir.join("node-only.txt"), "node\n").unwrap();
+    let node_source = node_dir.to_str().unwrap();
+    let node_registered = world.ok(&["template", "register", "studio-node", node_source]);
+    let node_snapshot = PathBuf::from(node_registered["snapshot"].as_str().unwrap());
+    let node_shown = world.ok(&["template", "show", "studio-node", "--files"]);
+    assert_eq!(node_shown["verified"], true);
+    let node = world.ok(&[
+        "node",
+        "init",
+        "toolkit",
+        "--hub",
+        "gallery",
+        "--template",
+        "studio-node",
+    ]);
+    assert_eq!(node["state"], "ready");
+    assert_eq!(
+        read(&world.path("gallery/codebases/toolkit/README.md")),
+        "# toolkit\n"
+    );
+    assert_eq!(
+        world.ok(&["template", "remove", "studio-node", "--confirm"])["snapshot_removed"],
+        true
+    );
+    assert!(!node_snapshot.exists());
+
     let readme = snapshot.join("README.md");
     fs::set_permissions(&readme, fs::Permissions::from_mode(0o644)).unwrap();
     fs::write(&readme, "# edited\n").unwrap();
@@ -379,6 +415,11 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
     let refreshed = world.ok(&["template", "register", "studio", source, "--refresh"]);
     assert_eq!(refreshed["digest"], registered["digest"]);
     world.ok(&["hub", "init", "other", "--template", "studio"]);
+    assert_eq!(
+        world.ok(&["template", "remove", "studio", "--confirm"])["snapshot_removed"],
+        true
+    );
+    assert!(!snapshot.exists());
 }
 
 #[test]
