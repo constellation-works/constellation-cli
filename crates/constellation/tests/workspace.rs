@@ -1706,6 +1706,62 @@ fn hub_init_rerun_refuses_a_malformed_id_until_the_original_is_restored() {
 }
 
 #[test]
+fn hub_init_rerun_recovers_a_malformed_member_id_from_the_same_registry() {
+    let world = World::new();
+    let root_path = world.fx.root();
+    let root = root_path.to_str().unwrap();
+    let hub = world.ok(&["--root", root, "hub", "init", "workshop", "--without-orbit"]);
+    let member = world.ok(&[
+        "--root",
+        root,
+        "node",
+        "init",
+        "alpha",
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let path = world.path("workshop/constellation.toml");
+    let original = read(&path);
+    let member_id = member["id"].as_str().unwrap();
+    let hub_id = hub["id"].as_str().unwrap();
+    assert_ne!(member_id, hub_id);
+    let malformed = original.replacen(&format!("id = \"{member_id}\""), "id = \"bad\"", 1);
+    assert_ne!(malformed, original, "the member ID line was not found");
+    fs::write(&path, &malformed).unwrap();
+
+    let out = world.run(&[
+        "--json",
+        "--root",
+        root,
+        "hub",
+        "init",
+        "workshop",
+        "--without-orbit",
+    ]);
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "manifest_invalid", "{error}");
+
+    let rows = world.ok(&["--root", root, "node", "list"]);
+    let listed = rows["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "alpha")
+        .expect("the member is listed in this registry");
+    assert_eq!(listed["id"], member["id"]);
+    let listed_id = listed["id"].as_str().unwrap();
+    let restored = malformed.replacen("id = \"bad\"", &format!("id = \"{listed_id}\""), 1);
+    assert_eq!(restored, original, "only the member entry ID is restored");
+    assert!(restored.contains(&format!("[workspace]\nid = \"{hub_id}\"")));
+    fs::write(&path, restored).unwrap();
+
+    let retried = world.ok(&["--root", root, "hub", "init", "workshop", "--without-orbit"]);
+    assert_eq!(retried["id"], hub["id"]);
+}
+
+#[test]
 fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     let world = World::new();
     let hub_dir = template_dir(&world);
