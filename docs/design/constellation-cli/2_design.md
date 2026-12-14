@@ -1014,7 +1014,7 @@ The core defines three traits and the outer crates implement them: a registry, a
 | Signature and digest checks | SHA-256 and one signature scheme, the one Orbit's releases already use, with the release key compiled in |
 | A destructive verb | `--confirm` as STD-01 §R5 describes |
 | Files embedded in the binary | The two built-in templates and the guide skill, with a test comparing the embedded skill with its source byte for byte (STD-11 §R2) |
-| Release and distribution | Signed release binaries in the same form it expects of the four tools. The details belong to the release, not here |
+| Release and distribution | Checksum-only native executables: one executable per platform with a SHA-256 sidecar published on the same GitHub release, verified by the npm wrapper before install. The sidecar detects corruption and shares the release's trust boundary; unlike the separately signed Orbit archives that `tool install` verifies, it carries no signature. The details belong to the release, not here |
 
 The fourth crate needs a row in the template's dependency table and its check script. That is the template's stated procedure for a new crate, not a deviation.
 
