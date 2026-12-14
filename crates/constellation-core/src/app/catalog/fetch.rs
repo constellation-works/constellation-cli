@@ -205,11 +205,7 @@ pub(super) fn fetch_and_record(
                     .into());
                 }
                 Some(current) if Some(current.added_at) != added_at => {
-                    return Err(Error::Exists {
-                        name: name.clone(),
-                        url: current.url,
-                    }
-                    .into());
+                    return Err(Error::Changed { name: name.clone() }.into());
                 }
                 Some(_) | None => {}
             },
