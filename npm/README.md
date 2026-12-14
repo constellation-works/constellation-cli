@@ -18,7 +18,9 @@ process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
 that whole group; anything still running after a 5 second grace period gets
 `SIGKILL` (set `CONSTELLATION_WRAPPER_GRACE_MS` to a decimal integer number of
 milliseconds from 0 through 2147483647; invalid or out-of-range values fall
-back to 5000).
+back to 5000). That `SIGKILL` also ends processes the native executable
+started in process groups of their own, found through their parents while it
+still lives, so ending it early cannot leave them behind.
 Processes left
 behind by a finished invocation are killed before the wrapper exits. The group
 is led by a small supervising Node process that stays unreaped until that sweep
