@@ -204,23 +204,25 @@ A Hub's manifest names each node by id. The name beside it is for readers and fo
 **How an id is found.** `init` always makes a new one. `register` looks in this order and stops at the first answer.
 
 1. The workspace's own `constellation.toml`.
-2. An entry in its Hub's manifest that matches the directory's place inside the Hub, or failing that its Git remote.
+2. An entry in its Hub's manifest. The entry whose `path` resolves inside the Hub to this directory wins. Failing that, the first entry in manifest order whose `remote` equals the directory's Git `origin` URL exactly. An entry with no `path` can match only by remote. An entry whose `path` is refused (absolute, containing `..`, itself a link, or resolving outside the Hub or to the Hub itself) is skipped for both, so the remote never supplies it an id.
 3. A registry row for this exact path.
 4. Nothing matched, so a new id is made and written to the workspace.
 
 `register --dry-run` says which of the four applied.
 
+`hub register` uses the same eligibility to choose which listed nodes it registers. It registers a node only when its `path` resolves inside the Hub to a directory that exists on this machine, and it takes that node's id from the manifest. A node with no `path`, a node with a refused `path`, and a node whose directory is absent are reported and not written. A node with no `path` is registered by `node register <path> --hub <hub>`, which matches it by remote as step 2 describes. A refused `path` gives the node no id from the manifest.
+
 | Situation | What happens to identity |
 |---|---|
 | The repository is cloned on a second machine | The clone carries `constellation.toml`. `register` there reads the same id |
-| The registry is lost or the machine is rebuilt | `hub register` on each Hub reads ids from the manifests. No id is made again |
+| The registry is lost or the machine is rebuilt | `hub register` on each Hub restores the nodes whose manifest `path` is inside the Hub, with the ids the manifests give them. A node with no `path` is restored by `node register <path> --hub`, matched by remote. A node with a refused `path` gets no id from its entry |
 | The checkout moves to another directory | The id is in the moved directory. `register` at the new place, or `update --path`, sees the id already recorded at a path that no longer exists and re-points the row |
 | The workspace is renamed | `update --name` rewrites the name in the workspace, in its Hub's manifest and in the registry. The id is unchanged |
 | A node changes Hub, or leaves one | `node update --hub` or `node remove` edits manifests and the registry. The id stays in the workspace |
 | A Hub becomes a node of a parent Hub | It keeps its one id. The parent's manifest lists that id like any other node's |
 | A directory is copied, so two places claim one id | Registering the second is refused while the first still exists, naming both paths. `register --new-id` makes the copy a workspace of its own |
 | Two machines each made an id before either was pushed | The two `constellation.toml` files conflict in Git, where it can be seen. After one is kept, `register` on the other machine adopts it, because the file in the workspace outranks the registry |
-| `constellation.toml` is deleted from a node | Steps 2 and 3 recover the id and the file is written again |
+| `constellation.toml` is deleted from a node | Step 2 recovers the id when the node's manifest entry is eligible, and step 3 when the registry has its row. The file is written again |
 | A manifest names a node id whose directory holds a different id | That node is refused and reported. Nothing is rewritten until the user chooses which file is right |
 | The same name is used by two workspaces with different ids | Names are unique in one registry. The second is refused, naming both, and one is renamed with `update --name` |
 
