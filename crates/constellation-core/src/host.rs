@@ -510,6 +510,12 @@ impl Machine {
         Some(self.user_home.as_ref()?.join(default))
     }
 
+    /// The directory `var` was explicitly set to, with no default.
+    #[must_use]
+    pub fn set_dir(&self, var: &EnvVar) -> Option<&Path> {
+        self.dirs.get(&var_key(var)).map(PathBuf::as_path)
+    }
+
     /// `constellation <args>` as the user would type it in this invocation:
     /// with `--root <dir>` when the flag named the home.
     #[must_use]

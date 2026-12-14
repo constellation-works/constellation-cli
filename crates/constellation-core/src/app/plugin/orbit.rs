@@ -5,12 +5,12 @@
 
 use constellation_store::contract::{PluginName, Tool, Version};
 use constellation_system::{Call, Reply};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use super::Error;
 use crate::app::tool::{self, ToolState, ToolStatus};
-use crate::host::Host;
+use crate::host::{APP, Host, ORBIT_ROOT};
 
 /// How long a question to Orbit may take.
 const QUESTION_DEADLINE: Duration = Duration::from_secs(30);
@@ -67,7 +67,7 @@ pub(super) fn held(host: &Host, orbit: &Orbit) -> Result<Vec<HeldPlugin>, Error>
         orbit,
         QUESTION_DEADLINE,
         &["plugin", "list", "--json"],
-    )
+    )?
     .stdout_limit(LIST_LIMIT);
     let reply = run(host, &call)?;
     let value: serde_json::Value =
@@ -94,7 +94,7 @@ pub(super) fn held(host: &Host, orbit: &Orbit) -> Result<Vec<HeldPlugin>, Error>
 
 /// `orbit plugin add <dir>`: Orbit installs the verified bytes, disabled.
 pub(super) fn add(host: &Host, orbit: &Orbit, dir: &Path) -> Result<(), Error> {
-    let call = call(host, orbit, CHANGE_DEADLINE, &["plugin", "add"]).arg(dir);
+    let call = call(host, orbit, CHANGE_DEADLINE, &["plugin", "add"])?.arg(dir);
     run(host, &call).map(|_reply| ())
 }
 
@@ -111,7 +111,7 @@ pub(super) fn upgrade(
         orbit,
         CHANGE_DEADLINE,
         &["plugin", "upgrade", namespace.as_str()],
-    )
+    )?
     .arg(dir);
     run(host, &call).map(|_reply| ())
 }
@@ -124,18 +124,52 @@ pub(super) fn remove(host: &Host, orbit: &Orbit, namespace: &PluginName) -> Resu
         orbit,
         CHANGE_DEADLINE,
         &["plugin", "remove", namespace.as_str(), "--confirm"],
-    );
+    )?;
     run(host, &call).map(|_reply| ())
 }
 
 /// A call to Orbit with the user's home and Orbit's root, which Orbit reads
-/// its own state from.
-fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Call {
+/// its own state from. A scoped run (`--root` or `CONSTELLATION_ROOT`) gives
+/// Orbit a root inside the scope, so it never touches the user's own.
+fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result<Call, Error> {
     let mut call = Call::new(orbit.program.as_os_str(), deadline);
     for arg in args {
         call = call.arg(arg);
     }
-    tool::orbit_env(host, call)
+    let machine = host.machine();
+    if let Some(home) = machine.user_home() {
+        call = call.env("HOME", home.as_os_str());
+    }
+    if let Some(root) = orbit_root(host)? {
+        call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
+    }
+    Ok(call)
+}
+
+/// The Orbit root a call runs with: the user's own, unless the run is
+/// scoped (STD-01 R28). A scoped run uses an `ORBIT_ROOT` that lies inside
+/// its home, else `<home>/orbit`, and refuses one outside it.
+fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
+    let machine = host.machine();
+    if !machine.scoped() {
+        return Ok(machine.dir(&ORBIT_ROOT));
+    }
+    let home = machine.home();
+    match machine.set_dir(&ORBIT_ROOT) {
+        Some(root)
+            if root.starts_with(home)
+                && !root
+                    .components()
+                    .any(|part| matches!(part, Component::ParentDir)) =>
+        {
+            Ok(Some(root.to_path_buf()))
+        }
+        Some(root) => Err(Error::OrbitOutsideScope {
+            root: root.to_path_buf(),
+            scope: home.to_path_buf(),
+        }),
+        None => Ok(Some(home.join("orbit"))),
+    }
 }
 
 /// Run `call`, refusing a non-zero exit with Orbit's first line of error.
