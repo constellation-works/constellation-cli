@@ -70,6 +70,32 @@ impl Rival {
             Err(err) => Err(err.code().to_owned()),
         }
     }
+
+    /// `catalog remove acme --confirm`, as its error code when it fails.
+    fn remove(self) -> Result<(), String> {
+        use constellation_core::Runtime;
+        use constellation_core::host::{Host, Machine};
+        use constellation_store::Store;
+
+        let machine = Machine::new(&self.home, Some(&self.user_home), vec![self.path]);
+        let runtime = Runtime::new(
+            &self.home,
+            Host::new(Store::open(&self.home), machine, self.ports),
+        );
+        catalog::exec(
+            &runtime,
+            &World::origin(),
+            catalog::Command::Remove {
+                name: "acme".parse().unwrap(),
+                confirm: true,
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0
+        .map(|_| ())
+        .map_err(|err| err.code().to_owned())
+    }
 }
 
 fn entry(digest: &str, revision: &str) -> String {
@@ -586,6 +612,57 @@ fn fetch_refuses_a_catalog_removed_before_its_write() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn bulk_fetch_does_not_recreate_a_catalog_removed_before_its_target_starts() {
+    let world = World::new();
+    world.fakes.repository.publish(
+        catalog::rule::OFFICIAL_URL,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"official\"\nowner = \"Official\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    publish_catalog(&world);
+    add(&world, false);
+    let store = world.home.join("catalogs/acme");
+    assert!(world.fakes.tree.describe().contains_key(&store));
+    // The first target's write checkpoint runs after bulk fetch captured both
+    // catalogs and before it starts on `acme`.
+    let rival = Rival::new(&world);
+    let removed = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let slot = std::sync::Arc::clone(&removed);
+    world
+        .runtime
+        .state()
+        .before_catalog_write(move |_| *slot.lock().unwrap() = Some(rival.remove()));
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: None,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(removed.lock().unwrap().take(), Some(Ok(())));
+    assert_eq!(error.code(), "catalog_fetch_failed");
+    assert!(error.to_string().contains("acme"), "{error}");
+    let row = world
+        .runtime
+        .state()
+        .store()
+        .read()
+        .unwrap()
+        .catalogs()
+        .get(&"acme".parse().unwrap())
+        .unwrap();
+    assert!(row.is_none());
+    assert!(!world.fakes.tree.describe().contains_key(&store));
 }
 
 #[test]

@@ -147,7 +147,17 @@ pub(super) fn fetch_and_record(
     // existing row from `add` is a catalog whose directory this attempt did
     // not create, even when it records no revision, so a failure keeps it.
     let fresh = {
-        let row = host.store().read_before_write()?.catalogs().get(name)?;
+        let snapshot = host.store().read_before_write()?;
+        let row = snapshot.catalogs().get(name)?;
+        // A fetch of a row that existed when its targets were listed and is
+        // gone now lost a removal. Refuse before the store is recreated, so
+        // nothing is left at the path the removal deleted.
+        if matches!(record_mode, RecordMode::Fetch(_))
+            && row.is_none()
+            && (added_at.is_some() || !name.is_official())
+        {
+            return Err(unknown(name, snapshot.catalogs().all()?));
+        }
         match record_mode {
             RecordMode::Add => row.is_none(),
             RecordMode::Fetch(_) => row.is_none_or(|row| row.revision.is_none()),
@@ -205,19 +215,7 @@ pub(super) fn fetch_and_record(
                     .into());
                 }
                 None if added_at.is_some() || !name.is_official() => {
-                    let mut known = vec![CatalogName::official().to_string()];
-                    known.extend(
-                        tx.catalogs()
-                            .all()?
-                            .into_iter()
-                            .filter(|row| !row.name.is_official())
-                            .map(|row| row.name.to_string()),
-                    );
-                    return Err(Error::Unknown {
-                        name: name.clone(),
-                        known,
-                    }
-                    .into());
+                    return Err(unknown(name, tx.catalogs().all()?).into());
                 }
                 Some(current)
                     if Some(current.added_at) != added_at
@@ -232,6 +230,20 @@ pub(super) fn fetch_and_record(
         tx.catalogs().put(&row)
     })?;
     Ok((contents, revision))
+}
+
+/// `name` is not a known catalog: the official one and the rows in `rows`.
+fn unknown(name: &CatalogName, rows: Vec<Catalog>) -> Error {
+    let mut known = vec![CatalogName::official().to_string()];
+    known.extend(
+        rows.into_iter()
+            .filter(|row| !row.name.is_official())
+            .map(|row| row.name.to_string()),
+    );
+    Error::Unknown {
+        name: name.clone(),
+        known,
+    }
 }
 
 /// Fetch the default branch of `url` into `store`.
