@@ -86,8 +86,8 @@ def literal_end(text, index):
         cursor += 1
     return cursor + 1 if cursor < length and text[cursor] == chr(39) else None
 
-def strip_comments(text):
-    """Replace comments with spaces, keeping newlines so line numbers stay exact."""
+def strip_comments(text, mask_literals=False):
+    """Mask comments and optionally literals, preserving line numbers."""
     out = []
     index = 0
     length = len(text)
@@ -96,7 +96,9 @@ def strip_comments(text):
         nxt = text[index + 1] if index + 1 < length else ""
         end = literal_end(text, index)
         if end is not None:
-            out.append(text[index:end])
+            literal = text[index:end]
+            out.append("".join("\n" if ch == "\n" else " " for ch in literal)
+                       if mask_literals else literal)
             index = end
             continue
         if ch == "/" and nxt == "/":
@@ -202,7 +204,7 @@ for dirpath, dirnames, filenames in os.walk("crates"):
         raw_lines = raw_text.splitlines()
         cleaned = strip_comments(raw_text)
         cleaned_lines = cleaned.splitlines()
-        matched_lines = set(imported_stdio_lines(cleaned))
+        matched_lines = set(imported_stdio_lines(strip_comments(raw_text, mask_literals=True)))
         for idx, line in enumerate(cleaned_lines, 1):
             if pattern.search(line):
                 matched_lines.add(idx)

@@ -733,6 +733,119 @@ fn an_upgrade_plan_prints_the_upgrade_command_and_that_command_upgrades() {
     assert!(recorded.contains("1.3.0"), "{recorded}");
 }
 
+/// `args` with `--root <root>` first, as a user scopes a run to `root`.
+fn scoped<'a>(root: &'a str, args: &[&'a str]) -> Vec<&'a str> {
+    let mut all = vec!["--root", root];
+    all.extend_from_slice(args);
+    all
+}
+
+/// The words a POSIX shell reads from `line`, one per element.
+fn shell_words(fx: &Fixture, line: &str) -> Vec<String> {
+    let script = format!("set -- {line}; printf '%s\\n' \"$@\"");
+    let out = fx
+        .command("/bin/sh")
+        .args(["-c", &script])
+        .output_with_deadline()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "a shell cannot read `{line}`: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_scoped_upgrade_plan_prints_its_root_as_one_argument_the_shell_reads_back() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    // A root whose path has a space and an apostrophe.
+    let root = fx.elsewhere("team data/it's/constellation");
+    let root_arg = root.display().to_string();
+    let plugin = "acme/release-notes";
+    fx.ok(&scoped(&root_arg, &["init"]));
+    fx.ok(&scoped(&root_arg, &["catalog", "add", "acme", ACME_URL]));
+    let shown = json(
+        &fx.ok(&scoped(&root_arg, &["plugin", "show", plugin, "--json"]))
+            .stdout,
+    );
+    let digest = shown["digest"].as_str().unwrap().to_owned();
+    fx.ok(&scoped(
+        &root_arg,
+        &[
+            "plugin",
+            "install",
+            plugin,
+            "--digest",
+            digest.as_str(),
+            "--confirm",
+        ],
+    ));
+    let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+    let next_digest = fx.digest_of(&source, &revision);
+    let next = entry(
+        "release-notes",
+        "Draft release notes",
+        &[("1.3.0", &source, &revision, &next_digest)],
+    );
+    fx.repository(
+        &fx.elsewhere("catalogs/acme"),
+        &[("plugins/release-notes.toml", &next, false)],
+    );
+    fx.ok(&scoped(&root_arg, &["catalog", "fetch", "acme"]));
+
+    let planned = fx.ok(&scoped(&root_arg, &["plugin", "upgrade", plugin, "--json"]));
+    let plan = json(&planned.stdout);
+    assert_eq!(plan["result"], "planned");
+    let printed = plan["install"]
+        .as_str()
+        .expect("the plan prints a command")
+        .to_owned();
+    let line = printed
+        .strip_prefix("constellation ")
+        .expect("the command names the binary");
+    let words = shell_words(&fx, line);
+    assert_eq!(
+        words,
+        [
+            "plugin",
+            "upgrade",
+            plugin,
+            "--version",
+            "1.3.0",
+            "--digest",
+            next_digest.as_str(),
+            "--confirm",
+            "--root",
+            root_arg.as_str(),
+        ],
+        "the printed command, read by a shell, must keep the root as one argument"
+    );
+
+    let text = fx.ok(&scoped(&root_arg, &["plugin", "upgrade", plugin]));
+    assert!(
+        String::from_utf8_lossy(&text.stdout).contains(&printed),
+        "the human plan prints the same command"
+    );
+
+    let mut args: Vec<&str> = words.iter().map(String::as_str).collect();
+    args.push("--json");
+    let done = json(&fx.ok(&args).stdout);
+    assert_eq!(done["result"], "upgraded");
+    assert_eq!(done["from"], "1.2.0");
+    let recorded = json(
+        &fx.ok(&scoped(&root_arg, &["plugin", "list", "--json"]))
+            .stdout,
+    )
+    .to_string();
+    assert!(recorded.contains("1.3.0"), "{recorded}");
+}
+
 /// Publish catalog `liar` offering `liar` at `version` from a source whose
 /// manifest is `lie(honest)`; the digest the entry lists.
 fn publish_liar(fx: &Fixture, version: &str, lie: Option<fn(&str) -> String>) -> String {

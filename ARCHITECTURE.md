@@ -30,9 +30,7 @@ constellation  ->  constellation-core  ->  constellation-store
 `cw-base`, `cw-fs`, `cw-sqlite`, `cw-supervise`, `cw-git`, `cw-app`, `cw-cli` and `cw-mcp` are the cw-kit, with `cw-testkit` (test isolation, a
 dev-dependency only), all from
 [constellation-works/satellites](https://github.com/constellation-works/satellites),
-a git dependency pinned in the root `Cargo.toml` to commit
-`21c9cf354e0ce96378b5277f4f0947361e64b7a5` (no release is published yet; moving the
-pin is a change of its own). Every kit crate is pinned to that one rev.
+pinned together at version 0.1.0 from crates.io in the root `Cargo.toml`.
 
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
 |-------|------|------|-------------------------------|--------|

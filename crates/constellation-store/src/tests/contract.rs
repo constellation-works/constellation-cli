@@ -50,6 +50,32 @@ fn versions_order_pre_release_identifiers_per_semver() {
 }
 
 #[test]
+fn padded_numeric_pre_release_identifiers_order_by_value() {
+    let parse = |text: &str| Version::from_str(text).unwrap();
+    for (lower, higher) in [
+        ("1.0.0-rc.002", "1.0.0-rc.9"),
+        ("1.0.0-rc.000", "1.0.0-rc.1"),
+        ("1.0.0-rc.0002.9", "1.0.0-rc.2.10"),
+        (
+            "1.0.0-rc.00099999999999999999999",
+            "1.0.0-rc.100000000000000000000",
+        ),
+    ] {
+        assert!(parse(lower) < parse(higher), "{lower} < {higher}");
+    }
+    for (left, right) in [
+        ("1.0.0-rc.002", "1.0.0-rc.2"),
+        ("1.0.0-rc.000", "1.0.0-rc.0"),
+    ] {
+        let left = parse(left);
+        let right = parse(right);
+        assert_ne!(left, right);
+        assert_ne!(left.cmp(&right), std::cmp::Ordering::Equal);
+        assert_eq!(left.cmp(&right), right.cmp(&left).reverse());
+    }
+}
+
+#[test]
 fn digests_and_tools_round_trip_as_text() {
     let hex = "ab".repeat(32);
     let digest = Digest::from_str(&format!("sha256:{hex}")).unwrap();

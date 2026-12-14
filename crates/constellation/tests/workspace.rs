@@ -941,7 +941,15 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     assert_eq!(remote["revision"], revision);
     assert_eq!(remote["digest"], local["digest"]);
     let show = ["template", "show", "remote", "--check-source"];
+    let staging = world.fx.root().join("staging");
     assert_eq!(world.ok(&show)["source_changed"], false);
+    assert!(
+        !staging.exists(),
+        "empty staging parents survived the check"
+    );
+    let sibling = staging.join("templates/other");
+    fs::create_dir_all(&sibling).unwrap();
+    fs::write(sibling.join("keep"), "keep").unwrap();
     world
         .fx
         .repository(&repo, &[("seed/README.md", "edited", false)]);
@@ -949,6 +957,8 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
         .fx
         .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
     assert_eq!(world.ok(&show)["source_changed"], true);
+    assert_eq!(fs::read_to_string(sibling.join("keep")).unwrap(), "keep");
+    fs::remove_dir_all(&sibling).unwrap();
     let pin = format!("{url}#{revision}");
     let pinned = world.ok(&[
         "template", "register", "pinned", &pin, "--subdir", "seed", "--kind", "hub",
@@ -959,6 +969,8 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     world
         .fx
         .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
+    assert_eq!(world.fails(&show), "template_link_escapes");
+    assert!(!staging.exists(), "failed check left empty staging parents");
     assert_eq!(
         world.fails(&[
             "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
