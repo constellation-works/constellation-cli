@@ -207,6 +207,7 @@ function supervise(command, args) {
       exited: false, // the leader was reaped: its id may be reused
       ready: false, // the leader catches group signals
       held: null, // a cancellation signal waiting for the leader to be ready
+      unreached: null, // a polite signal sent while the group held only the leader
       outcome: null, // how the job ended, as the leader reported it
       cancelling: false,
       swept: false,
@@ -240,6 +241,14 @@ function supervise(command, args) {
 
     // Deliver the cancellation signal that waited for the leader to catch group
     // signals. A no-op when none waits or the group was already swept.
+    // Whether the polite signal found no job in the group yet: the leader is
+    // overdue, so the job it is about to start was not there to receive it.
+    const sendOverdue = () => {
+      if (job.swept || job.exited || child.pid === undefined || !job.held) return;
+      if (!groupHasMembers(child.pid)) job.unreached = job.held;
+      deliverHeld();
+      armKill();
+    };
     const deliverHeld = () => {
       if (job.swept || job.exited || child.pid === undefined || !job.held) return;
       const signal = job.held;
@@ -267,10 +276,7 @@ function supervise(command, args) {
         // Readiness is bounded by the grace period too: when it is overdue the
         // polite signal goes out anyway, and only then does the kill deadline run.
         job.held = signal;
-        job.killTimer = setTimeout(() => {
-          deliverHeld();
-          armKill();
-        }, graceMs());
+        job.killTimer = setTimeout(sendOverdue, graceMs());
       }
       settle();
     };
@@ -280,6 +286,14 @@ function supervise(command, args) {
         job.ready = true;
         if (job.held) {
           deliverHeld();
+          armKill();
+        } else if (job.unreached && !job.swept && !job.exited) {
+          // The job started after the overdue polite signal went out, so that
+          // signal never reached it. Send it now and run the grace period again
+          // from here: the job must get its polite signal before any SIGKILL.
+          const signal = job.unreached;
+          job.unreached = null;
+          signalGroup(child.pid, signal);
           armKill();
         }
         return;
