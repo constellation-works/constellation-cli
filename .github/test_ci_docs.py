@@ -64,7 +64,10 @@ def check(expected, base, event="pull_request", covered=""):
         raise AssertionError((event, base, covered, expected))
 
 
-def check_decision(base, docs, portable):
+WARNING = "Could not classify the complete diff. Running full CI."
+
+
+def check_decision(base, docs, portable, warning=None):
     output = Path("../output")
     output.write_text("")
     log = run(
@@ -81,6 +84,12 @@ def check_decision(base, docs, portable):
         raise AssertionError((output.read_text(), expected, log))
     if ("Skip native" in log) != portable:
         raise AssertionError(log)
+    if warning is not None and (WARNING in log) != warning:
+        raise AssertionError((warning, log))
+    if not docs and "Keep build checks." not in log:
+        raise AssertionError(log)
+    if (not portable) != ("Run native CI." in log):
+        raise AssertionError(log)
 
 
 def exercise():
@@ -94,10 +103,26 @@ def exercise():
     doc.write_text("original")
     base = commit()
     check(False, base)
+    # A proven empty diff keeps full CI without the classification warning,
+    # both when base and HEAD are the same commit and when distinct commits
+    # share an identical tree.
+    check_decision(base, False, False, warning=False)
+    run(
+        "git",
+        "-c",
+        "user.name=ci",
+        "-c",
+        "user.email=ci@example.invalid",
+        "commit",
+        "-qm",
+        "empty",
+        "--allow-empty",
+    )
+    check_decision(base, False, False, warning=False)
     doc.write_text("revision")
     commit()
     check(True, base)
-    check_decision(base, True, True)
+    check_decision(base, True, True, warning=False)
     check(True, base, "push", "true")
     run("make", "private-task-ids")
     doc.write_text("reference " + "ORB" + "-12345")
@@ -119,27 +144,27 @@ def exercise():
         before = run("git", "rev-parse", "HEAD")
         doc.write_bytes(data)
         commit()
-        check_decision(before, False, False)
+        check_decision(before, False, False, warning=True)
         before = run("git", "rev-parse", "HEAD")
         doc.write_text("revision")
         commit()
-        check_decision(before, False, False)
+        check_decision(before, False, False, warning=True)
     before = run("git", "rev-parse", "HEAD")
     portable_doc = Path("README.md")
     portable_doc.write_text("portable prose")
     commit()
-    check_decision(before, False, True)
+    check_decision(before, False, True, warning=False)
     before = run("git", "rev-parse", "HEAD")
     portable_doc.write_bytes(b"binary\0")
     commit()
-    check_decision(before, False, False)
+    check_decision(before, False, False, warning=True)
     portable_doc.write_text("portable prose")
     commit()
     check(False, base, "push")
     check(False, base, "workflow_dispatch", "true")
     check(False, "0" * 40)
     check(False, "invalid")
-    check_decision("invalid", False, False)
+    check_decision("invalid", False, False, warning=True)
     code = Path("build.rs")
     code.write_text("fn main() {}")
     commit()
@@ -149,7 +174,7 @@ def exercise():
     core.parent.mkdir(parents=True)
     core.write_text("fn decide() -> bool { true }")
     commit()
-    check_decision(before, False, True)
+    check_decision(before, False, True, warning=False)
     code.rename(doc.with_name("moved.md"))
     commit()
     check(False, run("git", "rev-parse", "HEAD^"))
