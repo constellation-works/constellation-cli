@@ -1,0 +1,31 @@
+# Recovery: templates
+
+Codes from `template` commands, and from `hub init` or `node init` when they lay down a registered template.
+
+## Templates
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `template_corrupt` | A snapshot no longer matches its digest | `constellation template register <name> <source> --refresh` |
+| `template_unknown`, `template_kind_mismatch` | No template of the needed kind has the name | Use one `constellation template list --kind <kind>` shows |
+| `template_name_reserved` | Names starting `constellation-` belong to the built-in templates | Pick another name |
+| `template_source_differs` | The name is registered from another source | Pick another name, or `template remove` the old one with the user's yes |
+| `template_source_invalid` | A Git template source embeds credentials (a user name in `https`/`http`, a password in `ssh`) | Register it without them, keeping any `git+` prefix; credentials go in a Git credential helper or SSH agent. Never ask for a password, token or key |
+| `template_has_identity` | The source holds a `constellation.toml`: it is a copied workspace | Register a directory that is a template, not a workspace |
+| `template_link_escapes` | A link in the source points outside it, directly or through other links, or links loop | Show the user the link; it is refused |
+| `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
+| `template_digest_mismatch` | The tree's digest, or a registered name's, is not the one `--digest` named | Do not register it; the source is not what was shared. For a registered name whose source has moved on, `--refresh` reads it again |
+| `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template register <name> <source> --revision <commit> --refresh` with the user's yes |
+
+## Legacy template source
+
+`remote_credentials` also comes from `hub init` or `node init` when neither `--remote` nor the Hub manifest holds a credential. The registered template that `init` lays down (named by `--template`, or recorded on the workspace for a rerun) has a Git source that still holds credentials. A source recorded before `template register` refused credentials keeps them. Init refuses before it changes anything.
+
+Do not read the recorded source back: `template show` prints it. Name the template from the command the user ran or from the workspace's record. Use the repository address with its user name and password removed; the user supplies it if you do not have it. Keep any `git+` prefix. Credentials stay in a Git credential helper or SSH agent.
+
+- **New workspace.** Register the clean address under a name no template holds, then run the same `init` with that name:
+  `constellation template register <new-name> <clean-address> --kind <hub|node>`, then `constellation hub init <name> --template <new-name>` (or `constellation node init <name> --hub <hub> --template <new-name>`). Leave the legacy registration as it is. Remove it with `constellation template remove <legacy-name> --confirm` only with the user's yes.
+- **Existing workspace.** A rerun resumes the template the workspace was started from, so `--template <new-name>` gets `template_differs`. Registering the clean address under the same name gets `template_source_differs`, and `--refresh` does not replace the recorded source. With the user's yes:
+  1. `constellation template remove <legacy-name> --confirm`. Workspaces made from it are untouched.
+  2. `constellation template register <legacy-name> <clean-address> --kind <hub|node>`, with the same `--subdir` and `--revision` as the original registration if it had them. Ask the user for those values; do not read them from the registry, which prints the recorded source.
+  3. Run the same `init` again, without `--template` or with the name the workspace was started from.

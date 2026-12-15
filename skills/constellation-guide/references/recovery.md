@@ -94,24 +94,14 @@ Successful Hub or node setup marks the row `ready` with an Orbit binding. Withou
 | `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
 | `dependency_unknown`, `dependency_cycle`, `hub_cycle` | A dependency or a parent Hub would be unknown or circular | Show the user the chain the error names |
 | `manifest_invalid` | A `constellation.toml` has invalid TOML, an unsupported schema or a malformed workspace id (not `cws_` followed by a 26-character ULID), including the workspace's own file on a same-row `init` rerun | Use the diagnostic's path to find the malformed field; a Hub manifest can hold several IDs. Take the replacement id from its row: `[workspace].id` from that Hub's or node's registry row, `[[node]].id` from that member's row, `[[node]].depends_on[].id` from the referenced workspace's row. Read rows with `hub list --json` or `node list --json` against the same registry as the failed command (same `--root <DIR>`, `CONSTELLATION_ROOT`, or default root). Change only the malformed field; never substitute the Hub's id for a member or dependency id. Fix any other defect too, then retry once the manifest is valid |
-| `remote_credentials` | Credentials in `--remote` or a Hub manifest's `remote`/template `source` | `--remote`: retry with the user's clean address. Legacy node: `node update <name> --remote <clean-address>` replaces its entry; `node remove <name> --confirm` intentionally removes it with user consent. Credentials in other entries block either change; correct them in the manifest with consent. Use a Git credential helper or SSH agent; never ask for secrets |
+| `remote_credentials` | Credentials in `--remote`, a Hub manifest's `remote`/template `source`, or the recorded source of the registered template that `init` lays down (see [Legacy template source](recovery-templates.md#legacy-template-source)) | `--remote`: retry with the user's clean address. Legacy node: `node update <name> --remote <clean-address>` replaces its entry; `node remove <name> --confirm` intentionally removes it with user consent. Credentials in other entries block either change; correct them in the manifest with consent. With no credential in `--remote` or the manifest, follow [Legacy template source](recovery-templates.md#legacy-template-source). Use a Git credential helper or SSH agent; never ask for secrets |
+| `template_differs` | A resumed `init` names a template other than the one its workspace was started from | Run the same `init` again without `--template`, or with the name it was started from; another template cannot take its place |
 
 An `init` rerun that refuses a malformed or foreign manifest preserves the manifest, tree and registry rows. Without `--dry-run` it can still append its audit start and failure.
 
 ## Templates
 
-| Code | Meaning | Fix |
-|---|---|---|
-| `template_corrupt` | A snapshot no longer matches its digest | `constellation template register <name> <source> --refresh` |
-| `template_unknown`, `template_kind_mismatch` | No template of the needed kind has the name | Use one `constellation template list --kind <kind>` shows |
-| `template_name_reserved` | Names starting `constellation-` belong to the built-in templates | Pick another name |
-| `template_source_differs` | The name is registered from another source | Pick another name, or `template remove` the old one with the user's yes |
-| `template_source_invalid` | A Git template source embeds credentials (a user name in `https`/`http`, a password in `ssh`) | Register it without them, keeping any `git+` prefix; credentials go in a Git credential helper or SSH agent. Never ask for a password, token or key |
-| `template_has_identity` | The source holds a `constellation.toml`: it is a copied workspace | Register a directory that is a template, not a workspace |
-| `template_link_escapes` | A link in the source points outside it, directly or through other links, or links loop | Show the user the link; it is refused |
-| `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
-| `template_digest_mismatch` | The tree's digest, or a registered name's, is not the one `--digest` named | Do not register it; the source is not what was shared. For a registered name whose source has moved on, `--refresh` reads it again |
-| `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template register <name> <source> --revision <commit> --refresh` with the user's yes |
+Template codes, and the route for a registered template whose source holds credentials, are in [`recovery-templates.md`](recovery-templates.md).
 
 ## Programs the CLI runs
 
