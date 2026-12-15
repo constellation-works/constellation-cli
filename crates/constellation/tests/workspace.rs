@@ -2615,6 +2615,7 @@ fn hub_template_physical_containment() {
     let outside = world.path("outside");
     fs::create_dir_all(outside.join("seed")).unwrap();
     fs::create_dir_all(hub.join("templates/safe")).unwrap();
+    fs::write(hub.join("occupied"), "ordinary file").unwrap();
     std::os::unix::fs::symlink(&outside, hub.join("escape")).unwrap();
     std::os::unix::fs::symlink(&outside, hub.join("templates/link")).unwrap();
     let path = hub.join("constellation.toml");
@@ -2623,6 +2624,7 @@ fn hub_template_physical_containment() {
         ("escaped", "./escape/seed", ""),
         ("nested", "./templates", "link/seed"),
         ("final", "./escape", ""),
+        ("file-parent", "./occupied/seed", ""),
         ("safe", "./templates/safe", ""),
     ] {
         manifest.push_str(&listed_template(name, source, "", subdir));
@@ -2633,12 +2635,67 @@ fn hub_template_physical_containment() {
         shown.to_string().contains("no command is suggested"),
         "{shown}"
     );
+    let template_check = shown["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "template")
+        .unwrap();
+    assert_eq!(template_check["ok"], false, "{shown}");
+    assert!(
+        template_check["detail"]
+            .as_str()
+            .unwrap()
+            .contains("file-parent (its path is unavailable"),
+        "{shown}"
+    );
+    for required_check in ["path", "identity", "manifest", "orbit", "template"] {
+        assert!(
+            shown["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|check| check["check"] == required_check),
+            "{required_check} check missing from {shown}"
+        );
+    }
     let value = world.ok(&["status"]);
     let commands = value["next"].to_string();
     assert!(!commands.contains("template register escaped"), "{value}");
     assert!(!commands.contains("template register nested"), "{value}");
     assert!(!commands.contains("template register final"), "{value}");
+    assert!(
+        !commands.contains("template register file-parent"),
+        "{value}"
+    );
     assert!(commands.contains("template register safe"), "{value}");
+    let workshop = value["hubs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hub| hub["name"] == "workshop")
+        .unwrap();
+    for required_check in ["path", "identity", "manifest", "orbit", "template"] {
+        assert!(
+            workshop["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|check| check["check"] == required_check),
+            "{required_check} check missing from {value}"
+        );
+    }
+    assert!(
+        workshop["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["check"] == "template"
+                && check["detail"]
+                    .as_str()
+                    .is_some_and(|detail| detail.contains("file-parent (its path is unavailable"))),
+        "{value}"
+    );
     assert!(
         value.to_string().contains("no command is suggested"),
         "{value}"

@@ -164,6 +164,12 @@ fn check(name: &str, ok: bool, detail: Option<String>) -> Check {
     }
 }
 
+/// A failed metadata probe refuses a template registration command without
+/// preventing the rest of the Hub report from being built.
+fn template_place_safe(host: &Host, hub: &Path, relative: &str) -> bool {
+    file::template_place(host, hub, relative).unwrap_or_default()
+}
+
 /// A workspace in detail, its checks made and its steps added to `next`.
 fn detail(
     host: &Host,
@@ -245,13 +251,13 @@ fn detail(
             if !held {
                 missing.push(listed.name.to_string());
                 let physical = if let Some(relative) = listed.source.strip_prefix("./") {
-                    let source_ok = file::template_place(host, &row.path, relative)?;
+                    let source_ok = template_place_safe(host, &row.path, relative);
                     let combined = match listed.subdir.as_deref() {
                         Some(subdir) if relative.is_empty() => subdir.to_owned(),
                         Some(subdir) => format!("{relative}/{subdir}"),
                         None => relative.to_owned(),
                     };
-                    source_ok && file::template_place(host, &row.path, &combined)?
+                    source_ok && template_place_safe(host, &row.path, &combined)
                 } else {
                     true
                 };
@@ -264,7 +270,7 @@ fn detail(
                     )
                 } else {
                     Err(String::from(
-                        "its path is not physically inside the Hub or is a link",
+                        "its path is unavailable, is not physically inside the Hub, or is a link",
                     ))
                 };
                 match operands {
