@@ -862,20 +862,40 @@ fn resumed_manifest(
 }
 
 /// The Hub's manifest, or one made from the registry when its file is
-/// missing.
+/// missing, refused when it carries credentials.
 pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
-    match read_hub_manifest(host, hub)? {
+    let found = hub_manifest_unchecked(host, book, hub)?;
+    file::check_credentials(&found)?;
+    Ok(found)
+}
+
+/// The Hub's manifest as [`hub_manifest`] reads it, without the credential
+/// check. An edit that replaces or drops the entry holding a legacy remote
+/// loads it this way and must validate the manifest it will write before any
+/// durable effect (`file::check_credentials`, which `file::write_hub` also
+/// runs), so a clean replacement can repair what the strict load refuses.
+pub(super) fn hub_manifest_unchecked(
+    host: &Host,
+    book: &Book,
+    hub: &Workspace,
+) -> Result<Manifest, Error> {
+    match read_hub_manifest_unchecked(host, hub)? {
         Some(found) => Ok(found),
-        None => {
-            let found = registry_manifest(host, book, hub)?;
-            file::check_credentials(&found)?;
-            Ok(found)
-        }
+        None => registry_manifest(host, book, hub),
     }
 }
 
 /// Validate the on-disk identity before merging any node into this Hub.
 fn read_hub_manifest(host: &Host, hub: &Workspace) -> Result<Option<Manifest>, Error> {
+    let found = read_hub_manifest_unchecked(host, hub)?;
+    if let Some(found) = &found {
+        file::check_credentials(found)?;
+    }
+    Ok(found)
+}
+
+/// The Hub's file when it holds the Hub's id, without the credential check.
+fn read_hub_manifest_unchecked(host: &Host, hub: &Workspace) -> Result<Option<Manifest>, Error> {
     let Some(found) = file::read(host, &hub.path)? else {
         return Ok(None);
     };
@@ -886,7 +906,6 @@ fn read_hub_manifest(host: &Host, hub: &Workspace) -> Result<Option<Manifest>, E
             found: found.workspace.id,
         });
     }
-    file::check_credentials(&found)?;
     Ok(Some(found))
 }
 

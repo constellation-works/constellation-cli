@@ -30,6 +30,9 @@ use support::{CommandDeadline, Fixture};
 /// together leave it: `sub/up` is the root, so `docs` is the root's parent.
 const CHAINED: [(&str, &str); 2] = [("sub/up", ".."), ("docs", "sub/up/..")];
 
+/// A remote whose credentials an older release stored.
+const LEGACY_REMOTE: &str = "https://user:secret@example.com/node.git";
+
 /// A fixture with Orbit installed and set up, and a work directory.
 struct World {
     fx: Fixture,
@@ -2843,4 +2846,123 @@ fn manifest_credentials_are_not_copied_or_suggested() {
                 || !read(&world.path("hub/INDEX.md")).contains("secret")
         );
     }
+}
+
+/// A Hub with a node whose remote, in the registry and the Hub's manifest,
+/// carries credentials, as an older release stored it. `second` adds another
+/// such node that no repair of the first touches.
+fn legacy_world(second: bool) -> World {
+    let world = World::new();
+    world.ok(&["hub", "init", "hub", "--without-orbit"]);
+    let mut names = vec!["node"];
+    if second {
+        names.push("other");
+    }
+    for name in &names {
+        world.ok(&["node", "init", name, "--hub", "hub", "--without-orbit"]);
+    }
+    for name in names {
+        support::execute(
+            &world.fx.root(),
+            &format!("UPDATE workspace SET remote = '{LEGACY_REMOTE}' WHERE name = '{name}'"),
+        );
+        let path = world.path("hub/constellation.toml");
+        let text = read(&path);
+        let marker = format!("name = \"{name}\"\n");
+        let at = text.find(&marker).unwrap() + marker.len();
+        let line_end = at + text[at..].find('\n').unwrap() + 1;
+        let mut edited = text.clone();
+        edited.insert_str(line_end, &format!("remote = {LEGACY_REMOTE:?}\n"));
+        fs::write(&path, edited).unwrap();
+    }
+    world
+}
+
+/// The registry's remote for the node `name`.
+fn registry_remote(world: &World, name: &str) -> String {
+    let shown = world.ok(&["node", "show", name]);
+    shown["remote"].as_str().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn node_update_replaces_the_only_legacy_credential_remote() {
+    for missing_manifest in [false, true] {
+        let world = legacy_world(false);
+        if missing_manifest {
+            fs::remove_file(world.path("hub/constellation.toml")).unwrap();
+        }
+        let report = world.ok(&[
+            "node",
+            "update",
+            "node",
+            "--remote",
+            "https://example.com/node.git",
+        ]);
+        assert!(!report.to_string().contains("secret"), "{report}");
+        assert!(
+            !report.to_string().contains("user"),
+            "the userinfo is redacted: {report}"
+        );
+        let manifest = read(&world.path("hub/constellation.toml"));
+        assert!(!manifest.contains("secret"), "{manifest}");
+        assert!(
+            manifest.contains("https://example.com/node.git"),
+            "{manifest}"
+        );
+        assert!(!read(&world.path("hub/INDEX.md")).contains("secret"));
+        assert_eq!(
+            registry_remote(&world, "node"),
+            "https://example.com/node.git"
+        );
+    }
+}
+
+#[test]
+fn node_remove_drops_the_only_legacy_credential_entry() {
+    for missing_manifest in [false, true] {
+        let world = legacy_world(false);
+        if missing_manifest {
+            fs::remove_file(world.path("hub/constellation.toml")).unwrap();
+        }
+        let report = world.ok(&["node", "remove", "node", "--confirm"]);
+        assert!(!report.to_string().contains("secret"), "{report}");
+        let manifest = read(&world.path("hub/constellation.toml"));
+        assert!(!manifest.contains("secret"), "{manifest}");
+        assert!(!manifest.contains("name = \"node\""), "{manifest}");
+        assert_eq!(world.fails(&["node", "show", "node"]), "workspace_unknown");
+    }
+}
+
+#[test]
+fn legacy_credentials_that_would_remain_refuse_before_any_change() {
+    let world = legacy_world(true);
+    let hub = world.path("hub");
+    let before_files = tree(&hub);
+    let before_store = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .map(|(name, bytes, _)| (name, bytes))
+        .collect::<Vec<_>>();
+    let clean = "https://example.com/node.git";
+    for args in [
+        vec!["node", "remove", "node", "--confirm"],
+        vec!["node", "update", "node", "--remote", clean],
+    ] {
+        assert_eq!(world.fails(&args), "remote_credentials", "{args:?}");
+        assert_eq!(tree(&hub), before_files, "{args:?}");
+    }
+    let after_store = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .map(|(name, bytes, _)| (name, bytes))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        after_store.iter().find(|(name, _)| name == "registry.db"),
+        before_store.iter().find(|(name, _)| name == "registry.db"),
+        "the registry is unchanged"
+    );
+    assert!(
+        read(&hub.join("constellation.toml")).contains(LEGACY_REMOTE),
+        "the manifest keeps its entries"
+    );
 }

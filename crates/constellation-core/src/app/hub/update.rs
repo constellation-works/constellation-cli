@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use super::book::{Book, Extras};
 use super::orbit;
-use super::setup::{hub_manifest, place, record_tools};
+use super::setup::{hub_manifest_unchecked, place, record_tools};
 use super::{Error, FieldChange, FileReport, Role, UpdateReport, UpdateRequest, file, rule};
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
@@ -121,12 +121,14 @@ pub(crate) fn update(
         "description",
         &mut next_row.description,
         request.description.as_ref(),
+        str::to_owned,
     );
     set_text(
         &mut changes,
         "remote",
         &mut next_row.remote,
         request.remote.as_ref(),
+        crate::app::catalog::rule::strip_credentials,
     );
     if let Some(branch) = &request.branch
         && branch != &row.branch
@@ -314,17 +316,24 @@ fn change(field: &str, old: Option<String>, new: Option<String>) -> FieldChange 
     }
 }
 
-/// Set an optional text field when a new value is given.
+/// Set an optional text field when a new value is given. The report shows
+/// the old value through `shown`, so a legacy remote's credentials never
+/// reach the response.
 fn set_text(
     changes: &mut Vec<FieldChange>,
     field: &str,
     slot: &mut Option<String>,
     given: Option<&String>,
+    shown: fn(&str) -> String,
 ) {
     if let Some(given) = given
         && slot.as_ref() != Some(given)
     {
-        changes.push(change(field, slot.clone(), Some(given.clone())));
+        changes.push(change(
+            field,
+            slot.as_deref().map(shown),
+            Some(given.clone()),
+        ));
         *slot = Some(given.clone());
     }
 }
@@ -400,7 +409,7 @@ fn write_files(
     let mut own = match file::read(host, &row.path)? {
         Some(found) if found.workspace.id == row.id => found,
         Some(_) | None => {
-            let mut found = hub_manifest(host, book, old)?;
+            let mut found = hub_manifest_unchecked(host, book, old)?;
             if !plan.is_hub {
                 found.hub = None;
             }
@@ -437,7 +446,7 @@ fn write_files(
     if let Some(old_hub) = &plan.old_hub
         && plan.new_hub.as_ref().map(|found| &found.id) != Some(&old_hub.id)
     {
-        let mut found = hub_manifest(host, book, old_hub)?;
+        let mut found = hub_manifest_unchecked(host, book, old_hub)?;
         let before = found.clone();
         file::drop_node(&mut found.nodes, &row.id);
         files.extend(file::write_hub(
@@ -450,7 +459,7 @@ fn write_files(
     }
     // The Hub it is in now.
     if let Some(hub) = &plan.new_hub {
-        let mut found = hub_manifest(host, book, hub)?;
+        let mut found = hub_manifest_unchecked(host, book, hub)?;
         let before = found.clone();
         let existing = found.nodes.iter().find(|node| node.id == row.id).cloned();
         let mut depends_on = existing

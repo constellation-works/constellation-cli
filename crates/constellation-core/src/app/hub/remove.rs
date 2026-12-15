@@ -4,7 +4,7 @@
 //! Hub's manifest and `INDEX.md`.
 
 use super::book::Book;
-use super::setup::hub_manifest;
+use super::setup::hub_manifest_unchecked;
 use super::{Error, FileReport, RemoveReport, Role, file};
 use crate::composition::Ctx;
 
@@ -65,10 +65,15 @@ pub(crate) fn remove(
                 }
                 return Ok(report(role, &row, forgotten, files, dry_run));
             };
-            // Read and validate the Hub manifest before forgetting any registry
-            // record, so a malformed or unreadable manifest leaves the node
-            // and its membership behind for a retry.
-            let mut found = hub_manifest(host, &book, hub)?;
+            // Read the Hub manifest and validate the one this removal will
+            // write before forgetting any registry record, so a malformed or
+            // unreadable manifest, or credentials in an entry that stays,
+            // leave the node and its membership behind for a retry. The
+            // node's own legacy entry goes with it.
+            let mut found = hub_manifest_unchecked(host, &book, hub)?;
+            let before = found.nodes.len();
+            file::drop_node(&mut found.nodes, &row.id);
+            file::check_credentials(&found)?;
             forgotten.push(format!("membership in {}", hub.name));
             if is_hub {
                 if !dry_run {
@@ -83,8 +88,6 @@ pub(crate) fn remove(
                     host.store().write(|tx| tx.workspaces().delete(&row.id))?;
                 }
             }
-            let before = found.nodes.len();
-            file::drop_node(&mut found.nodes, &row.id);
             files.extend(file::write_hub(
                 host,
                 &hub.path,
