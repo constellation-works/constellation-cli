@@ -14,15 +14,38 @@ concurrency:
 jobs:
   # Inspect both sides of the merge diff. Any uncertainty keeps native CI.
   changes:
-    if: github.event.repository.private == false && github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event.repository.private == false && github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      portable: ${{ steps.detect.outputs.portable }}
+      docs: ${{ steps.scope.outputs.docs }}
+      portable: ${{ steps.scope.outputs.docs == 'true' || steps.detect.outputs.portable == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
+      - name: Check previous push coverage
+        id: previous
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.before }}
+        run: |
+          # A superseded or failed push must not be hidden by a docs change.
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=agent-main&head_sha=$BASE&per_page=1" \
+               --jq '.workflow_runs[0] | [.head_sha, .conclusion] | @tsv' | grep -Fxq "$BASE"$'\t'success; then
+            echo 'covered=true' >> "$GITHUB_OUTPUT"
+          fi
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          COVERED: ${{ steps.previous.outputs.covered }}
+        run: python3 -I .github/ci_docs.py
       - id: detect
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -68,12 +91,14 @@ jobs:
           PY
   linux:
     name: ci (ubuntu-latest)
-    if: github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
+    needs: changes
+    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     # A hard wall-clock bound outside the process (STD-03 R22); nextest's
     # per-test timeouts are the inner bound.
     timeout-minutes: 30
     env:
+      DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs == 'true' }}
       # In CI a missing docs/standards/ vendor is a failure, not a warning.
       # (GitHub also sets CI=true, which makes a missing gate tool fail.)
       STANDARDS_STRICT: "1"
@@ -87,21 +112,32 @@ jobs:
       # origin/agent-main and its merge base on a pull request too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
+      - name: Check documentation and policies (skip compilation and tests)
+        if: env.DOCS_ONLY == 'true'
+        run: make docs-check standards-check
       - name: Read the pinned toolchain
+        if: env.DOCS_ONLY != 'true'
         id: toolchain
         run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: env.DOCS_ONLY != 'true'
         with: { toolchain: "${{ steps.toolchain.outputs.channel }}", components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.DOCS_ONLY != 'true'
       - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        if: env.DOCS_ONLY != 'true'
         with: { tool: "cargo-nextest@0.9.136,cargo-deny@0.19.9" }
       - run: make ci
+        if: env.DOCS_ONLY != 'true'
         env:
           NEXTEST_TEST_THREADS: "6"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.DOCS_ONLY != 'true'
         with: { node-version: "26.14.0", package-manager-cache: false }
       - run: npm test --prefix npm
+        if: env.DOCS_ONLY != 'true'
       - run: bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"
+        if: env.DOCS_ONLY != 'true'
   macos:
     # Native file handling and process behavior differ from Linux.
     name: ci (macos-latest)
@@ -119,7 +155,8 @@ jobs:
   # The oldest Rust the code supports (`rust-version` in Cargo.toml) still
   # builds every target; the pinned toolchain above is newer.
   msrv:
-    if: github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch')
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'true') && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
