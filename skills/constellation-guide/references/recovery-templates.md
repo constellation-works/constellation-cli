@@ -21,7 +21,7 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 
 `remote_credentials` also comes from `hub init` or `node init` when neither `--remote` nor the Hub manifest holds a credential. The registered template that `init` lays down (named by `--template`, or recorded on the workspace for a rerun) has a Git source that still holds credentials. A source recorded before `template register` refused credentials keeps them. Init refuses before it changes anything.
 
-Do not read the recorded source back: `template show` prints it. Name the template from the command the user ran or from the workspace's record. Use the repository address with its user name and password removed; the user supplies it if you do not have it. Keep any `git+` prefix. Credentials stay in a Git credential helper or SSH agent.
+Do not read the recorded source back with `constellation template show` or `constellation template list` (including `--json` or the `template_list` MCP tool): each prints the unredacted source. Name the template from the command the user ran or from the workspace's record. Use the repository address with its user name and password removed; the user supplies it if you do not have it. Keep any `git+` prefix. Credentials stay in a Git credential helper or SSH agent.
 
 - **New workspace.** Register the clean address under a name no template holds, then run the same `init` with that name:
   `constellation template register <new-name> <clean-address> --kind <hub|node>`, then `constellation hub init <name> --template <new-name>` (or `constellation node init <name> --hub <hub> --template <new-name>`). Leave the legacy registration as it is. Remove it with `constellation template remove <legacy-name> --confirm` only with the user's yes.
