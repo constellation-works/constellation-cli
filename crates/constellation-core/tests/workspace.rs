@@ -962,3 +962,55 @@ fn an_overlapping_retry_with_an_old_plan_leaves_a_ready_workspace_ready() {
     assert_eq!(rows[0].id, first.id);
     assert_eq!(rows[0].state, StepState::Ready);
 }
+
+#[test]
+fn overlapping_unbound_retry_observes_binding_at_finalization() {
+    use constellation_store::contract::StepState;
+
+    let world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    world.ready_orbit();
+    let first = init_workshop(&world.runtime, true).unwrap();
+    assert_eq!(first.state, StepState::Pending);
+    assert_eq!(first.orbit, None);
+    {
+        let snapshot = world.runtime.state().store().read().unwrap();
+        let rows = snapshot.workspaces().all().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, first.id);
+        assert_eq!(rows[0].state, StepState::Pending);
+        assert!(snapshot.orbit_bindings().all().unwrap().is_empty());
+    }
+
+    let second = Arc::new(std::sync::Mutex::new(None));
+    let recorded = Arc::clone(&second);
+    let home = world.home.clone();
+    let user_home = world.user_home.clone();
+    let path_dir = world.path_dir.clone();
+    let ports = world.fakes.ports();
+    world.runtime.state().before_setup_ready(move |_| {
+        let machine =
+            Machine::new(&home, Some(&user_home), vec![path_dir]).with_cwd(Path::new("/work"));
+        let rival = Runtime::new(&home, Host::new(Store::open(&home), machine, ports))
+            .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)));
+        *recorded.lock().unwrap() = Some(init_workshop(&rival, false).unwrap());
+    });
+    let retry = init_workshop(&world.runtime, true).unwrap();
+    let rival = second.lock().unwrap().take().unwrap();
+    assert_eq!(retry.id, first.id);
+    assert_eq!(rival.id, first.id);
+    assert_eq!(rival.state, StepState::Ready);
+    let snapshot = world.runtime.state().store().read().unwrap();
+    let rows = snapshot.workspaces().all().unwrap();
+    let bindings = snapshot.orbit_bindings().all().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, first.id);
+    assert_eq!(rows[0].state, StepState::Ready);
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].workspace_id, first.id);
+    assert_eq!(retry.state, StepState::Ready);
+    assert_eq!(retry.orbit, rival.orbit);
+    assert_eq!(
+        retry.orbit.as_deref(),
+        Some(bindings[0].orbit_workspace.as_str())
+    );
+}
