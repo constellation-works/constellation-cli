@@ -39,11 +39,23 @@ bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"  # packed install sm
 make ci               # run all gates
 ```
 
-Each selected CI job runs the same checks: `make ci` followed by the npm
-wrapper tests (`npm test --prefix npm`) and the packed install smoke check
-(`bash scripts/smoke-npm.sh`), so run all three locally before handing a
-change over. A documentation-only Markdown diff therefore needs only the
-Linux job, while a native-sensitive diff needs both Linux and macOS.
+What remote CI actually runs depends on the diff. A proven prose-only
+change — a pull request, or an `agent-main` push whose previous tip already
+has a successful push run of the same workflow, with every file and both
+sides of every change inside the prose allowlist (`.github/ci_docs.py`) —
+runs only `make docs-check standards-check` on the Linux job
+(`ci (ubuntu-latest)`); the toolchain install, `make ci`, npm wrapper tests
+(`npm test --prefix npm`) and packed install smoke check
+(`bash scripts/smoke-npm.sh`) steps are gated off, and the macOS
+(`ci (macos-latest)`) and MSRV jobs are skipped. Any other diff runs the
+full Linux checks — `make ci` followed by the npm wrapper tests and the
+packed install smoke check — plus the MSRV job, and the macOS job as well
+unless the diff is fully portable as described above.
+
+The commands listed above are the local pre-handoff checklist, not a
+prediction of which remote jobs CI will select: run all of them locally
+before handing a change over even when you expect CI to run only the prose
+checks.
 
 After an intended help or output change, run `make goldens UPDATE=1`
 and review the diff. After a design stage or next step changes, run
