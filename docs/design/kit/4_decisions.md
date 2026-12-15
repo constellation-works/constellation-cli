@@ -174,15 +174,15 @@ usage errors naming the flag.
 
 ### Context
 
-STD-08@4 §R10 asks an error shown to a reader to say in one plain line what
+STD-01@7 §R40 asks an error shown to a reader to say in one plain line what
 failed, why and the next step. clap's usage errors are an `error:` line
 followed by a tip or did-you-mean suggestion, the usage line and a pointer to
-`--help`. STD-01@4 §R19 allows exactly this multi-line rendering for the
-form of the error; STD-08 still reads it as more than one line.
+`--help`. STD-01@7 §R19 allows exactly this multi-line rendering for the
+form of the error; STD-01 §R40 still reads it as more than one line.
 
 ### Decision
 
-Deviation from STD-08@4 §R10: human usage errors retain clap's tips and
+Deviation from STD-01@7 §R40: human usage errors retain clap's tips and
 usage line, written after the first `error: …` line as a notice (exit 2). In
 JSON mode a usage error is one `{"error","code":"usage_error"}` object like
 every other error. Command errors include the resolved record ID or path when

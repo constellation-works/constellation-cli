@@ -27,7 +27,7 @@ rule = "STD-02@11 §R28"
 decision = "docs/design/kit/4_decisions.md#environment-settings-fall-back-rather-than-refuse"
 
 [[adopt.deviation]]
-rule = "STD-08@4 §R10"
+rule = "STD-01@7 §R40"
 decision = "docs/design/kit/4_decisions.md#usage-errors-keep-clap-s-tips-and-usage-line"
 
 [[adopt.deviation]]
