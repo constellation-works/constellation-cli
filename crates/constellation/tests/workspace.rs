@@ -1924,9 +1924,12 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     );
     let (name, root) = registered();
     assert_eq!(name, "workshop");
+    // The shell reports the physical directory; compare physical paths (macOS
+    // temp dirs sit behind the `/var` -> `/private/var` link).
+    let real_work = world.work.canonicalize().unwrap();
     assert_eq!(
         root.trim_end_matches('/'),
-        world.work.to_str().unwrap().trim_end_matches('/'),
+        real_work.to_str().unwrap().trim_end_matches('/'),
         "the outside retry registers its invocation directory"
     );
 
@@ -1945,9 +1948,10 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     );
     let (name, root) = registered();
     assert_eq!(name, "workshop");
+    let real_target = target.canonicalize().unwrap();
     assert_eq!(
         root.trim_end_matches('/'),
-        target.to_str().unwrap().trim_end_matches('/'),
+        real_target.to_str().unwrap().trim_end_matches('/'),
         "the inside retry registers the target workspace"
     );
 
