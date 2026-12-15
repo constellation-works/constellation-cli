@@ -149,7 +149,7 @@ link = true                           # link the guide into each provider's skil
 
 **The guide skill.** The skill source lives in the CLI's repository and is compiled into the binary. `init` writes it to `skills/constellation-guide/` and links that directory into each detected provider's user skills folder, such as `~/.claude/skills/constellation-guide`. A link target that exists and is not this CLI's link is left alone and reported. Under `--root` or `CONSTELLATION_ROOT` no link is made unless `--skill-dir <dir>` names where, because a scoped run must not write outside its scope (STD-01 §R28).
 
-The skill has four parts, each within the size limits of [STD-11](../../standards/STD-11-agent-context/STD-11.md).
+The skill has five parts, each within the size limits of [STD-11](../../standards/STD-11-agent-context/STD-11.md).
 
 | File | What the agent gets from it |
 |---|---|
