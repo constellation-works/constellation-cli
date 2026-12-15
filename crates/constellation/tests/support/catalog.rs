@@ -59,6 +59,13 @@ esac
 # Orbit's own `--root <dir>` overrides `ORBIT_ROOT`, as the real one does.
 if [ "$1" = '--root' ]; then ORBIT_ROOT="$2"; export ORBIT_ROOT; shift 2; fi
 printf '%s\n' "${ORBIT_ROOT-unset}" >> "$state/roots.log"
+# Tests can opt into separate workspace registries while retaining the shared
+# fixture log and failure controls.
+workspace_state="$state"
+if [ -f "$state/separate-registries" ]; then
+  workspace_state="${ORBIT_ROOT:-$HOME/.orbit}"
+  mkdir -p "$workspace_state"
+fi
 case "$1 $2" in
   "init "*)
     root="${ORBIT_ROOT:-$HOME/.orbit}"
@@ -76,18 +83,18 @@ case "$1 $2" in
   "workspace list")
     if [ -f "$state/fail-list" ]; then echo "error: workspace registry unavailable" >&2; exit 1; fi
     printf '['; sep=''
-    if [ -f "$state/workspaces.tsv" ]; then
+    if [ -f "$workspace_state/workspaces.tsv" ]; then
       while IFS='	' read -r name root; do
         printf '%s{"id":"ws_%s","name":"%s","repo_root":"%s"}' "$sep" "$name" "$name" "$root"
         sep=','
-      done < "$state/workspaces.tsv"
+      done < "$workspace_state/workspaces.tsv"
     fi
     echo ']' ;;
   "workspace init")
     if [ -f "$state/fail-init" ]; then echo "error: base branch main does not exist" >&2; exit 1; fi
     name=''
     while [ $# -gt 0 ]; do [ "$1" = '--name' ] && name="$2"; shift; done
-    printf '%s\t%s\n' "$name" "$PWD" >> "$state/workspaces.tsv" ;;
+    printf '%s\t%s\n' "$name" "$PWD" >> "$workspace_state/workspaces.tsv" ;;
   *) echo "orbit: unexpected $*" >&2; exit 2 ;;
 esac
 "#;

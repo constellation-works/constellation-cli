@@ -1766,87 +1766,101 @@ fn unscoped_orbit_setup_remedy_stays_bare() {
 }
 
 #[test]
-fn an_unscoped_retry_reaches_the_invocation_registry_only_with_its_orbit_root() {
-    let world = World::new();
-    let alt = world.fx.elsewhere("alt-orbit/config.toml");
-    fs::write(&alt, "").unwrap();
-    let alt_root = alt.parent().unwrap().to_path_buf();
-    let alt_text = alt_root.to_str().unwrap().to_owned();
-    fs::write(world.orbit.join("fail-init"), "").unwrap();
+fn unscoped_recovery_uses_the_effective_absolute_registry() {
+    for original in ["absolute", "relative", "unset"] {
+        let world = World::new();
+        fs::write(world.orbit.join("separate-registries"), "").unwrap();
+        fs::write(world.orbit.join("fail-init"), "").unwrap();
+        let default_root = world.fx.home().join(".orbit");
+        let override_root = world
+            .fx
+            .elsewhere("override/config.toml")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        fs::write(override_root.join("config.toml"), "").unwrap();
+        let ambient = world
+            .fx
+            .elsewhere("ambient/config.toml")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let effective = if original == "absolute" {
+            &override_root
+        } else {
+            &default_root
+        };
+        let mut command = world.fx.cmd(&["--json", "hub", "init", "workshop"]);
+        command
+            .env_remove("CONSTELLATION_ROOT")
+            .current_dir(&world.work);
+        match original {
+            "absolute" => {
+                command.env("ORBIT_ROOT", &override_root);
+            }
+            "relative" => {
+                command.env("ORBIT_ROOT", "relative-orbit");
+            }
+            _ => {}
+        }
+        let failed = command.output_with_deadline().expect("run binary");
+        assert_ne!(failed.status.code(), Some(0));
+        let error: serde_json::Value = serde_json::from_slice(&failed.stderr).unwrap();
+        assert_eq!(error["code"], "orbit_failed");
+        let message = error["error"].as_str().unwrap();
+        let action = message[message.find("orbit workspace init").unwrap()..]
+            .split(" failed: ")
+            .next()
+            .unwrap();
+        let roots = world.fx.orbit_roots(&world.orbit);
+        assert!(
+            !roots.is_empty() && roots.iter().all(|root| Path::new(root) == effective),
+            "{original}: {roots:?}"
+        );
+        fs::remove_file(world.orbit.join("fail-init")).unwrap();
+        let target = world.path("workshop");
 
-    // The run's `ORBIT_ROOT` is set on this invocation only.
-    let mut command = world.fx.cmd(&["--json", "hub", "init", "workshop"]);
-    command
-        .env_remove("CONSTELLATION_ROOT")
-        .env("ORBIT_ROOT", &alt_root)
-        .current_dir(&world.work);
-    let failed = command.output_with_deadline().expect("run binary");
-    assert_ne!(failed.status.code(), Some(0));
-    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
-    assert_eq!(error["code"], "orbit_failed");
-    // `step N (orbit) failed: <action> failed: <detail>`: the action is the
-    // text from `orbit workspace init` up to the detail.
-    let message = error["error"].as_str().unwrap();
-    let start = message
-        .find("orbit workspace init")
-        .unwrap_or_else(|| panic!("no workspace init in {message}"));
-    let action = message[start..]
-        .split(" failed: ")
-        .next()
-        .unwrap()
-        .to_owned();
-    assert!(
-        action.starts_with("orbit workspace init --name workshop --base-branch "),
-        "{action}"
-    );
-    let original = world.fx.orbit_roots(&world.orbit);
-    assert!(
-        !original.is_empty() && original.iter().all(|root| root == &alt_text),
-        "{original:?}"
-    );
+        // A bare retry inherits a different registry and registers there. Its
+        // shell starts in the workspace with a logical `PWD`, as a user's does:
+        // without one `sh` reports the physical directory (macOS temp roots
+        // sit behind the `/var` -> `/private/var` link).
+        let bare = world
+            .fx
+            .command("sh")
+            .args(["-c", action])
+            .env("ORBIT_ROOT", &ambient)
+            .env("PWD", &target)
+            .current_dir(&target)
+            .output_with_deadline()
+            .unwrap();
+        assert!(
+            bare.status.success(),
+            "{}",
+            String::from_utf8_lossy(&bare.stderr)
+        );
+        assert!(ambient.join("workspaces.tsv").exists());
+        assert!(!effective.join("workspaces.tsv").exists());
 
-    // A retry shell without the override: the bare command reaches the
-    // default registry, which the stand-in records as `unset`.
-    fs::remove_file(world.orbit.join("fail-init")).unwrap();
-    let bare = world
-        .fx
-        .command("sh")
-        .args(["-c", &action])
-        .current_dir(&world.work)
-        .output_with_deadline()
-        .expect("run the bare command");
-    assert!(
-        bare.status.success(),
-        "{}",
-        String::from_utf8_lossy(&bare.stderr)
-    );
-    let after_bare = world.fx.orbit_roots(&world.orbit);
-    assert_eq!(
-        after_bare.last().map(String::as_str),
-        Some("unset"),
-        "{after_bare:?}"
-    );
-
-    // The same command with the original run's `ORBIT_ROOT` reaches the
-    // registry the run selected.
-    let prefixed = world
-        .fx
-        .command("sh")
-        .args(["-c", &format!("ORBIT_ROOT='{alt_text}' {action}")])
-        .current_dir(&world.work)
-        .output_with_deadline()
-        .expect("run the prefixed command");
-    assert!(
-        prefixed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&prefixed.stderr)
-    );
-    let after_prefixed = world.fx.orbit_roots(&world.orbit);
-    assert_eq!(
-        after_prefixed.last().map(String::as_str),
-        Some(alt_text.as_str()),
-        "{after_prefixed:?}"
-    );
+        // Explicitly selecting the effective absolute path overrides that shell.
+        let retry = world
+            .fx
+            .command("sh")
+            .args(["-c", action])
+            .env("ORBIT_ROOT", effective)
+            .env("PWD", &target)
+            .current_dir(&target)
+            .output_with_deadline()
+            .unwrap();
+        assert!(
+            retry.status.success(),
+            "{}",
+            String::from_utf8_lossy(&retry.stderr)
+        );
+        assert_eq!(
+            read(&effective.join("workspaces.tsv")).trim(),
+            format!("workshop\t{}", target.display())
+        );
+    }
 }
 
 #[test]
