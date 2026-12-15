@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny msrv msrv-version structure standards-check docs-check feature-board doc-index ci-fast ci-lint ci install clean cleanup-branches
+.PHONY: help build test goldens fmt fmt-check clippy deny msrv msrv-version structure private-task-ids standards-check docs-check feature-board doc-index ci-fast ci-lint ci install clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -155,7 +155,7 @@ endif
 # direction and no import cycle (STD-02 R1-R6, R39), unit-test module reachability (STD-02 R19), terminal/stream ownership (STD-01 R17),
 # singular names (STD-12 R1) and the source style rustfmt cannot check
 # (STD-12 R12, R13, R16, R19, R21, R22, R26, R27).
-structure:
+structure: private-task-ids
 	python3 -I .github/test_ci_docs.py
 	./scripts/check-architecture-map.sh
 	./scripts/check-dependency-direction.sh
@@ -163,6 +163,8 @@ structure:
 	./scripts/check-terminal-guard.sh
 	./scripts/check-singular-names.sh
 	./scripts/check-source-style.sh
+
+private-task-ids:
 	sh scripts/check-private-task-ids.sh
 
 # The constellation standards this repo adopted are vendored under

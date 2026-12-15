@@ -114,7 +114,7 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - name: Check documentation and policies (skip compilation and tests)
         if: env.DOCS_ONLY == 'true'
-        run: make docs-check standards-check
+        run: make docs-check standards-check private-task-ids
       - name: Read the pinned toolchain
         if: env.DOCS_ONLY != 'true'
         id: toolchain
