@@ -1,11 +1,15 @@
 ---
 type: guide
 summary: How to set up a checkout of constellation, the checks a change must pass, and how agents may work on it.
+reader: a contributor preparing a change for review
+question: what setup, checks and agent rules should I follow?
 created_date: 2026-11-22
-updated_date: 2026-11-25
+updated_date: 2026-12-15
 ---
 
 # Contributing
+
+Prepare a change by setting up the checkout, running the required checks, and following the agent rules when using an agent.
 
 ## Setup
 
@@ -19,18 +23,10 @@ gates on Node.js 26.14.0 (the package itself requires Node.js 18 or later).
 
 ## Required checks
 
-A pull request targets `agent-main` and must pass CI. CI runs two separate
-jobs, `ci (ubuntu-latest)` and `ci (macos-latest)`. The Linux job always runs
-on an eligible open pull request; the macOS job runs as well unless the
-`changes` classifier reports the diff `portable=true`. The portable detector
-runs only on pull requests. On a pull request, only a fully portable diff
-skips macOS: Markdown docs, or pure core-module and test Rust with no risky
-path or content tokens (OS names, processes, filesystem access, `unsafe`, and
-the rest of the classifier's list) on either side of the diff. Any other
-change, and any classification uncertainty, keeps macOS coverage. An
-`agent-main` push has no portable detector: it reports `portable=true` only
-when it is a covered prose push (see below), so every other push keeps macOS
-coverage.
+A pull request targets `agent-main` and must pass CI. Linux runs on every eligible open pull request. The pull-request `changes` classifier may skip macOS for a portable diff: Markdown, or pure core-module and test Rust with no risky path or content tokens on either side. Classification uncertainty keeps macOS.
+
+An `agent-main` push cannot use the pull-request portability rule. Docs-only coverage applies only when all files and both diff versions meet `.github/ci_docs.py`'s allowlist and the previous tip has a successful push run of this workflow.
+
 Before handing a change over, run at least:
 
 ```sh
@@ -43,23 +39,15 @@ bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"  # packed install sm
 make ci               # run all gates
 ```
 
-What remote CI actually runs depends on the event and the diff. A proven
-prose-only change — a pull request, or an `agent-main` push whose previous tip
-already has a successful push run of the same workflow, with every file and
-both sides of every change inside the prose allowlist (`.github/ci_docs.py`) —
-runs only `make docs-check standards-check private-task-ids` on the Linux job
-(`ci (ubuntu-latest)`); the toolchain install, `make ci`, npm wrapper tests
-(`npm test --prefix npm`) and packed install smoke check
-(`bash scripts/smoke-npm.sh`) steps are gated off, and the macOS
-(`ci (macos-latest)`) and MSRV jobs are skipped. A pull request with any other
-diff runs the full Linux checks — `make ci` followed by the npm wrapper tests
-and the packed install smoke check — plus the MSRV job, and the macOS job as
-well unless the portable detector reports the diff `portable=true`. An
-`agent-main` push with any other diff runs the same full Linux checks and the
-MSRV job, and the macOS job too: a push never reaches the portable detector,
-so a README-only push, or a design-only push without a successful previous
-run, keeps macOS coverage even when the same change would be portable in a
-pull request.
+The full checks are `make ci`, `npm test --prefix npm` and `bash scripts/smoke-npm.sh "$PWD/target/debug/constellation"`; the MSRV job runs `make msrv`.
+
+| Event and diff | `ci (ubuntu-latest)` | `ci (macos-latest)` | MSRV |
+| --- | --- | --- | --- |
+| Pull request, docs-only allowlist | `make docs-check standards-check private-task-ids` | Skipped | Skipped |
+| Pull request, other diff, portable | Full checks | Skipped | `make msrv` |
+| Pull request, other diff, nonportable or uncertain | Full checks | Full checks | `make msrv` |
+| `agent-main` push, docs-only allowlist and prior workflow success | `make docs-check standards-check private-task-ids` | Skipped | Skipped |
+| `agent-main` push, any other diff | Full checks | Full checks | `make msrv` |
 
 The commands listed above are the local pre-handoff checklist, not a
 prediction of which remote jobs CI will select: run all of them locally
