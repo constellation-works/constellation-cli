@@ -1850,6 +1850,129 @@ fn an_unscoped_retry_reaches_the_invocation_registry_only_with_its_orbit_root() 
 }
 
 #[test]
+fn a_scoped_retry_registers_the_directory_it_runs_in() {
+    let world = World::new();
+    let registry = world.fx.root().join("orbit");
+    let registry_text = registry.to_str().unwrap().to_owned();
+    fs::write(world.orbit.join("fail-init"), "").unwrap();
+
+    // The scoped run fails in Orbit's init step.
+    let failed = world
+        .fx
+        .cmd(&["--json", "hub", "init", "workshop"])
+        .current_dir(&world.work)
+        .output_with_deadline()
+        .expect("run binary");
+    assert_ne!(failed.status.code(), Some(0));
+    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
+    assert_eq!(error["code"], "orbit_failed");
+    // `step N (orbit) failed: <action> failed: <detail>`: the action keeps
+    // the registry but names no directory.
+    let message = error["error"].as_str().unwrap().to_owned();
+    let start = message
+        .find("orbit --root")
+        .unwrap_or_else(|| panic!("no scoped action in {message}"));
+    let action = message[start..]
+        .split(" failed: ")
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(action.starts_with("orbit --root "), "{action}");
+    assert!(
+        action.contains("workspace init --name workshop --base-branch "),
+        "{action}"
+    );
+    let target = world.path("workshop");
+    assert!(
+        target.is_dir(),
+        "the failed init leaves {}",
+        target.display()
+    );
+
+    // The stand-in records the directory it runs in.
+    fs::remove_file(world.orbit.join("fail-init")).unwrap();
+    let roots = || world.fx.orbit_roots(&world.orbit);
+    let registered = || {
+        let tsv = fs::read_to_string(world.orbit.join("workspaces.tsv")).unwrap();
+        let last = tsv.lines().last().unwrap().to_owned();
+        let mut parts = last.splitn(2, '\t');
+        (
+            parts.next().unwrap().to_owned(),
+            parts.next().unwrap().to_owned(),
+        )
+    };
+
+    // A retry from outside the target workspace reaches the right registry
+    // (`--root` kept) but registers the invocation directory instead.
+    let outside = world
+        .fx
+        .command("sh")
+        .args(["-c", &action])
+        .current_dir(&world.work)
+        .output_with_deadline()
+        .expect("run the scoped remedy");
+    assert!(
+        outside.status.success(),
+        "{}",
+        String::from_utf8_lossy(&outside.stderr)
+    );
+    assert_eq!(
+        roots().last().map(String::as_str),
+        Some(registry_text.as_str()),
+        "{:?}",
+        roots()
+    );
+    let (name, root) = registered();
+    assert_eq!(name, "workshop");
+    assert_eq!(
+        root.trim_end_matches('/'),
+        world.work.to_str().unwrap().trim_end_matches('/'),
+        "the outside retry registers its invocation directory"
+    );
+
+    // The same command from the target workspace's directory registers it.
+    let inside = world
+        .fx
+        .command("sh")
+        .args(["-c", &action])
+        .current_dir(&target)
+        .output_with_deadline()
+        .expect("run the scoped remedy");
+    assert!(
+        inside.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inside.stderr)
+    );
+    let (name, root) = registered();
+    assert_eq!(name, "workshop");
+    assert_eq!(
+        root.trim_end_matches('/'),
+        target.to_str().unwrap().trim_end_matches('/'),
+        "the inside retry registers the target workspace"
+    );
+
+    // Re-running Constellation binds the target whatever directory the
+    // manual retry ran in.
+    let done = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(done["state"], "ready");
+
+    // A later discovery failure still points back at Constellation, not at
+    // the bare listing.
+    fs::write(world.orbit.join("fail-list"), "").unwrap();
+    let blocked = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(blocked.status.code(), Some(0));
+    let blocked: serde_json::Value = serde_json::from_slice(&blocked.stderr).expect("a JSON error");
+    assert_eq!(blocked["code"], "orbit_failed");
+    let blocked = blocked["error"].as_str().unwrap().to_owned();
+    assert!(blocked.contains("orbit workspace list --json"), "{blocked}");
+    let retry = blocked
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no retry command in {blocked}"));
+    assert!(retry.contains("hub init workshop"), "{retry}");
+}
+
+#[test]
 fn scoped_name_taken_remedy_names_the_selected_registry() {
     let world = World::new();
     fs::write(world.orbit.join("workspaces.tsv"), "workshop\t/elsewhere\n").unwrap();
