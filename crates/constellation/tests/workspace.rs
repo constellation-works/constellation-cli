@@ -2721,6 +2721,74 @@ fn credential_urls_are_refused_before_template_fetch() {
 }
 
 #[test]
+fn legacy_template_credentials_refuse_init_before_effects() {
+    for kind in ["hub", "node"] {
+        let world = World::new();
+        let dir = template_dir(&world);
+        if kind == "node" {
+            let manifest = dir.join("constellation-template.toml");
+            fs::write(
+                &manifest,
+                read(&manifest).replace("kind = \"hub\"", "kind = \"node\""),
+            )
+            .unwrap();
+            world.ok(&["hub", "init", "parent", "--without-orbit"]);
+        }
+        world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+        support::execute(
+            &world.fx.root(),
+            "UPDATE template SET source = 'git+https://user:secret@example.com/repo' WHERE name = 'studio'",
+        );
+        let before_db = fs::read(world.fx.root().join("registry.db")).unwrap();
+        let before_hub = (kind == "node").then(|| tree(&world.path("parent")));
+        let args = if kind == "hub" {
+            vec![
+                "hub",
+                "init",
+                "new",
+                "--template",
+                "studio",
+                "--without-orbit",
+            ]
+        } else {
+            vec![
+                "node",
+                "init",
+                "new",
+                "--hub",
+                "parent",
+                "--template",
+                "studio",
+                "--without-orbit",
+            ]
+        };
+        assert_eq!(world.fails(&args), "remote_credentials");
+        let target = if kind == "hub" {
+            "new"
+        } else {
+            "parent/codebases/new"
+        };
+        assert!(!world.path(target).exists());
+        assert_eq!(
+            fs::read(world.fx.root().join("registry.db")).unwrap(),
+            before_db
+        );
+        if let Some(before) = before_hub {
+            assert_eq!(tree(&world.path("parent")), before);
+        }
+        support::execute(
+            &world.fx.root(),
+            &format!(
+                "UPDATE template SET source = '{}' WHERE name = 'studio'",
+                dir.display()
+            ),
+        );
+        world.ok(&args);
+        assert!(world.path(target).join("README.md").exists());
+    }
+}
+
+#[test]
 fn discovered_origins_do_not_persist_credentials() {
     for (origin, clean) in [
         (
