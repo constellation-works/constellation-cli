@@ -38,7 +38,7 @@ pub(super) fn add(
     {
         return Err(Error::Exists {
             name,
-            url: row.url.clone(),
+            url: rule::strip_credentials(rule::git_url(&row.url)),
         });
     }
     if dry_run {
