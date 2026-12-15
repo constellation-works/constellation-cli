@@ -9,10 +9,25 @@ from pathlib import Path
 
 SELECTOR = Path(__file__).with_name("ci_docs.py").resolve()
 ROOT = SELECTOR.parent.parent
+# The only environment a child command receives, built from the fixture root in
+# __main__. Ambient HOME, Git and Make state from the caller never reaches a
+# child (STD-03 §R20, STD-04 §R7).
+CHILD_ENV = None
 
 
-def run(*args):
-    return subprocess.check_output(args, timeout=15, text=True).strip()
+def fixture_env(tmp):
+    return {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(Path(tmp) / "home"),
+        "GIT_CEILING_DIRECTORIES": str(tmp),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+
+def run(*args, **extra):
+    env = {**CHILD_ENV, **extra}
+    return subprocess.check_output(args, timeout=15, text=True, env=env).strip()
 
 
 def commit():
@@ -33,10 +48,15 @@ def commit():
 def check(expected, base, event="pull_request", covered=""):
     output = Path("../output")
     output.write_text("")
-    os.environ.update(
-        BASE=base, GITHUB_EVENT_NAME=event, COVERED=covered, GITHUB_OUTPUT=str(output)
+    run(
+        sys.executable,
+        "-I",
+        str(SELECTOR),
+        BASE=base,
+        GITHUB_EVENT_NAME=event,
+        COVERED=covered,
+        GITHUB_OUTPUT=str(output),
     )
-    run(sys.executable, "-I", str(SELECTOR))
     if output.read_text().splitlines()[0] != f"docs={str(expected).lower()}":
         raise AssertionError((event, base, covered, expected))
 
@@ -44,8 +64,15 @@ def check(expected, base, event="pull_request", covered=""):
 def check_decision(base, docs, portable):
     output = Path("../output")
     output.write_text("")
-    os.environ.update(BASE=base, GITHUB_EVENT_NAME="pull_request", COVERED="", GITHUB_OUTPUT=str(output))
-    log = run(sys.executable, "-I", str(SELECTOR))
+    log = run(
+        sys.executable,
+        "-I",
+        str(SELECTOR),
+        BASE=base,
+        GITHUB_EVENT_NAME="pull_request",
+        COVERED="",
+        GITHUB_OUTPUT=str(output),
+    )
     expected = f"docs={str(docs).lower()}\nportable={str(portable).lower()}"
     if output.read_text().strip() != expected:
         raise AssertionError((output.read_text(), expected, log))
@@ -75,7 +102,11 @@ def exercise():
     check(True, base)
     check(True, base, "push", "true")
     policy = subprocess.run(
-        ["make", "private-task-ids"], capture_output=True, text=True, timeout=15
+        ["make", "private-task-ids"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        env=CHILD_ENV,
     )
     if policy.returncode == 0 or str(doc) not in policy.stdout:
         raise AssertionError((policy.returncode, policy.stdout, policy.stderr))
@@ -144,10 +175,8 @@ def exercise():
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        for key in list(os.environ):
-            if key.startswith("GIT_"):
-                del os.environ[key]
-        os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        CHILD_ENV = fixture_env(tmp)
+        Path(CHILD_ENV["HOME"]).mkdir()
         repo = Path(tmp) / "repo"
         repo.mkdir()
         os.chdir(repo)
