@@ -1,12 +1,14 @@
 """Exercise the CI selector with real Git modes, renames and event boundaries."""
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 SELECTOR = Path(__file__).with_name("ci_docs.py").resolve()
+ROOT = SELECTOR.parent.parent
 
 
 def run(*args):
@@ -41,6 +43,10 @@ def check(expected, base, event="pull_request", covered=""):
 
 def exercise():
     run("git", "init", "-q")
+    shutil.copy(ROOT / "Makefile", "Makefile")
+    Path("Cargo.toml").write_text("")
+    Path("scripts").mkdir()
+    shutil.copy(ROOT / "scripts/check-private-task-ids.sh", "scripts")
     doc = Path("docs/design/guide.md")
     doc.parent.mkdir(parents=True)
     doc.write_text("original")
@@ -50,6 +56,18 @@ def exercise():
     commit()
     check(True, base)
     check(True, base, "push", "true")
+    run("make", "private-task-ids")
+    doc.write_text("reference " + "ORB" + "-12345")
+    commit()
+    check(True, base)
+    check(True, base, "push", "true")
+    policy = subprocess.run(
+        ["make", "private-task-ids"], capture_output=True, text=True, timeout=15
+    )
+    if policy.returncode == 0 or str(doc) not in policy.stdout:
+        raise AssertionError((policy.returncode, policy.stdout, policy.stderr))
+    doc.write_text("revision")
+    commit()
     check(False, base, "push")
     check(False, base, "workflow_dispatch", "true")
     check(False, "0" * 40)
