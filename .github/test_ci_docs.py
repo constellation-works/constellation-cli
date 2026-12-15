@@ -22,6 +22,9 @@ def fixture_env(tmp):
         "GIT_CEILING_DIRECTORIES": str(tmp),
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
+        # The Makefile probes Cargo metadata while parsing, even for the
+        # private-task-ids target. Keep rustup out of the fixture HOME.
+        "CARGO": "false",
     }
 
 
