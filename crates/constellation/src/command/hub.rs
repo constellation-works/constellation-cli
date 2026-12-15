@@ -43,9 +43,9 @@ when the adopted values differ, and adopts Orbit's workspace at the path.
 The managed INDEX.md block is synchronized when the file carries the
 markers; a missing INDEX.md is left alone. A listed node is registered
 automatically only when its path resolves inside the Hub to an existing
-directory on this machine; a node with no path is left for
-constellation node register <path> --hub <hub>. A copied directory
-takes --new-id.";
+directory on this machine.
+For a node with no path, run: constellation node register <path> --hub <hub>.
+A copied directory takes --new-id.";
 
 const LIST_EXAMPLES: &str = "\
 Examples:
