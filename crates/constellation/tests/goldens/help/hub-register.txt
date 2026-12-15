@@ -26,6 +26,8 @@ Examples:
   constellation hub register ~/fieldnotes --dry-run
   constellation hub register ~/workshop
 
-Writes only constellation.toml, when none is there, and adopts Orbit's
-workspace at the path. The nodes its manifest lists are registered too. A
-copied directory takes --new-id.
+Writes constellation.toml, creating it when missing and rewriting it
+when the adopted values differ, and adopts Orbit's workspace at the path.
+The managed INDEX.md block is synchronized when the file carries the
+markers; a missing INDEX.md is left alone. The nodes its manifest lists
+are registered too. A copied directory takes --new-id.

@@ -39,8 +39,12 @@ Examples:
   constellation node register ~/fieldnotes --hub workshop --dry-run
   constellation node register ~/fieldnotes --hub workshop
 
-Writes only constellation.toml in the repository, when none is there. A Hub
-registered as a node makes a parent Hub. A copied directory takes --new-id.";
+Writes the node's constellation.toml, creating it when missing and
+rewriting it when the adopted values differ, and adds the node to its
+Hub's manifest, rewriting that manifest when the entry differs. The
+parent Hub's managed INDEX.md block is synchronized when the file carries
+the markers; a missing INDEX.md is left alone. A Hub registered as a node
+makes a parent Hub. A copied directory takes --new-id.";
 
 const LIST_EXAMPLES: &str = "\
 Examples:
