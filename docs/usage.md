@@ -94,6 +94,7 @@ all CLI formats; MCP returns them in the result's `warnings` array.
 ## Hubs, nodes and templates
 
 Git addresses supplied for remotes, catalogs and templates must not embed HTTP credentials or SSH passwords. Use a Git credential helper or SSH agent. Credentials in discovered Git origin URLs are removed before a remote is recorded.
+A catalog added before this check with credentials in its address is refused by `catalog fetch` (named, bulk or `--dry-run`) without fetching or changing it; remove it and add it again without them.
 
 
 A Hub is a Git repository that coordinates others: its `constellation.toml`
@@ -122,7 +123,11 @@ the state according to the binding. Hub `init` creates `INDEX.md` when it is
 missing. Node `init` and `register`, and Hub `register`, leave a missing index absent; every form
 leaves an existing index without generated markers alone. Node entries go
 in the Hub manifest, while the index reflects them only when its generated
-block is present. Hub `register` also restores eligible existing node directories listed
+block is present. When node registrations overlap in the same registry,
+each locks the Hub, rereads its manifest and merges its entry before
+syncing the index and releasing the lock.
+
+Hub `register` also restores eligible existing node directories listed
 in its manifest, adopting an Orbit workspace already at each path without
 creating one when none exists. Nothing is committed. Checks can refuse setup
 before reservation (for example, when a registration path is missing), so no

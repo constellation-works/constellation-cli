@@ -25,6 +25,9 @@ use support::World;
 
 const URL: &str = "https://example.com/acme/plugins.git";
 
+/// A stored address that carries credentials.
+const LEGACY_URL: &str = "https://user:hunter2@example.com/acme/plugins.git";
+
 /// A second command against `world`'s home, run by a hook on the thread
 /// that holds the first command's locks, or on a thread of its own.
 struct Rival {
@@ -1112,4 +1115,100 @@ fn a_failed_add_retry_keeps_an_existing_catalog_without_a_revision() {
         .unwrap()
         .unwrap();
     assert_eq!(kept, row);
+}
+
+/// A fetched `acme` whose stored address was recorded with credentials, as
+/// one added before catalog addresses were checked, and a published
+/// repository at that address that a fetch would succeed against.
+fn legacy_credential_world() -> (World, constellation_store::contract::Catalog) {
+    let world = World::new();
+    publish_catalog(&world);
+    add(&world, false);
+    world.fakes.repository.publish(
+        LEGACY_URL,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    let name: CatalogName = "acme".parse().unwrap();
+    let row = world
+        .runtime
+        .state()
+        .store()
+        .write(|tx| {
+            let mut row = tx.catalogs().get(&name)?.unwrap();
+            row.url = LEGACY_URL.to_owned();
+            tx.catalogs().put(&row)?;
+            Ok(row)
+        })
+        .unwrap();
+    (world, row)
+}
+
+#[test]
+fn fetch_refuses_a_stored_address_with_credentials_before_any_fetch_or_write() {
+    for (name, dry_run) in [
+        (Some("acme"), false),
+        (None, false),
+        (Some("acme"), true),
+        (None, true),
+    ] {
+        let (world, before) = legacy_credential_world();
+        let acme_fetches = || {
+            world
+                .fakes
+                .repository
+                .fetches()
+                .iter()
+                .filter(|(store, _, _)| store.ends_with("catalogs/acme"))
+                .count()
+        };
+        let fetches = acme_fetches();
+        let error = catalog::exec(
+            &world.runtime,
+            &World::origin(),
+            catalog::Command::Fetch {
+                name: name.map(|name| name.parse().unwrap()),
+                dry_run,
+            },
+        )
+        .settle()
+        .0
+        .unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(!shown.contains("hunter2"), "{name:?} {dry_run}: {shown}");
+        assert!(!shown.contains("user:"), "{name:?} {dry_run}: {shown}");
+        let expected = if name.is_some() {
+            "catalog_url_invalid"
+        } else {
+            "catalog_fetch_failed"
+        };
+        assert_eq!(error.code(), expected, "{name:?} {dry_run}");
+        assert_eq!(
+            acme_fetches(),
+            fetches,
+            "{name:?} {dry_run}: Git was asked to fetch"
+        );
+        let after = world
+            .runtime
+            .state()
+            .store()
+            .read()
+            .unwrap()
+            .catalogs()
+            .get(&"acme".parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(after, before, "{name:?} {dry_run}");
+        assert!(
+            world
+                .fakes
+                .tree
+                .describe()
+                .contains_key(&world.home.join("catalogs/acme")),
+            "{name:?} {dry_run}: fetched content was removed"
+        );
+    }
 }

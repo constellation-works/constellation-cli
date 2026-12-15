@@ -51,7 +51,6 @@ struct Plan {
     existing: Option<Workspace>,
     replaced: Option<WorkspaceId>,
     hub: Option<Workspace>,
-    hub_manifest: Option<Manifest>,
     is_hub: bool,
     division: Option<DivisionName>,
     description: Option<String>,
@@ -689,7 +688,6 @@ fn check(
         existing,
         replaced,
         hub,
-        hub_manifest,
         is_hub,
         division,
         description,
@@ -866,20 +864,30 @@ fn resumed_manifest(
 /// The Hub's manifest, or one made from the registry when its file is
 /// missing.
 pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
-    if let Some(found) = file::read(host, &hub.path)? {
-        if found.workspace.id != hub.id {
-            return Err(Error::HubIdConflict {
-                path: hub.path.clone(),
-                expected: hub.id.clone(),
-                found: found.workspace.id,
-            });
+    match read_hub_manifest(host, hub)? {
+        Some(found) => Ok(found),
+        None => {
+            let found = registry_manifest(host, book, hub)?;
+            file::check_credentials(&found)?;
+            Ok(found)
         }
-        file::check_credentials(&found)?;
-        return Ok(found);
     }
-    let found = registry_manifest(host, book, hub)?;
+}
+
+/// Validate the on-disk identity before merging any node into this Hub.
+fn read_hub_manifest(host: &Host, hub: &Workspace) -> Result<Option<Manifest>, Error> {
+    let Some(found) = file::read(host, &hub.path)? else {
+        return Ok(None);
+    };
+    if found.workspace.id != hub.id {
+        return Err(Error::HubIdConflict {
+            path: hub.path.clone(),
+            expected: hub.id.clone(),
+            found: found.workspace.id,
+        });
+    }
     file::check_credentials(&found)?;
-    Ok(found)
+    Ok(Some(found))
 }
 
 /// The manifest the registry supports for `hub`: its members, their
@@ -1324,8 +1332,17 @@ fn identify_files(host: &Host, plan: &Plan, dry_run: bool) -> Result<Vec<FileRep
     } else if write_own {
         files.push(file::write(host, &plan.path, &own, dry_run)?);
     }
-    if let (Some(hub), Some(found)) = (&plan.hub, &plan.hub_manifest) {
-        let mut hub_file = found.clone();
+    if let Some(hub) = &plan.hub {
+        // Reserve ends before Identify. Another node may have joined since Check.
+        // Keep the same lock through publication of both files (STD-03 R6).
+        let _guard = (!dry_run)
+            .then(|| host.store().hub_manifest_guard(&hub.id))
+            .transpose()?;
+        let found = read_hub_manifest(host, hub)?;
+        let mut hub_file = match &found {
+            Some(current) => current.clone(),
+            None => registry_manifest(host, &Book::read(host)?, hub)?,
+        };
         let mut refs = plan.dependency_refs.clone();
         refs.sort();
         let entry = file::node_entry(
@@ -1345,7 +1362,7 @@ fn identify_files(host: &Host, plan: &Plan, dry_run: bool) -> Result<Vec<FileRep
         if let Some(entry) = template {
             file::put_template(&mut hub_file.templates, entry);
         }
-        let write = &hub_file != found || file::read(host, &hub.path)?.is_none();
+        let write = found.as_ref() != Some(&hub_file);
         files.extend(file::write_hub(
             host,
             &hub.path,

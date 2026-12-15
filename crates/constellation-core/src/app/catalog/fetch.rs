@@ -34,6 +34,15 @@ pub(super) fn fetch(
     let mut items = Vec::new();
     let mut failures = Vec::new();
     for status in targets {
+        // A stored address with credentials is refused before a dry run
+        // reports it or anything is fetched or written for it.
+        if let Err(err) = refuse_credentials(&status.url) {
+            if name.is_some() {
+                return Err(err);
+            }
+            failures.push((status.name.clone(), err));
+            continue;
+        }
         if dry_run {
             items.push(FetchItem {
                 name: status.name,
@@ -138,6 +147,7 @@ pub(super) fn fetch_and_record(
     added_at: Option<OffsetDateTime>,
     record_mode: RecordMode<'_>,
 ) -> Result<(Contents, String), Error> {
+    refuse_credentials(url)?;
     let host = ctx.state();
     let home = host.machine().home();
     let _guard = host.store().catalog_object_guard(name)?;
@@ -199,7 +209,7 @@ pub(super) fn fetch_and_record(
                     if rule::git_url(&current.url) != url {
                         return Err(Error::Exists {
                             name: name.clone(),
-                            url: current.url,
+                            url: rule::strip_credentials(rule::git_url(&current.url)),
                         }
                         .into());
                     }
@@ -210,7 +220,7 @@ pub(super) fn fetch_and_record(
                 Some(current) if rule::git_url(&current.url) != rule::git_url(url) => {
                     return Err(Error::Exists {
                         name: name.clone(),
-                        url: current.url,
+                        url: rule::strip_credentials(rule::git_url(&current.url)),
                     }
                     .into());
                 }
@@ -230,6 +240,18 @@ pub(super) fn fetch_and_record(
         tx.catalogs().put(&row)
     })?;
     Ok((contents, revision))
+}
+
+/// Refuse an address that carries credentials, such as one stored before
+/// catalog addresses were checked. The error holds the address without them.
+fn refuse_credentials(url: &str) -> Result<(), Error> {
+    match rule::check_url(url) {
+        Some(reason) if rule::has_credentials(url) => Err(Error::UrlInvalid {
+            url: rule::strip_credentials(rule::git_url(url)),
+            reason,
+        }),
+        Some(_) | None => Ok(()),
+    }
 }
 
 /// `name` is not a known catalog: the official one and the rows in `rows`.

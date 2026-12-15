@@ -105,6 +105,27 @@ fn a_catalog_object_guard_owns_one_catalog() {
     drop(store.catalog_object_guard(&acme).unwrap());
 }
 
+#[test]
+fn hub_manifest_guard_serializes_only_the_same_hub() {
+    use crate::contract::WorkspaceId;
+
+    let dir = private_tempdir();
+    let store = Store::open(dir.path()).with_lock_wait(Duration::from_millis(60));
+    let hub = WorkspaceId::from_parts(1, [1; 10]).unwrap();
+    let other = WorkspaceId::from_parts(1, [2; 10]).unwrap();
+    let held = store.hub_manifest_guard(&hub).unwrap();
+    drop(store.hub_manifest_guard(&other).unwrap());
+    let result = std::thread::scope(|scope| {
+        scope
+            .spawn(|| store.hub_manifest_guard(&hub).map(drop))
+            .join()
+            .unwrap()
+    });
+    assert_eq!(result.unwrap_err().code(), "store_locked");
+    drop(held);
+    drop(store.hub_manifest_guard(&hub).unwrap());
+}
+
 /// A temporary directory that is owner-only whatever the umask, as a store
 /// directory must be (STD-05 R9). The kit's temp root is `0700`.
 fn private_tempdir() -> cw_testkit::TempRoot {
