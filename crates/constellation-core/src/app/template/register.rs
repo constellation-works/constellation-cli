@@ -125,10 +125,13 @@ fn pinned_as_asked(
 fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterReport, Error> {
     let source_changed = match source {
         Source::Dir(dir) => {
-            let root = row
-                .subdir
-                .as_ref()
-                .map_or_else(|| dir.clone(), |sub| dir.join(sub));
+            let root = match row.subdir.as_deref() {
+                Some(subdir) => match contained_subdir(host, dir, subdir)? {
+                    Some(root) => root,
+                    None => return Ok(unchanged_report(host, row, None)),
+                },
+                None => dir.clone(),
+            };
             match host.tree().entry(&root)? {
                 TreeEntry::Dir => {
                     Some(host.tree().tree_digest(&root, TOOL_OWNED)?.digest != row.digest)
@@ -141,7 +144,11 @@ fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterRep
         }
         Source::Git { .. } => None,
     };
-    Ok(RegisterReport {
+    Ok(unchanged_report(host, row, source_changed))
+}
+
+fn unchanged_report(host: &Host, row: &Template, source_changed: Option<bool>) -> RegisterReport {
+    RegisterReport {
         name: row.name.clone(),
         kind: row.kind,
         source: row.source.clone(),
@@ -154,7 +161,34 @@ fn unchanged(host: &Host, row: &Template, source: &Source) -> Result<RegisterRep
         source_changed,
         refresh_command: (source_changed == Some(true)).then(|| refresh_command(host, row)),
         excluded: Vec::new(),
-    })
+    }
+}
+
+/// Resolve a local subdirectory before reading it, refusing final links and escapes.
+pub(super) fn contained_subdir(
+    host: &Host,
+    base: &Path,
+    subdir: &str,
+) -> Result<Option<PathBuf>, Error> {
+    if !rule::subdir_ok(subdir) {
+        return Ok(None);
+    }
+    let mut root = base.to_path_buf();
+    for component in Path::new(subdir).components() {
+        if let std::path::Component::Normal(name) = component {
+            root.push(name);
+        }
+    }
+    if !matches!(host.tree().entry(&root)?, TreeEntry::Dir) {
+        return Ok(None);
+    }
+    let Some(base) = host.tree().canonical(base)? else {
+        return Ok(None);
+    };
+    let Some(root) = host.tree().canonical(&root)? else {
+        return Ok(None);
+    };
+    Ok(root.starts_with(base).then_some(root))
 }
 
 /// `template register <name> <source> [--subdir <dir>] --refresh` for
@@ -212,7 +246,9 @@ fn read_source(
         }
     };
     let root = match request.subdir.as_ref().filter(|_| revision.is_none()) {
-        Some(subdir) => base.join(subdir),
+        Some(subdir) => contained_subdir(host, &base, subdir)?.ok_or_else(|| Error::BadSubdir {
+            subdir: subdir.clone(),
+        })?,
         None => base,
     };
     if !matches!(host.tree().entry(&root)?, TreeEntry::Dir) {

@@ -244,12 +244,30 @@ fn detail(
                 .any(|known| known.name == listed.name && known.digest == listed.digest);
             if !held {
                 missing.push(listed.name.to_string());
-                match rule::template_operands(
-                    &row.path,
-                    &listed.source,
-                    listed.revision.as_deref(),
-                    listed.subdir.as_deref(),
-                ) {
+                let physical = if let Some(relative) = listed.source.strip_prefix("./") {
+                    let source_ok = file::template_place(host, &row.path, relative)?;
+                    let combined = match listed.subdir.as_deref() {
+                        Some(subdir) if relative.is_empty() => subdir.to_owned(),
+                        Some(subdir) => format!("{relative}/{subdir}"),
+                        None => relative.to_owned(),
+                    };
+                    source_ok && file::template_place(host, &row.path, &combined)?
+                } else {
+                    true
+                };
+                let operands = if physical {
+                    rule::template_operands(
+                        &row.path,
+                        &listed.source,
+                        listed.revision.as_deref(),
+                        listed.subdir.as_deref(),
+                    )
+                } else {
+                    Err(String::from(
+                        "its path is not physically inside the Hub or is a link",
+                    ))
+                };
+                match operands {
                     Ok(operands) => next.push(Next::new(
                         Rank::Missing,
                         host.machine().command(&format!(

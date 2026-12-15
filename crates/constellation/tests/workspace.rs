@@ -2557,3 +2557,76 @@ fn scoped_update_validates_the_pending_orbit_registry() {
         }
     }
 }
+
+#[test]
+fn template_subdir_physical_containment() {
+    let world = World::new();
+    let base = template_dir(&world);
+    let outside = world.path("outside");
+    fs::create_dir_all(outside.join("seed")).unwrap();
+    fs::write(outside.join("seed/secret"), "outside").unwrap();
+    fs::create_dir_all(base.join("safe")).unwrap();
+    fs::write(base.join("safe/file"), "inside").unwrap();
+    std::os::unix::fs::symlink(&outside, base.join("escape")).unwrap();
+    std::os::unix::fs::symlink("safe", base.join("final-link")).unwrap();
+    let source = base.to_str().unwrap();
+    for subdir in ["escape/seed", "final-link", "final-link/."] {
+        assert_eq!(
+            world.fails(&[
+                "template", "register", "bad", source, "--subdir", subdir, "--kind", "hub"
+            ]),
+            "template_subdir_invalid"
+        );
+    }
+    world.ok(&[
+        "template", "register", "good", source, "--subdir", "safe", "--kind", "hub",
+    ]);
+    fs::rename(base.join("safe"), base.join("old-safe")).unwrap();
+    std::os::unix::fs::symlink(&outside, base.join("safe")).unwrap();
+    for args in [&["template", "list"][..], &["template", "show", "good"][..]] {
+        let value = world.ok(args);
+        assert!(!value.to_string().contains("outside"));
+    }
+    let again = world.ok(&[
+        "template", "register", "good", source, "--subdir", "safe", "--kind", "hub",
+    ]);
+    assert!(again["source_changed"].is_null());
+}
+
+#[test]
+fn hub_template_physical_containment() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let hub = world.path("workshop");
+    let outside = world.path("outside");
+    fs::create_dir_all(outside.join("seed")).unwrap();
+    fs::create_dir_all(hub.join("templates/safe")).unwrap();
+    std::os::unix::fs::symlink(&outside, hub.join("escape")).unwrap();
+    std::os::unix::fs::symlink(&outside, hub.join("templates/link")).unwrap();
+    let path = hub.join("constellation.toml");
+    let mut manifest = read(&path);
+    for (name, source, subdir) in [
+        ("escaped", "./escape/seed", ""),
+        ("nested", "./templates", "link/seed"),
+        ("final", "./escape", ""),
+        ("safe", "./templates/safe", ""),
+    ] {
+        manifest.push_str(&listed_template(name, source, "", subdir));
+    }
+    fs::write(path, manifest).unwrap();
+    let shown = world.ok(&["hub", "show", "workshop"]);
+    assert!(
+        shown.to_string().contains("no command is suggested"),
+        "{shown}"
+    );
+    let value = world.ok(&["status"]);
+    let commands = value["next"].to_string();
+    assert!(!commands.contains("template register escaped"), "{value}");
+    assert!(!commands.contains("template register nested"), "{value}");
+    assert!(!commands.contains("template register final"), "{value}");
+    assert!(commands.contains("template register safe"), "{value}");
+    assert!(
+        value.to_string().contains("no command is suggested"),
+        "{value}"
+    );
+}

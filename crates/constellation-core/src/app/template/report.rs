@@ -183,10 +183,13 @@ pub(super) fn directory_changed(host: &Host, row: &Template) -> Result<Option<bo
         return Ok(None);
     }
     let base = std::path::PathBuf::from(&row.source);
-    let root = row
-        .subdir
-        .as_ref()
-        .map_or_else(|| base.clone(), |sub| base.join(sub));
+    let root = match row.subdir.as_deref() {
+        Some(subdir) => match super::register::contained_subdir(host, &base, subdir)? {
+            Some(root) => root,
+            None => return Ok(None),
+        },
+        None => base,
+    };
     match host.tree().entry(&root)? {
         TreeEntry::Dir => Ok(Some(
             host.tree().tree_digest(&root, TOOL_OWNED)?.digest != row.digest,
