@@ -30,14 +30,19 @@ pub fn git_url(address: &str) -> &str {
     address.strip_prefix("git+").unwrap_or(address)
 }
 
-/// Remove credentials from a discovered Git URL, preserving SSH usernames.
+/// Remove credentials from a discovered Git URL, preserving SSH usernames
+/// and a leading `git+`, so a legacy remote keeps the address it was.
 #[must_use]
 pub fn strip_credentials(address: &str) -> String {
-    let (prefix, rest, http) = if let Some(rest) = address.strip_prefix("https://") {
+    let (lead, url) = match address.strip_prefix("git+") {
+        Some(rest) => ("git+", rest),
+        None => ("", address),
+    };
+    let (prefix, rest, http) = if let Some(rest) = url.strip_prefix("https://") {
         ("https://", rest, true)
-    } else if let Some(rest) = address.strip_prefix("http://") {
+    } else if let Some(rest) = url.strip_prefix("http://") {
         ("http://", rest, true)
-    } else if let Some(rest) = address.strip_prefix("ssh://") {
+    } else if let Some(rest) = url.strip_prefix("ssh://") {
         ("ssh://", rest, false)
     } else {
         return address.to_owned();
@@ -48,9 +53,9 @@ pub fn strip_credentials(address: &str) -> String {
         return address.to_owned();
     };
     if http {
-        format!("{prefix}{host}{suffix}")
+        format!("{lead}{prefix}{host}{suffix}")
     } else if let Some((user, _)) = userinfo.split_once(':') {
-        format!("{prefix}{user}@{host}{suffix}")
+        format!("{lead}{prefix}{user}@{host}{suffix}")
     } else {
         address.to_owned()
     }

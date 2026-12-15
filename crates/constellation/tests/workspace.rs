@@ -33,6 +33,9 @@ const CHAINED: [(&str, &str); 2] = [("sub/up", ".."), ("docs", "sub/up/..")];
 /// A remote whose credentials an older release stored.
 const LEGACY_REMOTE: &str = "https://user:secret@example.com/node.git";
 
+/// A `git+` remote whose credentials an older release stored.
+const LEGACY_GIT_REMOTE: &str = "git+https://user:secret@example.com/node.git";
+
 /// A fixture with Orbit installed and set up, and a work directory.
 struct World {
     fx: Fixture,
@@ -2920,6 +2923,11 @@ fn manifest_credentials_are_not_copied_or_suggested() {
 /// carries credentials, as an older release stored it. `second` adds another
 /// such node that no repair of the first touches.
 fn legacy_world(second: bool) -> World {
+    legacy_world_with(second, LEGACY_REMOTE)
+}
+
+/// [`legacy_world`] with `remote` as the credential-bearing remote.
+fn legacy_world_with(second: bool, remote: &str) -> World {
     let world = World::new();
     world.ok(&["hub", "init", "hub", "--without-orbit"]);
     let mut names = vec!["node"];
@@ -2932,7 +2940,7 @@ fn legacy_world(second: bool) -> World {
     for name in names {
         support::execute(
             &world.fx.root(),
-            &format!("UPDATE workspace SET remote = '{LEGACY_REMOTE}' WHERE name = '{name}'"),
+            &format!("UPDATE workspace SET remote = '{remote}' WHERE name = '{name}'"),
         );
         let path = world.path("hub/constellation.toml");
         let text = read(&path);
@@ -2940,7 +2948,7 @@ fn legacy_world(second: bool) -> World {
         let at = text.find(&marker).unwrap() + marker.len();
         let line_end = at + text[at..].find('\n').unwrap() + 1;
         let mut edited = text.clone();
-        edited.insert_str(line_end, &format!("remote = {LEGACY_REMOTE:?}\n"));
+        edited.insert_str(line_end, &format!("remote = {remote:?}\n"));
         fs::write(&path, edited).unwrap();
     }
     world
@@ -2982,6 +2990,59 @@ fn node_update_replaces_the_only_legacy_credential_remote() {
             registry_remote(&world, "node"),
             "https://example.com/node.git"
         );
+    }
+}
+
+/// The `old` value of the report's `remote` change, when it has one.
+fn remote_change_old(report: &serde_json::Value) -> Option<String> {
+    report["changes"]
+        .as_array()?
+        .iter()
+        .find(|change| change["field"] == "remote")
+        .and_then(|change| change["old"].as_str().map(str::to_owned))
+}
+
+#[test]
+fn node_update_redacts_a_legacy_git_remote_in_dry_run_and_apply() {
+    let clean = "https://example.com/node.git";
+    let redacted = "git+https://example.com/node.git";
+    for missing_manifest in [false, true] {
+        let world = legacy_world_with(false, LEGACY_GIT_REMOTE);
+        if missing_manifest {
+            fs::remove_file(world.path("hub/constellation.toml")).unwrap();
+        }
+        let hub = world.path("hub");
+        let before_files = tree(&hub);
+
+        let dry = world.ok(&["node", "update", "node", "--remote", clean, "--dry-run"]);
+        assert!(!dry.to_string().contains("secret"), "{dry}");
+        assert_eq!(remote_change_old(&dry).as_deref(), Some(redacted), "{dry}");
+        assert_eq!(tree(&hub), before_files, "a dry run writes nothing");
+
+        assert_eq!(
+            world.fails(&[
+                "node",
+                "update",
+                "node",
+                "--remote",
+                "git+https://user:other@example.com/node.git",
+            ]),
+            "remote_credentials",
+            "a new credential-bearing remote is still refused"
+        );
+
+        let applied = world.ok(&["node", "update", "node", "--remote", clean]);
+        assert!(!applied.to_string().contains("secret"), "{applied}");
+        assert_eq!(
+            remote_change_old(&applied).as_deref(),
+            Some(redacted),
+            "{applied}"
+        );
+        let manifest = read(&hub.join("constellation.toml"));
+        assert!(!manifest.contains("secret"), "{manifest}");
+        assert!(manifest.contains(clean), "{manifest}");
+        assert!(!read(&hub.join("INDEX.md")).contains("secret"));
+        assert_eq!(registry_remote(&world, "node"), clean);
     }
 }
 
