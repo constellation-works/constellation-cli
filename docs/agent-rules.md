@@ -2,7 +2,7 @@
 type: guide
 summary: Detailed agent rules for changes, tests, architecture and CLI boundaries.
 created_date: 2026-12-08
-updated_date: 2026-12-08
+updated_date: 2026-12-15
 ---
 
 # Detailed agent rules
@@ -19,6 +19,8 @@ These rules are part of the [agent guide](../AGENTS.md).
 - A fix comes with a regression test through the real entry point (the built binary or the public API), seen failing before the fix (STD-04 R1, R2).
 - Tests never touch real host state: a private temp root is `cw_testkit::TempRoot`; every child runs through `TempRoot::command` (its environment cleared to `HOME`, `PATH`, `CONSTELLATION_ROOT` and `GIT_CEILING_DIRECTORIES`), with only named variables added, including the script-specific integration tests under `crates/constellation/tests/`; goldens compare through `cw_testkit::Goldens` ([test support](../crates/constellation/tests/support/mod.rs); STD-03 R20). `cw-testkit` is a dev-dependency only.
 - Outside the constellation umbrella the standards are plain vendored files that `docs/standards/check.sh` only verifies.
+
+On a pull request or an `agent-main` push, the Linux CI job runs documentation and standards checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary.
 
 ## Branching
 

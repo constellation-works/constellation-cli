@@ -156,6 +156,7 @@ endif
 # singular names (STD-12 R1) and the source style rustfmt cannot check
 # (STD-12 R12, R13, R16, R19, R21, R22, R26, R27).
 structure:
+	python3 -I .github/test_ci_docs.py
 	./scripts/check-architecture-map.sh
 	./scripts/check-dependency-direction.sh
 	./scripts/check-test-modules.sh

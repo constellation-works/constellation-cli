@@ -11,6 +11,9 @@ concurrency:
 
 jobs:
   verify:
+    permissions:
+      contents: read
+      actions: read
     if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
     uses: ./.github/workflows/ci.yml
   build:
