@@ -491,6 +491,12 @@ fn check(
                 .or_else(|| recorded.as_ref().map(|pin| pin.template.clone()))
                 .unwrap_or_else(|| default_template(&config, role));
             let resolved = template::resolve(host, &wanted, role.kind())?;
+            if template_entry(host, Some(&resolved))?
+                .as_ref()
+                .is_some_and(|entry| crate::app::catalog::rule::has_credentials(&entry.source))
+            {
+                return Err(Error::RemoteCredentials);
+            }
             let pin = recorded.unwrap_or_else(|| TemplatePin {
                 template: resolved.name.clone(),
                 digest: resolved.digest.clone(),
@@ -1292,8 +1298,11 @@ fn own_manifest(plan: &Plan) -> Manifest {
 }
 
 /// The `[[template]]` entry for a registered template this setup used.
-fn template_entry(host: &Host, plan: &Plan) -> Result<Option<ManifestTemplate>, Error> {
-    let Some(resolved) = &plan.template else {
+fn template_entry(
+    host: &Host,
+    resolved: Option<&Resolved>,
+) -> Result<Option<ManifestTemplate>, Error> {
+    let Some(resolved) = resolved else {
         return Ok(None);
     };
     let Ok(name) = resolved.name.parse() else {
@@ -1323,7 +1332,7 @@ fn identify(ctx: &Ctx<'_>, plan: &Plan) -> Result<Vec<FileReport>, Error> {
 fn identify_files(host: &Host, plan: &Plan, dry_run: bool) -> Result<Vec<FileReport>, Error> {
     let mut files = Vec::new();
     let mut own = own_manifest(plan);
-    let template = template_entry(host, plan)?;
+    let template = template_entry(host, plan.template.as_ref())?;
     if plan.role == Role::Hub
         && let Some(entry) = template.clone()
     {
