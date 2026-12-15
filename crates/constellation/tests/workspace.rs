@@ -1996,6 +1996,108 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     assert!(retry.contains("hub init workshop"), "{retry}");
 }
 
+/// The printed Constellation retry of a failed scoped setup, which carries
+/// no `CONSTELLATION_ROOT` or `ORBIT_ROOT`: a copied command has to bring
+/// both selectors itself (`recovery.md`, `orbit_failed`).
+#[test]
+fn a_copied_scoped_retry_reapplies_both_selectors() {
+    let world = World::new();
+    fs::write(world.orbit.join("separate-registries"), "").unwrap();
+    fs::write(world.orbit.join("fail-init"), "").unwrap();
+    let home = world.fx.root();
+    let custom = home.join("custom-orbit");
+    fs::create_dir_all(&custom).unwrap();
+    fs::write(custom.join("config.toml"), "").unwrap();
+    support::make_private(&custom);
+    let scoped_list = || {
+        let out = world
+            .fx
+            .cmd(&["--json", "hub", "list"])
+            .current_dir(&world.work)
+            .output_with_deadline()
+            .expect("run binary");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    // The original run is scoped by `CONSTELLATION_ROOT` and an absolute
+    // `ORBIT_ROOT` inside it, both set for this invocation only.
+    let failed = world
+        .fx
+        .cmd(&["--json", "hub", "init", "workshop"])
+        .env("ORBIT_ROOT", &custom)
+        .current_dir(&world.work)
+        .output_with_deadline()
+        .expect("run binary");
+    assert_ne!(failed.status.code(), Some(0));
+    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap().to_owned();
+    let retry = message
+        .rsplit('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no retry command in {message}"))
+        .to_owned();
+    assert!(
+        retry.starts_with("constellation hub init workshop"),
+        "{retry}"
+    );
+    // Neither selector is in the printed command, so it is the user's to
+    // reapply.
+    assert!(!retry.contains("--root"), "{retry}");
+    assert!(!retry.contains("ROOT="), "{retry}");
+    let run_retry = |prefix: &str, scoped: bool| {
+        let command = format!(
+            "{prefix}{}",
+            retry.replacen("constellation", support::BIN, 1)
+        );
+        let mut shell = world.fx.command("sh");
+        shell.args(["-c", &command]).current_dir(&world.work);
+        if !scoped {
+            // A shell that did not inherit the invocation's assignments.
+            shell
+                .env_remove("CONSTELLATION_ROOT")
+                .env_remove("ORBIT_ROOT");
+        }
+        shell.output_with_deadline().expect("run the retry")
+    };
+    fs::remove_file(world.orbit.join("fail-init")).unwrap();
+    let before = scoped_list();
+
+    // Copied as printed into a shell without the assignments, it opens the
+    // default home and the default Orbit registry, not the scoped ones.
+    let bare = run_retry("", false);
+    let refused = String::from_utf8_lossy(&bare.stderr).into_owned();
+    // The default home has no row for the half-made workspace, so it refuses
+    // the directory the scoped run left behind.
+    assert!(!bare.status.success(), "{refused}");
+    assert!(refused.contains("is not empty"), "{refused}");
+    assert!(
+        !custom.join("workspaces.tsv").exists(),
+        "the scoped registry stays untouched"
+    );
+    assert!(
+        !home.join("orbit/workspaces.tsv").exists(),
+        "the scoped default registry stays untouched"
+    );
+    assert_eq!(scoped_list(), before, "the scoped home is not changed");
+
+    // With both selectors reapplied it binds the original scope.
+    let prefix = format!(
+        "CONSTELLATION_ROOT='{}' ORBIT_ROOT='{}' ",
+        home.display(),
+        custom.display()
+    );
+    let done = run_retry(&prefix, false);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let tsv = fs::read_to_string(custom.join("workspaces.tsv")).unwrap();
+    assert!(tsv.starts_with("workshop\t"), "{tsv}");
+    assert!(scoped_list().contains("\"ready\""), "{}", scoped_list());
+}
+
 #[test]
 fn scoped_name_taken_remedy_names_the_selected_registry() {
     let world = World::new();
