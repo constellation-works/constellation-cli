@@ -35,6 +35,13 @@ pub(crate) fn update(
     role: Role,
     request: &UpdateRequest,
 ) -> Result<UpdateReport, Error> {
+    if request
+        .remote
+        .as_deref()
+        .is_some_and(crate::app::catalog::rule::has_credentials)
+    {
+        return Err(Error::RemoteCredentials);
+    }
     let host = ctx.state();
     let book = Book::read(host)?;
     let row = book

@@ -30,6 +30,39 @@ pub fn git_url(address: &str) -> &str {
     address.strip_prefix("git+").unwrap_or(address)
 }
 
+/// Remove credentials from a discovered Git URL, preserving SSH usernames.
+#[must_use]
+pub fn strip_credentials(address: &str) -> String {
+    let (prefix, rest, http) = if let Some(rest) = address.strip_prefix("https://") {
+        ("https://", rest, true)
+    } else if let Some(rest) = address.strip_prefix("http://") {
+        ("http://", rest, true)
+    } else if let Some(rest) = address.strip_prefix("ssh://") {
+        ("ssh://", rest, false)
+    } else {
+        return address.to_owned();
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, suffix) = rest.split_at(end);
+    let Some((userinfo, host)) = authority.rsplit_once('@') else {
+        return address.to_owned();
+    };
+    if http {
+        format!("{prefix}{host}{suffix}")
+    } else if let Some((user, _)) = userinfo.split_once(':') {
+        format!("{prefix}{user}@{host}{suffix}")
+    } else {
+        address.to_owned()
+    }
+}
+
+/// Whether an address carries credentials that must not be persisted.
+#[must_use]
+pub fn has_credentials(address: &str) -> bool {
+    let url = git_url(address);
+    strip_credentials(url) != url
+}
+
 /// Why `address` cannot be fetched, or `None` when it can: an `https`,
 /// `http`, `ssh`, `git` or `file` address, `user@host:path`, or an absolute
 /// local path. A relative path is refused, since it would depend on where
@@ -40,6 +73,11 @@ pub fn check_url(address: &str) -> Option<String> {
     if url.is_empty() || url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
         return Some(String::from(
             "it is empty or holds a space or control character",
+        ));
+    }
+    if has_credentials(url) {
+        return Some(String::from(
+            "embedded credentials are refused; use a Git credential helper or SSH agent",
         ));
     }
     if url.starts_with('-') {

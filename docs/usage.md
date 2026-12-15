@@ -93,6 +93,9 @@ all CLI formats; MCP returns them in the result's `warnings` array.
 
 ## Hubs, nodes and templates
 
+Git addresses supplied for remotes, catalogs and templates must not embed HTTP credentials or SSH passwords. Use a Git credential helper or SSH agent. Credentials in discovered Git origin URLs are removed before a remote is recorded.
+
+
 A Hub is a Git repository that coordinates others: its `constellation.toml`
 lists its nodes, and its `INDEX.md` shows them. A node is a repository in a
 Hub, by default under `<hub>/codebases/<name>`. Both need Orbit installed and

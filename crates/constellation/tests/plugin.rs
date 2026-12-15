@@ -1221,3 +1221,19 @@ fn agent_calls_is_refused_on_install() {
 fn agent_calls_is_refused_on_upgrade() {
     refused_on_upgrade(LIES[10]);
 }
+
+#[test]
+fn catalog_rejects_embedded_credentials() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    for url in [
+        "https://user:secret@example.com/repo",
+        "http://user@example.com/repo",
+        "ssh://git:secret@example.com/repo",
+    ] {
+        assert_eq!(
+            code(&fx, &["catalog", "add", "unsafe", url]),
+            "catalog_url_invalid"
+        );
+    }
+}

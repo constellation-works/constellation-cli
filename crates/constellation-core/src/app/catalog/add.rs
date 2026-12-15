@@ -26,7 +26,7 @@ pub(super) fn add(
     }
     if let Some(reason) = rule::check_url(url) {
         return Err(Error::UrlInvalid {
-            url: url.to_owned(),
+            url: rule::strip_credentials(rule::git_url(url)),
             reason,
         });
     }

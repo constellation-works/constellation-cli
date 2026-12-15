@@ -2630,3 +2630,146 @@ fn hub_template_physical_containment() {
         "{value}"
     );
 }
+
+#[test]
+fn credential_urls_are_refused_before_template_fetch() {
+    let world = World::new();
+    for url in [
+        "git+https://user:secret@example.com/repo",
+        "git+http://user@example.com/repo",
+        "git+ssh://git:secret@example.com/repo",
+    ] {
+        assert_eq!(
+            world.fails(&["template", "register", "unsafe", url, "--kind", "node"]),
+            "template_source_invalid"
+        );
+    }
+}
+
+#[test]
+fn discovered_origins_do_not_persist_credentials() {
+    for (origin, clean) in [
+        (
+            "https://user:secret@example.com/hub.git",
+            "https://example.com/hub.git",
+        ),
+        (
+            "http://user:secret@example.com/hub.git",
+            "http://example.com/hub.git",
+        ),
+        (
+            "ssh://git:secret@example.com/hub.git",
+            "ssh://git@example.com/hub.git",
+        ),
+        (
+            "ssh://git@example.com/hub.git",
+            "ssh://git@example.com/hub.git",
+        ),
+        ("git@example.com:org/hub.git", "git@example.com:org/hub.git"),
+    ] {
+        let world = World::new();
+        let hub = world.path("hub");
+        world.fx.repository(
+            &hub,
+            &[(
+                "INDEX.md",
+                "<!-- constellation:nodes:begin -->\n<!-- constellation:nodes:end -->\n",
+                false,
+            )],
+        );
+        world.fx.git(&hub, &["remote", "add", "origin", origin]);
+        let report = world.ok(&["hub", "register", hub.to_str().unwrap(), "--without-orbit"]);
+        assert!(!report.to_string().contains("secret"));
+        let node = world.path("node");
+        world.fx.repository(&node, &[]);
+        world.fx.git(&node, &["remote", "add", "origin", origin]);
+        world.ok(&[
+            "node",
+            "register",
+            node.to_str().unwrap(),
+            "--hub",
+            "hub",
+            "--without-orbit",
+        ]);
+        for path in [
+            world.fx.root().join("registry.db"),
+            hub.join("constellation.toml"),
+            hub.join("INDEX.md"),
+        ] {
+            let bytes = fs::read(path).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("secret"), "{text}");
+            assert!(text.contains(clean), "{text}");
+        }
+    }
+}
+
+#[test]
+fn explicit_remote_credentials_are_refused() {
+    let world = World::new();
+    world.ok(&["hub", "init", "hub", "--without-orbit"]);
+    world.ok(&["node", "init", "node", "--hub", "hub", "--without-orbit"]);
+    let repo = world.path("adopt");
+    world.fx.repository(&repo, &[]);
+    for remote in [
+        "https://user:secret@example.com/repo",
+        "http://user@example.com/repo",
+        "ssh://git:secret@example.com/repo",
+    ] {
+        for args in [
+            vec!["hub", "init", "other", "--remote", remote],
+            vec!["node", "init", "other", "--hub", "hub", "--remote", remote],
+            vec![
+                "hub",
+                "register",
+                repo.to_str().unwrap(),
+                "--remote",
+                remote,
+                "--without-orbit",
+            ],
+            vec![
+                "node",
+                "register",
+                repo.to_str().unwrap(),
+                "--hub",
+                "hub",
+                "--remote",
+                remote,
+                "--without-orbit",
+            ],
+            vec!["hub", "update", "hub", "--remote", remote],
+            vec!["node", "update", "node", "--remote", remote],
+        ] {
+            let error = world.fails(&args);
+            assert!(
+                error == "remote_credentials"
+                    || (args.contains(&"register") && error == "usage_error"),
+                "{args:?}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn manifest_credentials_are_not_copied_or_suggested() {
+    for entry in [
+        ghost_node("AA", "unsafe", "https://user:secret@example.com/repo"),
+        listed_template("unsafe", "git+ssh://git:secret@example.com/repo", "", ""),
+    ] {
+        let world = World::new();
+        world.ok(&["hub", "init", "hub", "--without-orbit"]);
+        let path = world.path("hub/constellation.toml");
+        fs::write(&path, format!("{}{entry}", read(&path))).unwrap();
+        let report = world.ok(&["hub", "show", "hub"]);
+        let next = report["next"].to_string();
+        assert!(!next.contains("secret"), "{next}");
+        assert_eq!(
+            world.fails(&["node", "init", "new", "--hub", "hub", "--without-orbit"]),
+            "remote_credentials"
+        );
+        assert!(
+            !world.path("hub/INDEX.md").exists()
+                || !read(&world.path("hub/INDEX.md")).contains("secret")
+        );
+    }
+}
