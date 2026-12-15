@@ -47,7 +47,7 @@ What remote CI actually runs depends on the event and the diff. A proven
 prose-only change — a pull request, or an `agent-main` push whose previous tip
 already has a successful push run of the same workflow, with every file and
 both sides of every change inside the prose allowlist (`.github/ci_docs.py`) —
-runs only `make docs-check standards-check` on the Linux job
+runs only `make docs-check standards-check private-task-ids` on the Linux job
 (`ci (ubuntu-latest)`); the toolchain install, `make ci`, npm wrapper tests
 (`npm test --prefix npm`) and packed install smoke check
 (`bash scripts/smoke-npm.sh`) steps are gated off, and the macOS
