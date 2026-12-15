@@ -2993,6 +2993,95 @@ fn node_update_replaces_the_only_legacy_credential_remote() {
     }
 }
 
+#[test]
+fn node_update_refuses_credentials_in_its_own_manifest_before_moving() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["node", "init", "node", "--hub", "parent", "--without-orbit"]);
+
+    let node = world.path("parent/codebases/node");
+    let own_manifest = node.join("constellation.toml");
+    let manifest = format!(
+        "{}{}",
+        read(&own_manifest),
+        listed_template("unsafe", LEGACY_GIT_REMOTE, "", "")
+    );
+    fs::write(&own_manifest, manifest).unwrap();
+
+    let destination = world.path("moved-node");
+    fs::create_dir_all(&destination).unwrap();
+    let before_node = tree(&node);
+    let before_destination = tree(&destination);
+    let before_parent = tree(&world.path("parent"));
+    let before_registry = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        world.fails(&[
+            "node",
+            "update",
+            "node",
+            "--path",
+            destination.to_str().unwrap(),
+            "--description",
+            "Changed",
+        ]),
+        "remote_credentials"
+    );
+    assert_eq!(tree(&node), before_node, "the old node stays intact");
+    assert_eq!(
+        tree(&destination),
+        before_destination,
+        "the destination stays empty"
+    );
+    assert_eq!(
+        tree(&world.path("parent")),
+        before_parent,
+        "the parent manifest stays intact"
+    );
+    assert_eq!(
+        support::state_of(&world.fx.root())
+            .into_iter()
+            .filter(|(name, _, _)| name.starts_with("registry.db"))
+            .collect::<Vec<_>>(),
+        before_registry,
+        "the registry stays intact"
+    );
+}
+
+#[test]
+fn node_update_moves_a_clean_manifest_to_an_empty_path() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    let node = world.ok(&["node", "init", "node", "--hub", "parent", "--without-orbit"]);
+
+    let destination = world.path("parent/codebases/moved-node");
+    fs::create_dir_all(&destination).unwrap();
+    world.ok(&[
+        "node",
+        "update",
+        "node",
+        "--path",
+        destination.to_str().unwrap(),
+        "--description",
+        "Changed",
+    ]);
+
+    let manifest = read(&destination.join("constellation.toml"));
+    assert!(
+        manifest.contains(node["id"].as_str().unwrap()),
+        "{manifest}"
+    );
+    assert!(manifest.contains("description = \"Changed\""), "{manifest}");
+    let parent_manifest = read(&world.path("parent/constellation.toml"));
+    assert!(
+        parent_manifest.contains("path = \"codebases/moved-node\""),
+        "{parent_manifest}"
+    );
+}
+
 /// The `old` value of the report's `remote` change, when it has one.
 fn remote_change_old(report: &serde_json::Value) -> Option<String> {
     report["changes"]

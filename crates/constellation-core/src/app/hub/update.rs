@@ -439,6 +439,7 @@ fn write_files(
             dry_run,
         )?);
     } else if own != before {
+        file::check_credentials(&own)?;
         files.push(file::write(host, &row.path, &own, dry_run)?);
     }
 
