@@ -129,6 +129,8 @@ pub struct Host {
     before_catalog_cleanup: CatalogWriteHook,
     #[cfg(feature = "test-support")]
     before_setup_reserve: CatalogWriteHook,
+    #[cfg(feature = "test-support")]
+    before_setup_ready: CatalogWriteHook,
 }
 
 impl Host {
@@ -151,6 +153,8 @@ impl Host {
             before_catalog_cleanup: CatalogWriteHook::default(),
             #[cfg(feature = "test-support")]
             before_setup_reserve: CatalogWriteHook::default(),
+            #[cfg(feature = "test-support")]
+            before_setup_ready: CatalogWriteHook::default(),
         }
     }
 
@@ -260,6 +264,17 @@ impl Host {
     #[cfg(feature = "test-support")]
     pub(crate) fn setup_reserve_checkpoint(&self) {
         run_hook(&self.before_setup_reserve, &self.store);
+    }
+
+    /// Run a test action after setup reads the binding, before finalization.
+    #[cfg(feature = "test-support")]
+    pub fn before_setup_ready(&self, action: impl FnOnce(&Store) + Send + 'static) {
+        set_hook(&self.before_setup_ready, action);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn setup_ready_checkpoint(&self) {
+        run_hook(&self.before_setup_ready, &self.store);
     }
 
     /// The registry.

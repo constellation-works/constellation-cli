@@ -177,11 +177,11 @@ fn run(
 
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("orbit")?;
-    let (result, bound, made_orbit) = bind(ctx, &plan).map_err(failed(Step::Orbit))?;
+    let (result, bound_at_bind, made_orbit) = bind(ctx, &plan).map_err(failed(Step::Orbit))?;
     steps.push(StepReport {
         step: Step::Orbit,
         result,
-        detail: bound.clone(),
+        detail: bound_at_bind.clone(),
     });
 
     #[cfg(feature = "test-support")]
@@ -199,14 +199,24 @@ fn run(
     });
     files.extend(tool_files);
 
+    #[cfg(feature = "test-support")]
+    ctx.state().checkpoint("ready")?;
+    #[cfg(feature = "test-support")]
+    ctx.state().setup_ready_checkpoint();
+    let (marked, bound) = ready(ctx, &plan).map_err(failed(Step::Ready))?;
     let state = if bound.is_some() {
         StepState::Ready
     } else {
         StepState::Pending
     };
-    #[cfg(feature = "test-support")]
-    ctx.state().checkpoint("ready")?;
-    let marked = ready(ctx, &plan, state).map_err(failed(Step::Ready))?;
+    // The binding may have changed since step 5; report the value that the
+    // final transaction used to decide the workspace state.
+    if let Some(orbit_step) = steps.iter_mut().find(|step| step.step == Step::Orbit) {
+        orbit_step.detail.clone_from(&bound);
+        if orbit_step.result == StepResult::Pending && bound.is_some() {
+            orbit_step.result = StepResult::Unchanged;
+        }
+    }
     steps.push(StepReport {
         step: Step::Ready,
         result: match (state, marked) {
@@ -217,7 +227,7 @@ fn run(
         detail: None,
     });
 
-    let binding = match (&bound, made_orbit) {
+    let binding = match (&bound, made_orbit && bound == bound_at_bind) {
         (None, _) => Binding::Unbound,
         (Some(_), false) => Binding::Held,
         (Some(_), true) => Binding::Made,
@@ -1425,22 +1435,33 @@ pub(super) fn record_tools(
     Ok(())
 }
 
-/// Step 7: the row's state. `true` when it changed.
-fn ready(ctx: &Ctx<'_>, plan: &Plan, state: StepState) -> Result<bool, Error> {
+/// Step 7: decide the row's state from the binding in the same write.
+fn ready(ctx: &Ctx<'_>, plan: &Plan) -> Result<(bool, Option<String>), Error> {
     let host = ctx.state();
     Ok(host.store().write(|tx| {
+        let bound = tx
+            .orbit_bindings()
+            .all()?
+            .into_iter()
+            .find(|binding| binding.workspace_id == plan.id)
+            .map(|binding| binding.orbit_workspace);
+        let state = if bound.is_some() {
+            StepState::Ready
+        } else {
+            StepState::Pending
+        };
         let Some(row) = tx.workspaces().get(&plan.id)? else {
-            return Ok(false);
+            return Ok((false, bound));
         };
         if row.state == state {
-            return Ok(false);
+            return Ok((false, bound));
         }
         tx.workspaces().put(&Workspace {
             state,
             updated_at: ctx.now(),
             ..row
         })?;
-        Ok(true)
+        Ok((true, bound))
     })?)
 }
 
