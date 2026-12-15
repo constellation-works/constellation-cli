@@ -154,12 +154,17 @@ syntax and supported schema. For `id_conflict`,
 compare the reported id with the registry id and, after confirming this is the
 intended workspace, change only the manifest's id to the registry id. Then run
 the command again. A Hub `init` rerun whose own manifest is missing rebuilds
-registered members and their dependencies from the registry. It restores a
-template entry only when at least one Hub or member workspace's origin pin
-matches the digest of that template's current registration. A removed
-registration, or a refreshed registration with no matching workspace pin,
-contributes no entry. The run then continues. `--dry-run` lists every
-file and step and writes nothing.
+registered members and their dependencies from the registry. During that
+reconstruction, a template entry is restored only when a Hub or member's
+origin pin matches the current registration's digest; a removed or refreshed
+registration with no matching pin contributes no entry at this phase. The
+rerun resolves the Hub's own template against the current registration and
+uses its current snapshot in Create. Identify then writes that registration's
+template entry, even if its digest changed and no workspace pin matches it;
+the Hub's origin pin retains its original digest. If the Hub's own registered
+template was removed, resolution fails with `template_unknown` before the
+missing manifest is written. `--dry-run` lists every file and step and writes
+nothing.
 
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
 `register` reads it from there, then from the Hub's manifest, then from the

@@ -2151,6 +2151,88 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
 }
 
 #[test]
+fn missing_hub_manifest_uses_refreshed_own_template_but_keeps_origin_pin() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    let source = dir.to_str().unwrap();
+    let original = world.ok(&["template", "register", "studio", source]);
+    world.ok(&[
+        "hub",
+        "init",
+        "gallery",
+        "--template",
+        "studio",
+        "--without-orbit",
+    ]);
+    fs::write(dir.join("new-file.txt"), "from refreshed snapshot\n").unwrap();
+    let refreshed = world.ok(&["template", "register", "studio", source, "--refresh"]);
+    assert_ne!(original["digest"], refreshed["digest"]);
+    let path = world.path("gallery/constellation.toml");
+    fs::remove_file(&path).unwrap();
+
+    world.ok(&["hub", "init", "gallery", "--without-orbit"]);
+    let manifest = read(&path);
+    let origin = manifest
+        .split("[origin]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    let entry = manifest
+        .split("[[template]]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    assert!(
+        origin.contains(&format!(
+            "digest = \"{}\"",
+            original["digest"].as_str().unwrap()
+        )),
+        "{manifest}"
+    );
+    assert!(entry.contains("name = \"studio\""), "{manifest}");
+    assert!(
+        entry.contains(&format!(
+            "digest = \"{}\"",
+            refreshed["digest"].as_str().unwrap()
+        )),
+        "{manifest}"
+    );
+    assert_eq!(
+        read(&world.path("gallery/new-file.txt")),
+        "from refreshed snapshot\n"
+    );
+}
+
+#[test]
+fn missing_hub_manifest_with_removed_own_template_is_not_written() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+    world.ok(&[
+        "hub",
+        "init",
+        "gallery",
+        "--template",
+        "studio",
+        "--without-orbit",
+    ]);
+    world.ok(&["template", "remove", "studio", "--confirm"]);
+    let path = world.path("gallery/constellation.toml");
+    fs::remove_file(&path).unwrap();
+    let before = tree(&world.path("gallery"));
+    assert_eq!(
+        world.fails(&["hub", "init", "gallery", "--without-orbit"]),
+        "template_unknown"
+    );
+    assert!(!path.exists());
+    assert_eq!(tree(&world.path("gallery")), before);
+}
+
+#[test]
 fn scoped_update_validates_the_pending_orbit_registry() {
     use std::os::unix::fs::symlink;
 
