@@ -36,6 +36,8 @@ def docs_only(event, base, covered):
     # A force push or unexpected checkout cannot inherit coverage.
     git("merge-base", "--is-ancestor", base, "HEAD")
     raw = git("diff", "--raw", "-z", "--no-abbrev", "--no-renames", base, "HEAD", "--")
+    if not raw:
+        return False
     if not raw.endswith(b"\0"):
         raise ValueError("incomplete diff")
     items = raw[:-1].split(b"\0")
@@ -70,6 +72,8 @@ def portable(header, filename):
 
 def portable_only(base):
     raw = git("diff", "--raw", "-z", "--no-abbrev", "--no-renames", base, "HEAD", "--")
+    if not raw:
+        return False
     if not raw.endswith(b"\0"):
         raise ValueError("incomplete diff")
     items = raw[:-1].split(b"\0")
