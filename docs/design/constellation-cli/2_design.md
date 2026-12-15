@@ -157,6 +157,7 @@ The skill has four parts, each within the size limits of [STD-11](../../standard
 | `references/glossary.md` | Hub, node, parent Hub, root Hub, division, tool, template, plugin, catalog |
 | `references/setup.md` | The questions to ask the user and the command each answer feeds |
 | `references/recovery.md` | What each error code means and the command that fixes it |
+| `references/recovery-templates.md` | The template error codes, and the route for a registered template whose source holds credentials |
 
 ## Identity
 

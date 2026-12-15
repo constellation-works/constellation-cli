@@ -28,4 +28,8 @@ pub const FILES: &[(&str, &str)] = &[
         "references/recovery.md",
         include_str!("../../../../../skills/constellation-guide/references/recovery.md"),
     ),
+    (
+        "references/recovery-templates.md",
+        include_str!("../../../../../skills/constellation-guide/references/recovery-templates.md"),
+    ),
 ];
