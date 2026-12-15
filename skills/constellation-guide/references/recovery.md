@@ -64,7 +64,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `plugin_incompatible` | The version does not suit this Orbit or platform | `plugin show` names a version that suits, or upgrade Orbit with the user's yes |
 | `plugin_tool_absent` | The tool the plugin extends is not installed | Run the `tool install` command the error names |
 | `plugin_orbit_outside_scope` | A `--root` or `CONSTELLATION_ROOT` run was given an `ORBIT_ROOT` outside its home | Unset `ORBIT_ROOT` or point it inside the home |
-| `plugin_orbit_root_linked` | A `--root` or `CONSTELLATION_ROOT` run's Orbit root (`ORBIT_ROOT`, or `<home>/orbit` by default) is a symlink, even inside the home, or has a trailing `/` or `/.` | Name a real directory inside the home: set `ORBIT_ROOT` to the link's target or a new directory. If the default `<home>/orbit` is the link, replace it with a directory or set `ORBIT_ROOT` to its target |
+| `plugin_orbit_root_linked` | A scoped run's Orbit root (`ORBIT_ROOT`, default `<home>/orbit`) is a symlink to a path inside home, with or without trailing `/` or `/.`. A real directory with either suffix is accepted; a link to a path outside home is refused as `plugin_orbit_outside_scope` | Use a real directory inside home; replace a linked default or set `ORBIT_ROOT` to an in-home directory |
 | `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
 | `plugin_installed` | Another version is installed | Use `plugin upgrade` |
 | `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |
