@@ -249,6 +249,20 @@ pub(crate) fn update(
         tools,
         is_hub,
     };
+    // A pending Orbit step will be reported below. Validate its registry
+    // before writing anything, using the same checks as workspace binding.
+    let orbit_mcp = if !request.dry_run
+        && extras
+            .tools
+            .iter()
+            .any(|entry| entry.tool == Tool::Orbit && entry.state == StepState::Pending)
+    {
+        let root = crate::app::plugin::orbit::orbit_root(host).map_err(cw_base::Error::from)?;
+        let scope = host.machine().scoped().then_some(root.as_deref()).flatten();
+        orbit::scoped_command(scope, "workspace init --mcp")
+    } else {
+        String::new()
+    };
     // Check every affected manifest before writing any of them.
     if !request.dry_run {
         write_files(ctx, &book, &row, &plan, true)?;
@@ -263,7 +277,6 @@ pub(crate) fn update(
     }
     let mut next = Vec::new();
     if !request.dry_run {
-        let orbit_mcp = orbit::command(host, "workspace init --mcp");
         for found in Extras::read(host, &row.id)?.tools {
             if found.state == StepState::Pending && found.tool != Tool::Formation {
                 next.push(Next::new(

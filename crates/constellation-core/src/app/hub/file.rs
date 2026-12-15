@@ -110,7 +110,7 @@ pub(super) fn read(host: &Host, dir: &Path) -> Result<Option<Manifest>, cw_base:
 
 /// Compare the user-owned parts of two complete, marked index files.
 fn same_index(current: &[u8], seed: &[u8]) -> bool {
-    let outside = |bytes: &[u8]| rule::splice_index(std::str::from_utf8(bytes).ok()?, "");
+    let outside = |bytes: &[u8]| rule::splice_index(bytes, "");
     matches!((outside(current), outside(seed)), (Some(left), Some(right)) if left == right)
 }
 
@@ -233,8 +233,9 @@ pub(super) fn put_template(templates: &mut Vec<ManifestTemplate>, entry: Manifes
 }
 
 /// Rewrite the generated block of the Hub's `INDEX.md` from its manifest.
-/// A missing file is created only for [`IndexMissing::Create`]; one
-/// without the markers is left alone.
+/// Only the block's bytes change: the rest of the file is spliced through as
+/// bytes, so user text that is not UTF-8 survives. A missing file is created
+/// only for [`IndexMissing::Create`]; one without the markers is left alone.
 pub(super) fn sync_index(
     host: &Host,
     hub_dir: &Path,
@@ -245,26 +246,23 @@ pub(super) fn sync_index(
     let path = hub_dir.join("INDEX.md");
     let block = rule::index_block(&found.nodes);
     let text = match host.tree().read_shared(&path, TEXT_LIMIT)? {
-        Some(held) => {
-            let held = String::from_utf8_lossy(&held).into_owned();
-            match rule::splice_index(&held, &block) {
-                Some(text) => text,
-                None => return Ok(None),
-            }
-        }
+        Some(held) => match rule::splice_index(&held, &block) {
+            Some(text) => text,
+            None => return Ok(None),
+        },
         None if missing == IndexMissing::Create => {
-            rule::new_index(found.workspace.name.as_str(), &block)
+            rule::new_index(found.workspace.name.as_str(), &block).into_bytes()
         }
         None => return Ok(None),
     };
     let change = if dry_run {
         match host.tree().read_shared(&path, TEXT_LIMIT)? {
             None => FileChange::WouldCreate,
-            Some(held) if held == text.as_bytes() => FileChange::Unchanged,
+            Some(held) if held == text => FileChange::Unchanged,
             Some(_) => FileChange::Replaced,
         }
     } else {
-        file_change(host.tree().write_shared(&path, text.as_bytes())?)
+        file_change(host.tree().write_shared(&path, &text)?)
     };
     Ok(Some(FileReport { path, change }))
 }
@@ -305,12 +303,12 @@ pub(super) fn formation_house(
     );
     if regular
         && let Some(held) = host.tree().read_shared(&agents, TEXT_LIMIT)?
-        && let Some(text) = rule::name_house_file(&String::from_utf8_lossy(&held))
+        && let Some(text) = rule::name_house_file(&held)
     {
         let change = if dry_run {
             FileChange::Replaced
         } else {
-            file_change(host.tree().write_shared(&agents, text.as_bytes())?)
+            file_change(host.tree().write_shared(&agents, &text)?)
         };
         out.push(FileReport {
             path: agents,

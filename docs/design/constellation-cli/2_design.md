@@ -507,7 +507,7 @@ Placeholders are filled only in the files `substitute` names. Without a manifest
 
 ### Snapshots
 
-Templates, catalogs and plugin sources use the same bare Git object reader. It fetches a commit without a checkout, content filters, hooks or submodule initialization. A template preserves relative links inside its selected subtree and refuses links outside it. Plugin roots refuse links. A source check uses temporary staging and leaves the snapshot mapping alone.
+Templates, catalogs and plugin sources use the same bare Git object reader. It fetches a commit without a checkout, content filters, hooks or submodule initialization. A template preserves relative links inside its selected subtree and refuses links outside it. Plugin roots refuse links. A Git template source check uses a temporary tree under `staging/templates/`, removes its own tree on success or failure, and leaves shared staging directories and the snapshot mapping alone. It creates those directories if needed, so it requires a writable home.
 
 A registered template is an unchanging snapshot. Registering reads the source once and from then on `init` uses only the snapshot.
 
@@ -1046,7 +1046,7 @@ The fourth crate needs a row in the template's dependency table and its check sc
 - **Plugins are verified before the tool sees them.** With a wrong `--digest`, and with fetched bytes that differ from the entry, the `orbit` stub must record no call. With a right one it records exactly one `plugin add` on the staging directory and no `enable`.
 - **Catalogs without a network.** Tests build catalogs as local Git repositories, including one with a hook, a submodule and a malformed entry, and assert that nothing in them runs.
 - **The public surface.** Help for every command, representative human and JSON output, and the MCP tool list are golden files (STD-01 §R24).
-- **Reads write nothing.** `list`, `show`, `search` and `status` run against a read-only home directory.
+- **Reads write nothing.** `list`, `show`, `search` and `status` run against a read-only home directory, except for explicit source checks that stage Git data temporarily.
 - **One real run per release.** A release check installs the real tools in a clean container and runs the fresh-machine walkthrough. It is not part of the pull-request gate because it needs the network.
 
 ## Delivery stages

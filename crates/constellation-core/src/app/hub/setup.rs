@@ -615,7 +615,10 @@ fn check(
     }
     let dependencies: Vec<WorkspaceId> = dependency_refs
         .iter()
-        .filter(|found| book.by_id(&found.id).is_some() && found.id != id)
+        .filter(|found| {
+            book.by_id(&found.id).is_some()
+                && rule::dependency_cycle(&book.dependencies, &id, &found.id).is_none()
+        })
         .map(|found| found.id.clone())
         .collect();
 
@@ -1717,8 +1720,7 @@ fn restore_nodes(ctx: &Ctx<'_>, report: &SetupReport) -> Result<Vec<NodeFound>, 
     }
     // A node restored before the one it needs gets that dependency now.
     if !report.dry_run {
-        let book = Book::read(host)?;
-        let missing: Vec<Dependency> = manifest
+        let candidates: Vec<Dependency> = manifest
             .nodes
             .iter()
             .flat_map(|node| {
@@ -1727,19 +1729,49 @@ fn restore_nodes(ctx: &Ctx<'_>, report: &SetupReport) -> Result<Vec<NodeFound>, 
                     depends_on: reference.id.clone(),
                 })
             })
-            .filter(|dependency| {
-                book.by_id(&dependency.workspace_id).is_some()
-                    && book.by_id(&dependency.depends_on).is_some()
-                    && !book.dependencies.contains(dependency)
-            })
             .collect();
-        if !missing.is_empty() {
-            host.store().write(|tx| {
-                for dependency in &missing {
-                    tx.dependencies().put(dependency)?;
+        let refused = host.store().write(|tx| {
+            let mut book = Book::in_tx(tx)?;
+            let mut refused = Vec::new();
+            for dependency in &candidates {
+                if book.by_id(&dependency.workspace_id).is_none()
+                    || book.by_id(&dependency.depends_on).is_none()
+                    || book.dependencies.contains(dependency)
+                {
+                    continue;
                 }
-                Ok(())
-            })?;
+                if rule::dependency_cycle(
+                    &book.dependencies,
+                    &dependency.workspace_id,
+                    &dependency.depends_on,
+                )
+                .is_some()
+                {
+                    refused.push(dependency.clone());
+                } else {
+                    tx.dependencies().put(dependency)?;
+                    book.dependencies.push(dependency.clone());
+                }
+            }
+            Ok(refused)
+        })?;
+        for dependency in refused {
+            if let Some(found) = out
+                .iter_mut()
+                .find(|node| node.id == dependency.workspace_id)
+            {
+                let detail = format!(
+                    "dependency on {} refused: dependency cycle",
+                    dependency.depends_on
+                );
+                match &mut found.detail {
+                    Some(existing) => {
+                        existing.push_str("; ");
+                        existing.push_str(&detail);
+                    }
+                    None => found.detail = Some(detail),
+                }
+            }
         }
     }
     Ok(out)
