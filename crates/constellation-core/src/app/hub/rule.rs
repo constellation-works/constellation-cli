@@ -140,12 +140,20 @@ pub(super) fn index_block(nodes: &[ManifestNode]) -> String {
 }
 
 /// `text` with its generated block replaced by `block`; `None` when it has
-/// no complete pair of markers.
-pub(super) fn splice_index(text: &str, block: &str) -> Option<String> {
-    let begin = text.find(INDEX_BEGIN)?;
-    let end_at = text[begin..].find(INDEX_END)? + begin;
+/// no complete pair of markers. Only the block's bytes change: every other
+/// byte of `text` is kept, whether or not `text` is UTF-8.
+pub(super) fn splice_index(text: &[u8], block: &str) -> Option<Vec<u8>> {
+    let begin = find(text, INDEX_BEGIN.as_bytes())?;
+    let end_at = begin + find(&text[begin..], INDEX_END.as_bytes())?;
     let end = end_at + INDEX_END.len();
-    Some(format!("{}{block}{}", &text[..begin], &text[end..]))
+    Some([&text[..begin], block.as_bytes(), &text[end..]].concat())
+}
+
+/// The first offset at which `needle` occurs in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// A new `INDEX.md` for the Hub `name`, holding `block`.
@@ -157,18 +165,22 @@ pub(super) fn new_index(name: &str, block: &str) -> String {
 }
 
 /// `AGENTS.md` with a line naming the Formation house file added, or
-/// `None` when it names it already.
-pub(super) fn name_house_file(agents: &str) -> Option<String> {
-    if agents.contains(FORMATION_HOUSE) {
+/// `None` when it names it already. Every byte of `agents` is kept, whether
+/// or not it is UTF-8.
+pub(super) fn name_house_file(agents: &[u8]) -> Option<Vec<u8>> {
+    if find(agents, FORMATION_HOUSE.as_bytes()).is_some() {
         return None;
     }
-    let mut text = agents.to_owned();
-    if !text.ends_with('\n') {
-        text.push('\n');
+    let mut text = agents.to_vec();
+    if !text.ends_with(b"\n") {
+        text.push(b'\n');
     }
-    text.push_str(&format!(
-        "\n## Formation\n\nThis workspace's Formation house file is [{FORMATION_HOUSE}]({FORMATION_HOUSE}).\n"
-    ));
+    text.extend_from_slice(
+        format!(
+            "\n## Formation\n\nThis workspace's Formation house file is [{FORMATION_HOUSE}]({FORMATION_HOUSE}).\n"
+        )
+        .as_bytes(),
+    );
     Some(text)
 }
 

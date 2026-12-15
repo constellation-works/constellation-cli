@@ -131,9 +131,11 @@ failure is fixed, rerunning the command resumes setup. Successful setup marks
 the workspace `ready` when it has an Orbit binding; without a binding, it
 remains `pending` until a later setup binds it. For example, a new workspace
 set up with `--without-orbit` is `pending`. A rerun of `init` for the same
-workspace refuses before changing anything when its own
+workspace refuses to proceed when its own
 `constellation.toml` is malformed (`manifest_invalid`) or holds another
-workspace's id (`id_conflict`). An id that is not `cws_` followed by a
+workspace's id (`id_conflict`). Both refusals preserve the workspace manifest,
+tree and registry rows. An ordinary run without `--dry-run` can still append
+the audit start and failure outcome. An id that is not `cws_` followed by a
 26-character ULID makes the file `manifest_invalid`: the id is refused as the
 file is read, before it is compared with the registry. A well-formed id that
 differs from the registry's is `id_conflict`. For `manifest_invalid`, use the
@@ -183,7 +185,9 @@ label conflicts when the copied file holds its key with another value.
 `node register` refuses it as a usage error.
 
 A node's dependencies and a Hub registered as a node of another Hub
-(a parent Hub) are checked for cycles. `remove --confirm` forgets the
+(a parent Hub) are checked for cycles. During Hub registration, a manifest
+dependency that would create a cycle is left out of the registry and reported
+in the node's detail. The node can still be registered. `remove --confirm` forgets the
 registry rows and the Hub's manifest entry; the files, `constellation.toml`
 and Orbit's workspace stay, so `register` restores the same id.
 

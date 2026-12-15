@@ -209,9 +209,11 @@ fn source_moved(ctx: &Ctx<'_>, row: &Template) -> Result<Option<bool>, Error> {
         .staging_dir()
         .join("templates")
         .join(host.mint_id(ctx.now())?.as_str());
+    // An occupied parent is refused here, before anything is staged or
+    // pruned: its specific `path_occupied` is the answer, and nothing is touched.
+    host.tree()
+        .ensure_dir(staging.parent().unwrap_or(&staging))?;
     let outcome = (|| -> Result<Option<Digest>, Error> {
-        host.tree()
-            .ensure_dir(staging.parent().unwrap_or(&staging))?;
         super::register::stage_git(
             host,
             &staging,
@@ -231,9 +233,6 @@ fn source_moved(ctx: &Ctx<'_>, row: &Template) -> Result<Option<bool>, Error> {
     if matches!(host.tree().entry(&staging)?, TreeEntry::Dir) {
         host.tree().remove_tree(&staging)?;
     }
-    // Prune only empty templates/ and staging/ directories, even on fetch failure.
-    for dir in staging.ancestors().skip(1).take(2) {
-        host.tree().prune_empty(dir)?;
-    }
+    // The shared parents may predate this check or be used by another command.
     Ok(outcome?.map(|digest| digest != row.digest))
 }

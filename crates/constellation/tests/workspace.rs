@@ -334,6 +334,86 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
 }
 
 #[test]
+fn hub_register_refuses_cyclic_manifest_dependencies() {
+    for self_cycle in [true, false] {
+        let world = World::new();
+        world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+        let alpha = world.ok(&[
+            "node",
+            "init",
+            "alpha",
+            "--hub",
+            "workshop",
+            "--without-orbit",
+        ]);
+        let beta = world.ok(&[
+            "node",
+            "init",
+            "beta",
+            "--hub",
+            "workshop",
+            "--without-orbit",
+        ]);
+        let manifest_path = world.path("workshop/constellation.toml");
+        let mut manifest = read(&manifest_path);
+        let target = if self_cycle { &alpha } else { &beta };
+        let line = "path = \"codebases/alpha\"";
+        manifest = manifest.replace(
+            line,
+            &format!(
+                "{line}\ndepends_on = [{{ id = \"{}\", name = \"{}\" }}]",
+                target["id"].as_str().unwrap(),
+                if self_cycle { "alpha" } else { "beta" }
+            ),
+        );
+        if !self_cycle {
+            let line = "path = \"codebases/beta\"";
+            manifest = manifest.replace(
+                line,
+                &format!(
+                    "{line}\ndepends_on = [{{ id = \"{}\", name = \"alpha\" }}]",
+                    alpha["id"].as_str().unwrap()
+                ),
+            );
+        }
+        fs::write(&manifest_path, manifest).unwrap();
+        let other = world.fx.elsewhere("homes/cycle");
+        support::prepare_scoped_orbit(&other);
+        let root = other.to_str().unwrap();
+        let hub = world.path("workshop");
+        for _ in 0..2 {
+            let report = world.ok(&[
+                "--root",
+                root,
+                "hub",
+                "register",
+                hub.to_str().unwrap(),
+                "--without-orbit",
+            ]);
+            let nodes = report["nodes"].as_array().unwrap();
+            assert!(
+                nodes
+                    .iter()
+                    .any(|node| node["detail"].as_str().is_some_and(|detail| detail
+                        .contains("dependency")
+                        && detail.contains("cycle"))),
+                "{report}"
+            );
+            let alpha = world.ok(&["--root", root, "node", "show", "alpha"]);
+            let beta = world.ok(&["--root", root, "node", "show", "beta"]);
+            // needed_by reads stored edges. depends_on also lists manifest references.
+            let alpha_users = alpha["needed_by"].as_array().unwrap();
+            let beta_users = beta["needed_by"].as_array().unwrap();
+            if self_cycle {
+                assert!(alpha_users.is_empty(), "{alpha}");
+            } else {
+                assert_eq!(alpha_users.len() + beta_users.len(), 1, "{alpha} {beta}");
+            }
+        }
+    }
+}
+
+#[test]
 fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);
@@ -1075,6 +1155,55 @@ fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
 }
 
 #[test]
+fn node_removal_retries_after_a_malformed_hub_manifest() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    let node = world.ok(&[
+        "node",
+        "init",
+        "toolkit",
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let id = node["id"].as_str().unwrap();
+    let manifest_path = world.path("workshop/constellation.toml");
+    let manifest = read(&manifest_path);
+    assert!(manifest.contains(id));
+    let node_path = world.path("workshop/codebases/toolkit");
+    let files = tree(&node_path);
+
+    fs::write(&manifest_path, "this is [not a manifest").unwrap();
+    assert_eq!(
+        world.fails(&["node", "remove", "toolkit", "--confirm"]),
+        "manifest_invalid"
+    );
+    assert_eq!(world.ok(&["node", "show", "toolkit"])["id"], id);
+    let members = world.ok(&["node", "list", "--hub", "workshop"]);
+    assert!(
+        members["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == id)
+    );
+    assert_eq!(tree(&node_path), files);
+
+    fs::write(&manifest_path, manifest).unwrap();
+    world.ok(&["node", "remove", "toolkit", "--confirm"]);
+    let members = world.ok(&["node", "list", "--hub", "workshop"]);
+    assert!(
+        members["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] != id)
+    );
+    assert!(!read(&manifest_path).contains(id));
+    assert_eq!(tree(&node_path), files);
+}
+
+#[test]
 fn remove_forgets_the_records_and_register_restores_the_id() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);
@@ -1161,11 +1290,14 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     assert_eq!(remote["digest"], local["digest"]);
     let show = ["template", "show", "remote", "--check-source"];
     let staging = world.fx.root().join("staging");
+    world.ok(&["init"]);
+    fs::remove_dir(staging.join("templates")).unwrap();
+    assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
     assert_eq!(world.ok(&show)["source_changed"], false);
-    assert!(
-        !staging.exists(),
-        "empty staging parents survived the check"
-    );
+    assert!(staging.is_dir(), "initialized staging was removed");
+    assert_eq!(fs::read_dir(staging.join("templates")).unwrap().count(), 0);
+    assert_eq!(world.ok(&show)["source_changed"], false);
+    assert_eq!(fs::read_dir(staging.join("templates")).unwrap().count(), 0);
     let sibling = staging.join("templates/other");
     fs::create_dir_all(&sibling).unwrap();
     fs::write(sibling.join("keep"), "keep").unwrap();
@@ -1183,19 +1315,58 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
         "template", "register", "pinned", &pin, "--subdir", "seed", "--kind", "hub",
     ]);
     assert_eq!(pinned["digest"], local["digest"]);
+    fs::create_dir_all(&sibling).unwrap();
+    fs::write(sibling.join("keep"), "keep").unwrap();
     std::os::unix::fs::symlink("../outside", repo.join("seed/escape")).unwrap();
     world.fx.repository(&repo, &[]);
     world
         .fx
         .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
     assert_eq!(world.fails(&show), "template_link_escapes");
-    assert!(!staging.exists(), "failed check left empty staging parents");
+    assert!(staging.is_dir());
+    assert_eq!(fs::read_to_string(sibling.join("keep")).unwrap(), "keep");
+    fs::remove_dir_all(&sibling).unwrap();
+    assert_eq!(fs::read_dir(staging.join("templates")).unwrap().count(), 0);
+    assert_eq!(world.fails(&show), "template_link_escapes");
+    assert!(staging.is_dir());
+    assert_eq!(fs::read_dir(staging.join("templates")).unwrap().count(), 0);
     assert_eq!(
         world.fails(&[
             "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
         ]),
         "template_link_escapes"
     );
+}
+
+#[test]
+fn a_file_at_the_staging_parent_is_refused_before_anything_is_staged() {
+    let world = World::new();
+    let repo = world.path("source");
+    let bare = world.path("templates.git");
+    world
+        .fx
+        .repository(&repo, &[("seed/README.md", "hello", false)]);
+    world
+        .fx
+        .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
+    let url = format!("git+file://{}", bare.display());
+    world.ok(&[
+        "template", "register", "remote", &url, "--subdir", "seed", "--kind", "hub",
+    ]);
+    let staging = world.fx.root().join("staging");
+    fs::create_dir_all(&staging).unwrap();
+    let parent = staging.join("templates");
+    if parent.is_dir() {
+        fs::remove_dir(&parent).unwrap();
+    }
+    fs::write(&parent, "occupied").unwrap();
+    let out = world.run(&["--json", "template", "show", "remote", "--check-source"]);
+    assert_ne!(out.status.code(), Some(0), "the check ran over a file");
+    let error = String::from_utf8(out.stderr).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&error).expect("a JSON error");
+    assert_eq!(value["code"], "path_occupied", "{error}");
+    assert!(error.contains(&parent.display().to_string()), "{error}");
+    assert_eq!(fs::read_to_string(&parent).unwrap(), "occupied");
 }
 
 #[test]
@@ -1242,6 +1413,38 @@ fn only_generated_index_edits_count_as_unchanged() {
     fs::write(&index, format!("My notes\n{before}")).unwrap();
     assert_eq!(rerun(), "kept");
     assert!(read(&index).starts_with("My notes"));
+}
+
+#[test]
+fn a_node_add_keeps_non_utf8_bytes_outside_the_index_block() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let index = world.path("workshop/INDEX.md");
+    let mut bytes = b"Notes caf\xE9\n".to_vec();
+    bytes.extend(fs::read(&index).unwrap());
+    fs::write(&index, &bytes).unwrap();
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let after = fs::read(&index).unwrap();
+    assert!(after.starts_with(b"Notes caf\xE9\n"), "user bytes changed");
+    assert!(String::from_utf8_lossy(&after).contains("| toolkit |"));
+}
+
+#[test]
+fn a_formation_line_keeps_non_utf8_bytes_in_agents_md() {
+    let world = World::new();
+    let formation = world.fx.bin().join("formation");
+    fs::create_dir_all(world.fx.bin()).unwrap();
+    fs::write(&formation, "#!/bin/sh\necho formation 1.0.0\n").unwrap();
+    fs::set_permissions(&formation, fs::Permissions::from_mode(0o755)).unwrap();
+    world.ok(&["hub", "init", "workshop"]);
+    let agents = world.path("workshop/AGENTS.md");
+    let mut bytes = b"Notes caf\xE9\n".to_vec();
+    bytes.extend(fs::read(&agents).unwrap());
+    fs::write(&agents, &bytes).unwrap();
+    world.ok(&["hub", "update", "workshop", "--tool", "formation"]);
+    let after = fs::read(&agents).unwrap();
+    assert!(after.starts_with(b"Notes caf\xE9\n"), "user bytes changed");
+    assert!(String::from_utf8_lossy(&after).contains("docs/domain/formation-house.md"));
 }
 
 #[test]
@@ -1639,8 +1842,16 @@ fn registry(world: &World) -> [serde_json::Value; 2] {
     [world.ok(&["hub", "list"]), world.ok(&["node", "list"])]
 }
 
+/// Every record of the audit log, one JSON object per line.
+fn audit_records(world: &World) -> Vec<serde_json::Value> {
+    read(&world.fx.root().join("audit.jsonl"))
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 #[test]
-fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_writes() {
+fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_workspace_writes() {
     let world = World::new();
     let hub = world.ok(&["hub", "init", "workshop", "--without-orbit"]);
     world.ok(&[
@@ -1661,6 +1872,7 @@ fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_writes() {
         fs::write(&path, held).unwrap();
         let tree_before = tree(&world.path("workshop"));
         let registry_before = registry(&world);
+        let audit_before = audit_records(&world).len();
         let out = world.run(&["--json", "hub", "init", "workshop", "--without-orbit"]);
         assert!(!out.status.success());
         let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
@@ -1673,6 +1885,18 @@ fn hub_init_rerun_declines_a_foreign_or_malformed_manifest_without_writes() {
         assert_eq!(read(&path), held, "the manifest was rewritten");
         assert_eq!(tree(&world.path("workshop")), tree_before);
         assert_eq!(registry(&world), registry_before);
+        // A non-dry-run `init` is audited even when it refuses: the start
+        // is appended before the check, and the outcome names the code.
+        let appended = audit_records(&world).split_off(audit_before);
+        let [start, outcome] = appended.as_slice() else {
+            panic!("expected a start and an outcome, got {appended:?}");
+        };
+        assert_eq!(start["phase"], "started", "{start}");
+        assert_eq!(start["command"], "hub init", "{start}");
+        assert_eq!(outcome["phase"], "outcome", "{outcome}");
+        assert_eq!(outcome["id"], start["id"], "{outcome}");
+        assert_eq!(outcome["status"], "failure", "{outcome}");
+        assert_eq!(outcome["error_code"], code, "{outcome}");
     }
 }
 
@@ -1886,4 +2110,119 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     let settled = tree(&world.path("gallery"));
     world.ok(&["hub", "init", "gallery", "--without-orbit"]);
     assert_eq!(tree(&world.path("gallery")), settled);
+}
+
+#[test]
+fn scoped_update_validates_the_pending_orbit_registry() {
+    use std::os::unix::fs::symlink;
+
+    for node in [false, true] {
+        for case in ["default", "override", "outside", "linked", "ancestor"] {
+            let world = World::new();
+            use constellation_store::contract::{StepState, Tool, WorkspaceTool};
+            let hub = world.ok(&["hub", "init", "workshop"]);
+            let created = if node {
+                world.ok(&["node", "init", "child", "--hub", "workshop"])
+            } else {
+                hub
+            };
+            let scope = world.fx.root();
+            // Current setup omits Orbit from listed tools. Exercise a stored
+            // pending row, which update still reads when building its advice.
+            let id = created["id"].as_str().unwrap().parse().unwrap();
+            constellation_store::Store::open(&scope)
+                .write(|tx| {
+                    tx.workspaces().put_tool(
+                        &id,
+                        WorkspaceTool {
+                            tool: Tool::Orbit,
+                            state: StepState::Pending,
+                        },
+                    )
+                })
+                .unwrap();
+            let registry = match case {
+                "default" => scope.join("orbit"),
+                "override" => scope.join("custom registry"),
+                "outside" => world.fx.elsewhere("other/registry"),
+                "linked" => {
+                    let path = scope.join("linked");
+                    symlink(scope.join("orbit"), &path).unwrap();
+                    path
+                }
+                "ancestor" => {
+                    let path = scope.join("escape");
+                    let outside = world.fx.elsewhere("other/registry");
+                    symlink(outside.parent().unwrap(), &path).unwrap();
+                    path.join("registry")
+                }
+                _ => unreachable!(),
+            };
+            let args = if node {
+                [
+                    "--json",
+                    "node",
+                    "update",
+                    "child",
+                    "--description",
+                    "Changed",
+                ]
+            } else {
+                [
+                    "--json",
+                    "hub",
+                    "update",
+                    "workshop",
+                    "--description",
+                    "Changed",
+                ]
+            };
+            let mut command = world.fx.cmd(&args);
+            if case != "default" {
+                command.env("ORBIT_ROOT", &registry);
+            }
+            let output = command
+                .current_dir(&world.work)
+                .output_with_deadline()
+                .unwrap();
+            if matches!(case, "default" | "override") {
+                assert!(
+                    output.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                let quoted = if case == "override" {
+                    format!("'{}'", registry.display())
+                } else {
+                    registry.display().to_string()
+                };
+                let expected = format!("orbit --root {quoted} workspace init --mcp    # in ");
+                assert!(
+                    next_commands(&report)
+                        .iter()
+                        .any(|command| command.starts_with(&expected)),
+                    "{report}"
+                );
+            } else {
+                assert!(
+                    !output.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
+                let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+                let code = if case == "linked" {
+                    "plugin_orbit_root_linked"
+                } else {
+                    "plugin_orbit_outside_scope"
+                };
+                assert_eq!(error["code"], code, "{error}");
+                assert!(
+                    !error.to_string().contains("workspace init --mcp"),
+                    "{error}"
+                );
+                assert!(String::from_utf8_lossy(&output.stdout).is_empty());
+            }
+        }
+    }
 }

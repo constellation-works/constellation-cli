@@ -150,7 +150,7 @@ pub(super) fn command(host: &Host, args: &str) -> String {
 }
 
 /// `orbit <args>`, naming `scope` as Orbit's `--root` when there is one.
-fn scoped_command(scope: Option<&Path>, args: &str) -> String {
+pub(super) fn scoped_command(scope: Option<&Path>, args: &str) -> String {
     match scope {
         Some(root) => format!(
             "orbit --root {} {args}",
