@@ -37,8 +37,20 @@ def check(expected, base, event="pull_request", covered=""):
         BASE=base, GITHUB_EVENT_NAME=event, COVERED=covered, GITHUB_OUTPUT=str(output)
     )
     run(sys.executable, "-I", str(SELECTOR))
-    if output.read_text().strip() != f"docs={str(expected).lower()}":
+    if output.read_text().splitlines()[0] != f"docs={str(expected).lower()}":
         raise AssertionError((event, base, covered, expected))
+
+
+def check_decision(base, docs, portable):
+    output = Path("../output")
+    output.write_text("")
+    os.environ.update(BASE=base, GITHUB_EVENT_NAME="pull_request", COVERED="", GITHUB_OUTPUT=str(output))
+    log = run(sys.executable, "-I", str(SELECTOR))
+    expected = f"docs={str(docs).lower()}\nportable={str(portable).lower()}"
+    if output.read_text().strip() != expected:
+        raise AssertionError((output.read_text(), expected, log))
+    if ("Skip native" in log) != portable:
+        raise AssertionError(log)
 
 
 def exercise():
@@ -55,6 +67,7 @@ def exercise():
     doc.write_text("revision")
     commit()
     check(True, base)
+    check_decision(base, True, True)
     check(True, base, "push", "true")
     run("make", "private-task-ids")
     doc.write_text("reference " + "ORB" + "-12345")
@@ -68,14 +81,41 @@ def exercise():
         raise AssertionError((policy.returncode, policy.stdout, policy.stderr))
     doc.write_text("revision")
     commit()
+    for data in (b"invalid\xff", b"binary\0"):
+        before = run("git", "rev-parse", "HEAD")
+        doc.write_bytes(data)
+        commit()
+        check_decision(before, False, False)
+        before = run("git", "rev-parse", "HEAD")
+        doc.write_text("revision")
+        commit()
+        check_decision(before, False, False)
+    before = run("git", "rev-parse", "HEAD")
+    portable_doc = Path("README.md")
+    portable_doc.write_text("portable prose")
+    commit()
+    check_decision(before, False, True)
+    before = run("git", "rev-parse", "HEAD")
+    portable_doc.write_bytes(b"binary\0")
+    commit()
+    check_decision(before, False, False)
+    portable_doc.write_text("portable prose")
+    commit()
     check(False, base, "push")
     check(False, base, "workflow_dispatch", "true")
     check(False, "0" * 40)
     check(False, "invalid")
+    check_decision("invalid", False, False)
     code = Path("build.rs")
     code.write_text("fn main() {}")
     commit()
     check(False, base)
+    before = run("git", "rev-parse", "HEAD")
+    core = Path("crates/example-core/src/app/rule.rs")
+    core.parent.mkdir(parents=True)
+    core.write_text("fn decide() -> bool { true }")
+    commit()
+    check_decision(before, False, True)
     code.rename(doc.with_name("moved.md"))
     commit()
     check(False, run("git", "rev-parse", "HEAD^"))
