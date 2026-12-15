@@ -114,10 +114,11 @@ fn run(
     if request.dry_run {
         return dry_run(ctx, &plan);
     }
-    let failed = |step: Step| {
+    let failed = |step: Step, state: StepState| {
         let rerun = plan.rerun.clone();
         move |err: Error| Error::StepFailed {
             step,
+            state,
             rerun,
             cause: Box::new(err),
         }
@@ -133,7 +134,12 @@ fn run(
     ctx.state().checkpoint("reserve")?;
     #[cfg(feature = "test-support")]
     ctx.state().setup_reserve_checkpoint();
-    let reserved = reserve(ctx, &plan).map_err(failed(Step::Reserve))?;
+    let initial_state = plan
+        .existing
+        .as_ref()
+        .map_or(StepState::Pending, |row| row.state);
+    let (reserved, preserved_state) =
+        reserve(ctx, &plan).map_err(failed(Step::Reserve, initial_state))?;
     steps.push(StepReport {
         step: Step::Reserve,
         result: if reserved {
@@ -147,7 +153,7 @@ fn run(
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("create")?;
     if plan.how == How::Init {
-        let (result, made) = create(ctx, &plan).map_err(failed(Step::Create))?;
+        let (result, made) = create(ctx, &plan).map_err(failed(Step::Create, preserved_state))?;
         steps.push(StepReport {
             step: Step::Create,
             result,
@@ -167,7 +173,7 @@ fn run(
 
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("identify")?;
-    let written = identify(ctx, &plan).map_err(failed(Step::Identify))?;
+    let written = identify(ctx, &plan).map_err(failed(Step::Identify, preserved_state))?;
     steps.push(StepReport {
         step: Step::Identify,
         result: changed(&written),
@@ -177,7 +183,8 @@ fn run(
 
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("orbit")?;
-    let (result, bound_at_bind, made_orbit) = bind(ctx, &plan).map_err(failed(Step::Orbit))?;
+    let (result, bound_at_bind, made_orbit) =
+        bind(ctx, &plan).map_err(failed(Step::Orbit, preserved_state))?;
     steps.push(StepReport {
         step: Step::Orbit,
         result,
@@ -186,7 +193,7 @@ fn run(
 
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("tools")?;
-    let tool_files = tools(ctx, &plan).map_err(failed(Step::Tools))?;
+    let tool_files = tools(ctx, &plan).map_err(failed(Step::Tools, preserved_state))?;
     let tool_rows = Extras::read(ctx.state(), &plan.id)?.tools;
     steps.push(StepReport {
         step: Step::Tools,
@@ -203,7 +210,7 @@ fn run(
     ctx.state().checkpoint("ready")?;
     #[cfg(feature = "test-support")]
     ctx.state().setup_ready_checkpoint();
-    let (marked, bound) = ready(ctx, &plan).map_err(failed(Step::Ready))?;
+    let (marked, bound) = ready(ctx, &plan).map_err(failed(Step::Ready, preserved_state))?;
     let state = if bound.is_some() {
         StepState::Ready
     } else {
@@ -981,9 +988,9 @@ pub(super) fn rerun(
 }
 
 /// Step 2: the id, name and path reserved as a row, with the Hub,
-/// membership, dependency, label and tool rows. `true` when anything
-/// changed.
-fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<bool, Error> {
+/// membership, dependency, label and tool rows. Returns whether anything
+/// changed and the workspace state preserved by the reservation.
+fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<(bool, StepState), Error> {
     let host = ctx.state();
     let now = ctx.now();
     let desired = Workspace {
@@ -1015,10 +1022,11 @@ fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<bool, Error> {
             tx.workspaces().delete(old)?;
             changed = true;
         }
+        let state = before
+            .by_id(&plan.id)
+            .map_or(StepState::Pending, |row| row.state);
         let desired = Workspace {
-            state: before
-                .by_id(&plan.id)
-                .map_or(StepState::Pending, |row| row.state),
+            state,
             ..desired.clone()
         };
         let same = before.by_id(&plan.id).is_some_and(|row| {
@@ -1100,7 +1108,7 @@ fn reserve(ctx: &Ctx<'_>, plan: &Plan) -> Result<bool, Error> {
                 changed = true;
             }
         }
-        Ok(changed)
+        Ok((changed, state))
     })?)
 }
 

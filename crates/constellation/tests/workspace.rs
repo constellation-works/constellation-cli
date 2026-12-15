@@ -280,6 +280,44 @@ fn a_failed_orbit_step_leaves_the_hub_pending_and_a_rerun_finishes_it() {
 }
 
 #[test]
+fn a_failed_orbit_list_keeps_a_ready_hub_ready_and_explains_the_retry() {
+    let world = World::new();
+    let ready = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(ready["state"], "ready");
+    let id = ready["id"].as_str().unwrap().to_owned();
+
+    fs::write(world.orbit.join("fail-list"), "").unwrap();
+    let failed = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(
+        failed.status.code(),
+        Some(0),
+        "retry unexpectedly succeeded"
+    );
+    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap();
+    assert!(
+        message.contains("error: workspace registry unavailable"),
+        "{message}"
+    );
+    let retry = message
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no retry command in {message}"));
+    assert!(retry.contains("hub init workshop"), "{retry}");
+    assert!(message.contains("the workspace remains ready"), "{message}");
+
+    let listed = world.ok(&["hub", "list"]);
+    let preserved = listed["hubs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hub| hub["id"] == id)
+        .expect("the Hub row remains registered");
+    assert_eq!(preserved["state"], "ready");
+}
+
+#[test]
 fn without_orbit_identifies_now_and_a_later_run_binds() {
     let world = World::new();
     let first = world.ok(&["hub", "init", "solo", "--without-orbit"]);

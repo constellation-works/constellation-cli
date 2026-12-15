@@ -881,13 +881,15 @@ pub enum Error {
     },
     /// A step after the check failed; earlier steps are kept.
     #[error(
-        "step {} ({}) failed: {cause}; the workspace stays pending: fix it and \
+        "step {} ({}) failed: {cause}; the workspace remains {}: fix it and \
          run `{rerun}` again",
-        step.number(), step.as_str()
+        step.number(), step.as_str(), state.as_str()
     )]
     StepFailed {
         /// Which step.
         step: Step,
+        /// The state preserved when setup reserved the workspace.
+        state: StepState,
         /// The command that resumes.
         rerun: String,
         /// Why.
