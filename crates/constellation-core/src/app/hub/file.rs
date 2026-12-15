@@ -95,6 +95,38 @@ pub(super) fn node_place(
     }
 }
 
+/// Check every existing component so a link cannot leave and re-enter the Hub.
+pub(super) fn template_place(
+    host: &Host,
+    hub: &Path,
+    relative: &str,
+) -> Result<bool, cw_base::Error> {
+    use constellation_store::tree::Entry;
+    use std::path::Component;
+    let Some(root) = host.tree().canonical(hub)? else {
+        return Ok(false);
+    };
+    let mut probe = hub.to_path_buf();
+    let mut components = Path::new(relative).components().peekable();
+    while let Some(component) = components.next() {
+        match component {
+            Component::Normal(name) => probe.push(name),
+            Component::CurDir => continue,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Ok(false),
+        }
+        let entry = host.tree().entry(&probe)?;
+        if components.peek().is_none() && matches!(entry, Entry::Link { .. }) {
+            return Ok(false);
+        }
+        match host.tree().canonical(&probe)? {
+            Some(resolved) if !resolved.starts_with(&root) => return Ok(false),
+            None if matches!(entry, Entry::Link { .. }) => return Ok(false),
+            Some(_) | None => {}
+        }
+    }
+    Ok(true)
+}
+
 /// The manifest in `dir`, or `None` when it has none.
 ///
 /// # Errors
