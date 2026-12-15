@@ -94,6 +94,8 @@ def exercise():
         file.write_bytes(data)
         commit()
         check(False, before)
+        # A covered push skips builds only when the diff is prose; coverage alone is not enough.
+        check(False, before, "push", "true")
     before = run("git", "rev-parse", "HEAD")
     doc.chmod(0o755)
     commit()
