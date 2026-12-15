@@ -45,7 +45,8 @@ exit 127
 
 /// The stand-in `orbit`: reports its version, keeps the plugins it holds
 /// in `plugins.json` and the workspaces it made in `workspaces.tsv` beside
-/// its log, fails `workspace init` while a `fail-init` file is there, and
+/// its log, fails `workspace list` while a `fail-list` file is there and
+/// `workspace init` while a `fail-init` file is there, and
 /// records every call in `calls.log` and the `ORBIT_ROOT` it ran with in
 /// `roots.log` (neither records `--version`). `[--root <dir>] init` sets the
 /// root up by writing its `config.toml`.
@@ -73,6 +74,7 @@ case "$1 $2" in
     printf '[{"name":"%s","version":"%s","source":"%s"}]\n' "$3" "$version" "$4" > "$state/plugins.json" ;;
   "plugin remove") rm -f "$state/plugins.json" ;;
   "workspace list")
+    if [ -f "$state/fail-list" ]; then echo "error: workspace registry unavailable" >&2; exit 1; fi
     printf '['; sep=''
     if [ -f "$state/workspaces.tsv" ]; then
       while IFS='	' read -r name root; do
