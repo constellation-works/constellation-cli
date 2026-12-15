@@ -1820,12 +1820,16 @@ fn unscoped_recovery_uses_the_effective_absolute_registry() {
         fs::remove_file(world.orbit.join("fail-init")).unwrap();
         let target = world.path("workshop");
 
-        // A bare retry inherits a different registry and registers there.
+        // A bare retry inherits a different registry and registers there. Its
+        // shell starts in the workspace with a logical `PWD`, as a user's does:
+        // without one `sh` reports the physical directory (macOS temp roots
+        // sit behind the `/var` -> `/private/var` link).
         let bare = world
             .fx
             .command("sh")
             .args(["-c", action])
             .env("ORBIT_ROOT", &ambient)
+            .env("PWD", &target)
             .current_dir(&target)
             .output_with_deadline()
             .unwrap();
@@ -1843,6 +1847,7 @@ fn unscoped_recovery_uses_the_effective_absolute_registry() {
             .command("sh")
             .args(["-c", action])
             .env("ORBIT_ROOT", effective)
+            .env("PWD", &target)
             .current_dir(&target)
             .output_with_deadline()
             .unwrap();
