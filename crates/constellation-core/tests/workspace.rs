@@ -921,6 +921,101 @@ fn init_workshop(runtime: &Runtime, without_orbit: bool) -> Result<hub::SetupRep
 }
 
 #[test]
+fn overlapping_node_registrations_keep_all_members_in_the_manifest_and_index() {
+    let world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    let parent = init_workshop(&world.runtime, true).unwrap();
+    let runtime = |seed| {
+        let mut ports = world.fakes.ports();
+        ports.entropy = Arc::new(fake::FixedEntropy([seed; 10]));
+        let machine = Machine::new(
+            &world.home,
+            Some(&world.user_home),
+            vec![world.path_dir.clone()],
+        )
+        .with_cwd(Path::new("/work"));
+        Runtime::new(
+            &world.home,
+            Host::new(Store::open(&world.home), machine, ports),
+        )
+        .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)))
+    };
+    let register = |runtime: &Runtime, name: &str| {
+        let path = Path::new("/work/workshop").join(name);
+        runtime.state().tree().ensure_shared_dir(&path).unwrap();
+        let request = hub::SetupRequest {
+            name: Some(name.parse().unwrap()),
+            path: Some(path.display().to_string()),
+            hub: Some("workshop".to_owned()),
+            without_orbit: true,
+            ..Default::default()
+        };
+        let command = node::Command::Register(Box::new(request));
+        let node::Outcome::Set(report) = node::exec(runtime, &World::origin(), command)
+            .settle()
+            .0
+            .unwrap()
+        else {
+            panic!("expected node setup report");
+        };
+        report.id
+    };
+    let original = register(&runtime(11), "original");
+    let first = runtime(12);
+    let rival = runtime(13);
+    // Finish the rival after the first command has planned from the original file.
+    first.state().before_setup_reserve(move |_| {
+        register(&rival, "rival");
+    });
+    let resumed = register(&first, "resumed");
+
+    let snapshot = world.runtime.state().store().read().unwrap();
+    let members = snapshot.memberships().all().unwrap();
+    assert_eq!(members.len(), 3);
+    let rows = snapshot.workspaces().all().unwrap();
+    let rival = &rows
+        .iter()
+        .find(|row| row.name.as_str() == "rival")
+        .unwrap()
+        .id;
+    let expected = [
+        ("original", &original),
+        ("rival", rival),
+        ("resumed", &resumed),
+    ];
+    for (_, id) in expected {
+        assert!(
+            members
+                .iter()
+                .any(|row| row.hub_id == parent.id && &row.node_id == id)
+        );
+    }
+    let path = parent.path.join("constellation.toml");
+    let manifest = constellation_store::manifest::parse_manifest(
+        &path,
+        &world.fakes.tree.file(&path).unwrap(),
+    )
+    .unwrap();
+    let index = String::from_utf8(
+        world
+            .fakes
+            .tree
+            .file(&parent.path.join("INDEX.md"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest.nodes.len(), expected.len());
+    for (name, id) in expected {
+        assert!(
+            manifest
+                .nodes
+                .iter()
+                .any(|node| &node.id == id && node.name.as_str() == name)
+        );
+        assert_eq!(index.matches(&format!("| {name} |")).count(), 1);
+    }
+}
+
+#[test]
 fn an_overlapping_retry_with_an_old_plan_leaves_a_ready_workspace_ready() {
     use constellation_store::contract::StepState;
 
