@@ -75,7 +75,7 @@ pub use repository::{
     RejectedRecord, Snapshot, Templates, TemplatesMut, ToolInstalls, ToolInstallsMut, Tx,
     Workspaces, WorkspacesMut,
 };
-pub use store::{CatalogObjectGuard, CatalogPluginGuard, Store, ToolGuard};
+pub use store::{CatalogObjectGuard, CatalogPluginGuard, HubManifestGuard, Store, ToolGuard};
 
 #[cfg(test)]
 mod tests;

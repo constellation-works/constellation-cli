@@ -25,7 +25,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::contract::{CatalogName, Tool};
+use crate::contract::{CatalogName, Tool, WorkspaceId};
 use crate::driver::sqlite::{self, STORE_FILE};
 use crate::error::{Error, Result};
 use crate::repository::{self, Snapshot, Tx};
@@ -45,6 +45,12 @@ pub struct CatalogPluginGuard {
 /// A guard owning one catalog's fetched object store across processes.
 #[derive(Debug)]
 pub struct CatalogObjectGuard {
+    _lock: cw_fs::Lock,
+}
+
+/// Serializes node setup writes to one Hub's manifest and managed index.
+#[derive(Debug)]
+pub struct HubManifestGuard {
     _lock: cw_fs::Lock,
 }
 
@@ -145,6 +151,25 @@ impl Store {
         )
         .map_err(Error::from)?;
         Ok(CatalogObjectGuard { _lock: lock })
+    }
+
+    /// Hold from the parent manifest read through the index write during node setup.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unsafe store or a lock that cannot be acquired in time.
+    pub fn hub_manifest_guard(
+        &self,
+        id: &WorkspaceId,
+    ) -> std::result::Result<HubManifestGuard, cw_base::Error> {
+        self.prepare_root()?;
+        let lock = cw_fs::Lock::acquire(
+            &self.root.join(format!("hub-{id}.lock")),
+            "Hub manifest and index update",
+            self.lock_wait,
+        )
+        .map_err(Error::from)?;
+        Ok(HubManifestGuard { _lock: lock })
     }
 
     /// Serialize changes to one managed tool, before reading its state and

@@ -123,7 +123,11 @@ the state according to the binding. Hub `init` creates `INDEX.md` when it is
 missing. Node `init` and `register`, and Hub `register`, leave a missing index absent; every form
 leaves an existing index without generated markers alone. Node entries go
 in the Hub manifest, while the index reflects them only when its generated
-block is present. Hub `register` also restores eligible existing node directories listed
+block is present. When node registrations overlap in the same registry,
+each locks the Hub, rereads its manifest and merges its entry before
+syncing the index and releasing the lock.
+
+Hub `register` also restores eligible existing node directories listed
 in its manifest, adopting an Orbit workspace already at each path without
 creating one when none exists. Nothing is committed. Checks can refuse setup
 before reservation (for example, when a registration path is missing), so no
