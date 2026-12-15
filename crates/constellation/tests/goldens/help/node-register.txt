@@ -29,8 +29,10 @@ Examples:
   constellation node register ~/fieldnotes --hub workshop
 
 Writes the node's constellation.toml, creating it when missing and
-rewriting it when the adopted values differ, and adds the node to its
-Hub's manifest, rewriting that manifest when the entry differs. The
+rewriting it when the adopted values differ. It adds the node to its
+parent Hub's manifest: a missing manifest is created from the registry,
+and an existing one is rewritten when reconciliation changes it. The
 parent Hub's managed INDEX.md block is synchronized when the file carries
-the markers; a missing INDEX.md is left alone. A Hub registered as a node
-makes a parent Hub. A copied directory takes --new-id.
+the markers, whether or not the manifest is written; a missing INDEX.md is
+left alone. A Hub registered as a node makes a parent Hub. A copied
+directory takes --new-id.
