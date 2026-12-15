@@ -625,6 +625,9 @@ pub struct RemoveReport {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// A remote contains credentials.
+    #[error("embedded credentials are refused; use a Git credential helper or SSH agent")]
+    RemoteCredentials,
     /// `init` was given no name.
     #[error("name the workspace: {role} init <name>")]
     NameRequired {
@@ -908,6 +911,7 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
+            Self::RemoteCredentials => "remote_credentials",
             Self::NameRequired { .. } => "name_required",
             Self::NameUnreadable { .. } => "name_unreadable",
             Self::PathRelative { .. } => "path_relative",
@@ -944,7 +948,8 @@ impl Error {
     #[must_use]
     pub fn kind(&self) -> Kind {
         match self {
-            Self::NameRequired { .. }
+            Self::RemoteCredentials
+            | Self::NameRequired { .. }
             | Self::NameUnreadable { .. }
             | Self::PathRelative { .. }
             | Self::HubRequired { .. }

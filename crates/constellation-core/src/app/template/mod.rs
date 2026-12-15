@@ -296,6 +296,9 @@ pub enum Error {
         /// The text given.
         source_text: String,
     },
+    /// A Git source contains credentials.
+    #[error("embedded credentials are refused; use a Git credential helper or SSH agent")]
+    SourceInvalid,
     /// `--subdir` leaves the source.
     #[error("--subdir {subdir} must name a directory inside the source")]
     BadSubdir {
@@ -439,6 +442,7 @@ impl Error {
             Self::NameReserved { .. } => "template_name_reserved",
             Self::SourceDiffers { .. } => "template_source_differs",
             Self::RelativeSource { .. } => "template_source_relative",
+            Self::SourceInvalid => "template_source_invalid",
             Self::BadSubdir { .. } => "template_subdir_invalid",
             Self::BadRevision { .. } => "template_revision_invalid",
             Self::SourceMissing { .. } => "template_source_missing",
@@ -474,6 +478,7 @@ impl Error {
             | Self::WrongKind { .. }
             | Self::BuiltIn { .. } => Kind::Refused,
             Self::RelativeSource { .. }
+            | Self::SourceInvalid
             | Self::BadSubdir { .. }
             | Self::BadRevision { .. }
             | Self::KindMissing

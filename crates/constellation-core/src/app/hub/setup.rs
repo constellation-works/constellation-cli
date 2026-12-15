@@ -360,6 +360,9 @@ fn check(
     // resumes a row reads its file after the role checks below.
     let mut own = found.as_ref().and_then(|found| found.own.clone());
     let entry = found.as_ref().and_then(|found| found.entry.clone());
+    if let Some(manifest) = &own {
+        file::check_credentials(manifest)?;
+    }
 
     // The name, and the row this command resumes or refreshes.
     let (name, existing) = match how {
@@ -580,13 +583,32 @@ fn check(
         how,
     )?
     .or_else(|| existing.as_ref().and_then(|row| row.description.clone()));
-    let git_remote = || host.repository().origin_url(&path).ok().flatten();
+    if request
+        .remote
+        .as_deref()
+        .is_some_and(crate::app::catalog::rule::has_credentials)
+    {
+        return Err(Error::RemoteCredentials);
+    }
+    let git_remote = || {
+        host.repository()
+            .origin_url(&path)
+            .ok()
+            .flatten()
+            .map(|url| crate::app::catalog::rule::strip_credentials(&url))
+    };
     let remote = request
         .remote
         .clone()
         .or_else(|| entry.as_ref().and_then(|entry| entry.remote.clone()))
         .or_else(|| existing.as_ref().and_then(|row| row.remote.clone()))
         .or_else(|| (how == How::Register).then(git_remote).flatten());
+    if remote
+        .as_deref()
+        .is_some_and(crate::app::catalog::rule::has_credentials)
+    {
+        return Err(Error::RemoteCredentials);
+    }
     let branch = request
         .branch
         .clone()
@@ -852,9 +874,12 @@ pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<
                 found: found.workspace.id,
             });
         }
+        file::check_credentials(&found)?;
         return Ok(found);
     }
-    registry_manifest(host, book, hub)
+    let found = registry_manifest(host, book, hub)?;
+    file::check_credentials(&found)?;
+    Ok(found)
 }
 
 /// The manifest the registry supports for `hub`: its members, their

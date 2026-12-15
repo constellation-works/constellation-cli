@@ -194,6 +194,22 @@ pub(super) fn file_change(change: Change) -> FileChange {
     }
 }
 
+/// Refuse credentials in a manifest before copying or writing it.
+pub(super) fn check_credentials(found: &Manifest) -> Result<(), Error> {
+    if found.nodes.iter().any(|node| {
+        node.remote
+            .as_deref()
+            .is_some_and(crate::app::catalog::rule::has_credentials)
+    }) || found
+        .templates
+        .iter()
+        .any(|template| crate::app::catalog::rule::has_credentials(&template.source))
+    {
+        return Err(Error::RemoteCredentials);
+    }
+    Ok(())
+}
+
 /// Write a Hub's manifest and sync its index according to the caller's trigger.
 pub(super) fn write_hub(
     host: &Host,
@@ -202,6 +218,7 @@ pub(super) fn write_hub(
     trigger: HubWrite<'_>,
     dry_run: bool,
 ) -> Result<Vec<FileReport>, cw_base::Error> {
+    check_credentials(after)?;
     let (write, sync, missing) = match trigger {
         HubWrite::Sync { write, missing } => (write, true, missing),
         HubWrite::ChangedOrMissing(before) => {

@@ -60,6 +60,11 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
         .ok_or_else(|| Error::RelativeSource {
             source_text: request.source.clone(),
         })?;
+    if let Source::Git { url, .. } = &source
+        && crate::app::catalog::rule::has_credentials(url)
+    {
+        return Err(Error::SourceInvalid);
+    }
     let recorded = source.recorded();
     let existing = host.store().read()?.templates().get(&request.name)?;
     if let Some(row) = &existing {

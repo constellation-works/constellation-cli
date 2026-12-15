@@ -6,4 +6,7 @@ mod entry;
 mod location;
 
 pub use entry::{check_entry, is_commit};
-pub use location::{OFFICIAL_URL, catalog_store, catalogs_dir, check_url, git_url};
+pub use location::{
+    OFFICIAL_URL, catalog_store, catalogs_dir, check_url, git_url, has_credentials,
+    strip_credentials,
+};
