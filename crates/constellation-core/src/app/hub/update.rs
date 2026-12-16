@@ -406,14 +406,14 @@ fn write_files(
     let mut files = Vec::new();
     let row = &plan.row;
 
-    let mut own = match file::read(host, &row.path)? {
-        Some(found) if found.workspace.id == row.id => found,
+    let (mut own, missing_at_destination) = match file::read(host, &row.path)? {
+        Some(found) if found.workspace.id == row.id => (found, false),
         Some(_) | None => {
             let mut found = hub_manifest_unchecked(host, book, old)?;
             if !plan.is_hub {
                 found.hub = None;
             }
-            found
+            (found, true)
         }
     };
     let before = own.clone();
@@ -438,7 +438,7 @@ fn write_files(
             file::HubWrite::Changed(own != before),
             dry_run,
         )?);
-    } else if own != before {
+    } else if missing_at_destination || own != before {
         file::check_credentials(&own)?;
         files.push(file::write(host, &row.path, &own, dry_run)?);
     }

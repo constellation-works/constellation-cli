@@ -3154,6 +3154,94 @@ fn node_update_refuses_credentials_in_its_own_manifest_before_moving() {
 }
 
 #[test]
+fn node_update_path_only_creates_identity_and_dry_run_is_read_only() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    let node = world.ok(&["node", "init", "node", "--hub", "parent", "--without-orbit"]);
+    let destination = world.path("parent/codebases/moved-node");
+    fs::create_dir_all(&destination).unwrap();
+    let before_files = tree(&world.path("parent"));
+    let before_registry = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .collect::<Vec<_>>();
+    let path = destination.to_str().unwrap();
+    let dry = world.ok(&["node", "update", "node", "--path", path, "--dry-run"]);
+    let manifest_path = destination.join("constellation.toml");
+    assert!(
+        dry["files"].as_array().unwrap().iter().any(|file| {
+            file["path"] == manifest_path.to_str().unwrap() && file["change"] == "would create"
+        }),
+        "{dry}"
+    );
+    assert_eq!(tree(&world.path("parent")), before_files);
+    assert_eq!(
+        support::state_of(&world.fx.root())
+            .into_iter()
+            .filter(|(name, _, _)| name.starts_with("registry.db"))
+            .collect::<Vec<_>>(),
+        before_registry
+    );
+
+    world.ok(&["node", "update", "node", "--path", path]);
+    assert!(read(&manifest_path).contains(node["id"].as_str().unwrap()));
+    assert!(
+        read(&world.path("parent/constellation.toml")).contains("path = \"codebases/moved-node\"")
+    );
+    let shown = world.ok(&["node", "show", "node"]);
+    let identity = shown["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "identity")
+        .unwrap();
+    assert_eq!(identity["ok"], true, "{shown}");
+}
+
+#[test]
+fn node_update_path_only_refuses_credentials_in_its_manifest() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["node", "init", "node", "--hub", "parent", "--without-orbit"]);
+    let manifest = world.path("parent/codebases/node/constellation.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "{}{}",
+            read(&manifest),
+            listed_template("unsafe", LEGACY_GIT_REMOTE, "", "")
+        ),
+    )
+    .unwrap();
+    let destination = world.path("moved-node");
+    fs::create_dir_all(&destination).unwrap();
+    let before = tree(&world.path("parent"));
+    let before_registry = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        world.fails(&[
+            "node",
+            "update",
+            "node",
+            "--path",
+            destination.to_str().unwrap()
+        ]),
+        "remote_credentials"
+    );
+    assert_eq!(tree(&world.path("parent")), before);
+    assert!(tree(&destination).is_empty());
+    assert_eq!(
+        support::state_of(&world.fx.root())
+            .into_iter()
+            .filter(|(name, _, _)| name.starts_with("registry.db"))
+            .collect::<Vec<_>>(),
+        before_registry
+    );
+}
+
+#[test]
 fn node_update_moves_a_clean_manifest_to_an_empty_path() {
     let world = World::new();
     world.ok(&["hub", "init", "parent", "--without-orbit"]);
