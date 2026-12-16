@@ -418,27 +418,31 @@ fn documented_examples_run_through_the_binary() {
 
 #[test]
 fn workspace_and_tool_help_examples_run_through_the_binary() {
-    check_help(&example_fixture(), |command| !catalog_example(command));
+    check_help(&example_fixture(), |group| {
+        !matches!(group, "catalog" | "plugin")
+    });
 }
 
 #[test]
-fn catalog_and_plugin_help_examples_run_through_the_binary() {
-    let fx = example_fixture();
-    fx.ok(&["tool", "install", "orbit"]);
-    check_help(&fx, catalog_example);
+fn catalog_help_examples_run_through_the_binary() {
+    check_help(&example_fixture(), |group| group == "catalog");
 }
 
-fn catalog_example(command: &str) -> bool {
-    matches!(
-        command.split_whitespace().nth(1),
-        Some("catalog" | "plugin")
-    )
+#[test]
+fn plugin_help_examples_run_through_the_binary() {
+    let fx = example_fixture();
+    fx.ok(&["tool", "install", "orbit"]);
+    // Start with the catalogs the plugin examples use, independently of
+    // the catalog help sequence and its per-test deadline.
+    fx.ok(&["catalog", "fetch", "official"]);
+    fx.ok(&["catalog", "add", "acme", support::catalog::ACME_URL]);
+    check_help(&fx, |group| group == "plugin");
 }
 
 fn check_help(fx: &Fixture, include: impl Fn(&str) -> bool) {
     let mut sources = Vec::new();
     for (path, _) in constellation::every_command() {
-        if !include(&path) {
+        if !include(path.split_whitespace().nth(1).unwrap_or_default()) {
             continue;
         }
         let mut args: Vec<_> = path.split_whitespace().skip(1).collect();
