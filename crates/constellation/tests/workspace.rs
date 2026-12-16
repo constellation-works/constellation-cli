@@ -3167,7 +3167,12 @@ fn node_update_path_only_creates_identity_and_dry_run_is_read_only() {
         .collect::<Vec<_>>();
     let path = destination.to_str().unwrap();
     let dry = world.ok(&["node", "update", "node", "--path", path, "--dry-run"]);
-    let manifest_path = destination.join("constellation.toml");
+    // The CLI resolves aliases such as /var on macOS. Only the directory
+    // exists during the dry run, so resolve it before appending the filename.
+    let manifest_path = destination
+        .canonicalize()
+        .unwrap()
+        .join("constellation.toml");
     assert!(
         dry["files"].as_array().unwrap().iter().any(|file| {
             file["path"] == manifest_path.to_str().unwrap() && file["change"] == "would create"
