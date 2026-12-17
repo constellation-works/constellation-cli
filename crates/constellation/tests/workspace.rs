@@ -1953,6 +1953,17 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
         "the outside retry registers its invocation directory"
     );
 
+    // With only the outside registration, a Constellation rerun surfaces
+    // the name collision instead of binding the target.
+    let collision = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(collision.status.code(), Some(0));
+    let collision: serde_json::Value =
+        serde_json::from_slice(&collision.stderr).expect("a JSON error");
+    assert_eq!(collision["code"], "orbit_name_taken");
+
+    // Reset the registry so the target case starts from independent state.
+    fs::remove_file(world.orbit.join("workspaces.tsv")).unwrap();
+
     // The same command from the target workspace's directory registers it.
     let inside = world
         .fx
@@ -1975,8 +1986,7 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
         "the inside retry registers the target workspace"
     );
 
-    // Re-running Constellation binds the target whatever directory the
-    // manual retry ran in.
+    // Re-running Constellation with only the target registration binds it.
     let done = world.ok(&["hub", "init", "workshop"]);
     assert_eq!(done["state"], "ready");
 
