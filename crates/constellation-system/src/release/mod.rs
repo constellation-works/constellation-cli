@@ -86,8 +86,7 @@ const SCRIBE: &[ReleaseKey] = &[ReleaseKey {
     public_key_pem: SCRIBE_RELEASE_KEY_1,
 }];
 
-/// Formation's release signing key, committed in Formation's repository as
-/// `release-signing.pub` (`formation-release-key-1`).
+/// Formation's release signing key up to 0.5.0 (`formation-release-key-1`).
 const FORMATION_RELEASE_KEY_1: &str = "-----BEGIN PUBLIC KEY-----
 MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsJLQ0v9H+bxoOkUweHnQ
 Ytrc6BwxUKEi2VtURhRPkJE1NV4vB0lFU3E21O9gyzDLIDGh7K3xQxZBzYQuyHAY
@@ -100,13 +99,35 @@ PzJso+pj8W4mTRiK5U8K2NK9fOfXWDh7I6Q0Ek5C4KeZOhotDflj1pKNC2biZOMb
 Z2L0TXKCEmh3LnSMCW52Vp0bF5G22dbdKaad90GMmwylAgMBAAE=
 -----END PUBLIC KEY-----";
 
-/// Formation's release keys.
-const FORMATION: &[ReleaseKey] = &[ReleaseKey {
-    id: "formation-release-key-1",
-    not_after: "2029-12-31",
-    revoked_at: None,
-    public_key_pem: FORMATION_RELEASE_KEY_1,
-}];
+/// Formation's release signing key from 0.6.0, committed in Formation's
+/// repository as `release-signing.pub` (`formation-release-key-2`).
+const FORMATION_RELEASE_KEY_2: &str = "-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoVIRPEj4rzgBViTkdNhD
+iUWbU+0sgVPb0vXyqZcSAO59ZU2HMgc0Hc4wPt2MZJbK48FUkV/nFWxp4DXTji8b
+u0zLtCxWyu0Bpu67zRZkEJqpxot3H+lA9Q6KgKKG2Tp9qGSl5PgfxIXuf3zSKbMC
+8UHbMrwH4FfjdFidoNsdNh/nReUuynk4twZGv6HY75Oyj2i407YIJrosdGYJ3/gr
+LVTOYtUex5krgAnkb2msUagyPw2FWf4fHU+FH9LfOhwjaQBtHfP21gmWAy8xZjS1
+mksa0Qbi1UuZCjDbhLkpYNdHWcj+oQmOXA2U5uYo7wPPDeE3fK0BD2posd2UlFiF
+bI63vg/INyR4K9mS99dem3aYoE0WoclXTaXDoLcQlwYCZeWFjW67aJgJ3BsduBJX
+xLDqhOWA8WJSRp8lq0numb51RgEGWguHHYgYy4vA/dOrkVj77Cdwfx+9EbVOJoCc
+DVb8xb/uo3Tz6OsmXwvcX0N6/ydw2SCRztTxlQemoqj5AgMBAAE=
+-----END PUBLIC KEY-----";
+
+/// Formation's release keys: key 1 signed releases up to 0.5.0.
+const FORMATION: &[ReleaseKey] = &[
+    ReleaseKey {
+        id: "formation-release-key-1",
+        not_after: "2029-12-31",
+        revoked_at: None,
+        public_key_pem: FORMATION_RELEASE_KEY_1,
+    },
+    ReleaseKey {
+        id: "formation-release-key-2",
+        not_after: "2029-12-31",
+        revoked_at: None,
+        public_key_pem: FORMATION_RELEASE_KEY_2,
+    },
+];
 
 /// Orbit's release keys and the test key, for this workspace's tests only.
 #[cfg(feature = "test-release-key")]

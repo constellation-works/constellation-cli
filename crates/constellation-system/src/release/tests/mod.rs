@@ -1,4 +1,4 @@
-//! The release check against Orbit's real v0.60.0 list and a test key.
+//! The release check against Orbit's real v0.60.0 list, a test key and the pinned Formation keys.
 
 use rsa::PrivateKey;
 use rsa::pkcs1v15::SigningKey;
@@ -7,7 +7,7 @@ use rsa::sha2::Sha256;
 use rsa::signature::{SignatureEncoding as _, Signer as _};
 use time::macros::date;
 
-use super::{ReleaseKey, ReleaseKeys, checksum_for};
+use super::{FORMATION, ReleaseKey, ReleaseKeys, checksum_for};
 
 const TEST_PUBLIC: &str = include_str!("../../../testdata/test-release-key.pub.pem");
 
@@ -108,4 +108,38 @@ fn checksum_for_finds_bare_and_path_qualified_entries() {
     assert_eq!(checksum_for(&qualified, "x.tar.gz"), Some("ab".repeat(32)));
     assert_eq!(checksum_for(&qualified, "y.tar.gz"), None);
     assert_eq!(checksum_for("nothex  x.tar.gz", "x.tar.gz"), None);
+}
+
+#[test]
+fn formation_trusts_both_its_published_keys_by_fingerprint() {
+    use rsa::pkcs8::{DecodePublicKey as _, EncodePublicKey as _};
+    use rsa::sha2::Digest as _;
+
+    let published = [
+        (
+            "formation-release-key-1",
+            "ae30be8ba059e1c2975d8a2de5439c0e41850a0022193656060137bea084bd06",
+        ),
+        (
+            "formation-release-key-2",
+            "5dcd1704b271140cff6995995bac8cb2753e5d512f1b60bf94c3c609ce1e80c7",
+        ),
+    ];
+    let compiled: Vec<(&str, String)> = FORMATION
+        .iter()
+        .map(|key| {
+            let der = rsa::PublicKey::from_public_key_pem(key.public_key_pem)
+                .unwrap()
+                .to_public_key_der()
+                .unwrap();
+            let digest = Sha256::digest(der.as_bytes());
+            let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            (key.id, hex)
+        })
+        .collect();
+    let expected: Vec<(&str, String)> = published
+        .iter()
+        .map(|(id, hex)| (*id, (*hex).to_owned()))
+        .collect();
+    assert_eq!(compiled, expected);
 }
