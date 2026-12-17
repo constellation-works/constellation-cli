@@ -3389,3 +3389,113 @@ fn legacy_credentials_that_would_remain_refuse_before_any_change() {
         "the manifest keeps its entries"
     );
 }
+
+/// Two credential-bearing entries with the Hub manifest missing: the retry
+/// rebuilds the manifest from the registry, so fixing one entry still
+/// refuses before the missing file is written. Restoring the manifest with
+/// clean addresses lets each repair land.
+#[test]
+fn legacy_credentials_with_a_missing_manifest_refuse_before_any_write() {
+    let world = legacy_world(true);
+    let hub = world.path("hub");
+    let manifest_path = hub.join("constellation.toml");
+    let restored = read(&manifest_path).replace(LEGACY_REMOTE, "https://example.com/node.git");
+    fs::remove_file(&manifest_path).unwrap();
+    let before_files = tree(&hub);
+    let before_store = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .map(|(name, bytes, _)| (name, bytes))
+        .collect::<Vec<_>>();
+    let clean = "https://example.com/node.git";
+    for args in [
+        vec!["node", "update", "node", "--remote", clean],
+        vec!["node", "remove", "node", "--confirm"],
+    ] {
+        assert_eq!(world.fails(&args), "remote_credentials", "{args:?}");
+        assert!(
+            !manifest_path.exists(),
+            "{args:?}: the missing manifest stays missing"
+        );
+        assert_eq!(tree(&hub), before_files, "{args:?}");
+    }
+    let after_store = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .map(|(name, bytes, _)| (name, bytes))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        after_store.iter().find(|(name, _)| name == "registry.db"),
+        before_store.iter().find(|(name, _)| name == "registry.db"),
+        "the registry is unchanged"
+    );
+
+    fs::write(&manifest_path, restored).unwrap();
+    world.ok(&["node", "update", "node", "--remote", clean]);
+    assert_eq!(registry_remote(&world, "node"), clean);
+    world.ok(&["node", "update", "other", "--remote", clean]);
+    assert_eq!(registry_remote(&world, "other"), clean);
+    assert!(
+        !read(&manifest_path).contains("secret"),
+        "the restored manifest stays clean"
+    );
+}
+
+/// Removing a nested Hub forgets only its membership: the Hub stays
+/// registered, its workspace files stay, and only its Hub entry goes.
+#[test]
+fn node_remove_of_a_nested_hub_drops_membership_and_keeps_the_hub() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["hub", "init", "child", "--without-orbit"]);
+    let child_path = world.path("child");
+    world.ok(&[
+        "node",
+        "register",
+        child_path.to_str().unwrap(),
+        "--hub",
+        "parent",
+        "--without-orbit",
+    ]);
+    support::execute(
+        &world.fx.root(),
+        &format!("UPDATE workspace SET remote = '{LEGACY_REMOTE}' WHERE name = 'child'"),
+    );
+    let manifest_path = world.path("parent/constellation.toml");
+    let text = read(&manifest_path);
+    let marker = "name = \"child\"\n";
+    let at = text.find(marker).unwrap() + marker.len();
+    let line_end = at + text[at..].find('\n').unwrap() + 1;
+    let mut edited = text.clone();
+    edited.insert_str(line_end, &format!("remote = {LEGACY_REMOTE:?}\n"));
+    fs::write(&manifest_path, edited).unwrap();
+
+    let report = world.ok(&["node", "remove", "child", "--confirm"]);
+    assert!(!report.to_string().contains("secret"), "{report}");
+    assert!(
+        report["forgotten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line
+                .as_str()
+                .is_some_and(|line| line.contains("membership in parent"))),
+        "{report}"
+    );
+    let members = world.ok(&["node", "list", "--hub", "parent"]);
+    assert!(members["nodes"].as_array().unwrap().is_empty(), "{members}");
+    let shown = world.ok(&["hub", "show", "child"]);
+    assert_eq!(shown["name"], "child", "{shown}");
+    assert!(
+        !read(&manifest_path).contains("secret"),
+        "the entry is gone"
+    );
+    assert!(
+        !read(&manifest_path).contains("name = \"child\""),
+        "the entry is gone"
+    );
+    assert!(
+        child_path.join("constellation.toml").exists(),
+        "the nested Hub's files stay"
+    );
+}
