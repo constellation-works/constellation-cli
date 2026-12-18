@@ -25,6 +25,9 @@ pub(super) fn uninstall(
         });
     };
     let orbit = orbit::require(host)?;
+    if !dry_run {
+        orbit::require_ready(host, &orbit)?;
+    }
     let held = orbit::held(host, &orbit)?
         .iter()
         .any(|held| held.namespace == record.namespace.as_str());

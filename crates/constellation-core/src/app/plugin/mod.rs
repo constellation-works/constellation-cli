@@ -475,6 +475,12 @@ pub enum Error {
         /// The scoped home.
         scope: PathBuf,
     },
+    /// Orbit has not been initialized.
+    #[error("Orbit is not ready; run `{init}` first")]
+    OrbitNotReady {
+        /// The initialization command.
+        init: String,
+    },
     /// The tool refused or failed.
     #[error("`{command}` failed: {detail}")]
     OrbitFailed {
@@ -511,6 +517,7 @@ impl Error {
             Self::ConfirmRequired { .. } => "confirm_required",
             Self::OrbitOutsideScope { .. } => "plugin_orbit_outside_scope",
             Self::OrbitRootLinked { .. } => "plugin_orbit_root_linked",
+            Self::OrbitNotReady { .. } => "orbit_not_ready",
             Self::OrbitFailed { .. } => "orbit_failed",
             Self::Failed(err) => err.code(),
             Self::Catalog(err) => err.code(),
@@ -534,6 +541,7 @@ impl Error {
             | Self::NamespaceTaken { .. }
             | Self::OrbitOutsideScope { .. }
             | Self::OrbitRootLinked { .. }
+            | Self::OrbitNotReady { .. }
             | Self::Installed { .. } => Kind::Refused,
             Self::OrbitFailed { .. } => Kind::Io,
             Self::Failed(err) => err.kind(),

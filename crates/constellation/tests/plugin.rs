@@ -83,10 +83,17 @@ fn code(fx: &Fixture, args: &[&str]) -> String {
 
 /// A fixture with the documented catalogs, a stand-in Orbit at 0.60.0, the
 /// home made, and acme added; the Orbit state folder.
+fn init_orbit(root: &Path) {
+    fs::create_dir_all(root).unwrap();
+    fs::write(root.join("config.toml"), "").unwrap();
+}
+
 fn ready(fx: &Fixture) -> std::path::PathBuf {
     fx.publish_catalogs();
     let state = fx.stub_orbit("0.60.0");
     fx.ok(&["init"]);
+    fs::create_dir_all(fx.root().join("orbit")).unwrap();
+    fs::write(fx.root().join("orbit/config.toml"), "").unwrap();
     fx.ok(&["catalog", "add", "acme", ACME_URL]);
     state
 }
@@ -435,6 +442,9 @@ fn scoped_roots_cannot_escape_through_links_before_any_orbit_call() {
         let link = fx
             .root()
             .join(if default_root { "orbit" } else { "linked" });
+        if default_root {
+            fs::remove_dir_all(&link).unwrap();
+        }
         std::os::unix::fs::symlink(&outside, &link).unwrap();
         let selected = if default_root {
             None
@@ -475,6 +485,9 @@ fn a_scoped_orbit_root_link_to_an_inside_directory_is_refused_in_every_spelling(
         let link = fx
             .root()
             .join(if default_root { "orbit" } else { "linked" });
+        if default_root {
+            fs::remove_dir_all(&link).unwrap();
+        }
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let before = fx.all_orbit_calls(&state);
         let mut cmd = fx.cmd(&["plugin", "list", "--json"]);
@@ -503,6 +516,8 @@ fn a_scoped_install_honors_an_orbit_root_inside_the_scope() {
     let state = ready(&fx);
     let digest = listed_digest(&fx, "acme/release-notes");
     let inside = fx.root().join("my-orbit");
+    fs::create_dir_all(&inside).unwrap();
+    fs::write(inside.join("config.toml"), "").unwrap();
     let output = fx
         .cmd(&[
             "plugin",
@@ -852,6 +867,9 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
         fx.publish_catalogs();
         let state = fx.stub_orbit("0.60.0");
         let root = fx.elsewhere("team data/it's/constellation");
+        for ancestor in root.ancestors().take(4).skip(1) {
+            fs::set_permissions(ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let root_arg = root.to_str().unwrap();
         fx.ok(&scoped(root_arg, &["init"]));
         fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
@@ -866,6 +884,8 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
         } else {
             root.join("orbit")
         };
+        fs::create_dir_all(&orbit_root).unwrap();
+        fs::write(orbit_root.join("config.toml"), "").unwrap();
         let args = scoped(
             root_arg,
             &[
@@ -925,9 +945,13 @@ fn a_scoped_upgrade_plan_prints_its_root_as_one_argument_the_shell_reads_back() 
     fx.stub_orbit("0.60.0");
     // A root whose path has a space and an apostrophe.
     let root = fx.elsewhere("team data/it's/constellation");
+    for ancestor in root.ancestors().take(4).skip(1) {
+        fs::set_permissions(ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let root_arg = root.display().to_string();
     let plugin = "acme/release-notes";
     fx.ok(&scoped(&root_arg, &["init"]));
+    init_orbit(&root.join("orbit"));
     fx.ok(&scoped(&root_arg, &["catalog", "add", "acme", ACME_URL]));
     let shown = json(
         &fx.ok(&scoped(&root_arg, &["plugin", "show", plugin, "--json"]))
@@ -1045,6 +1069,7 @@ fn refused_on_install((name, lie): Lie) {
     fx.publish_catalogs();
     let state = fx.stub_orbit("0.60.0");
     fx.ok(&["init"]);
+    init_orbit(&fx.root().join("orbit"));
     let digest = publish_liar(&fx, "1.0.0", Some(lie));
     let catalog = fx.elsewhere("catalogs/liar");
     fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
@@ -1075,6 +1100,7 @@ fn refused_on_upgrade((name, lie): Lie) {
     fx.publish_catalogs();
     let state = fx.stub_orbit("0.60.0");
     fx.ok(&["init"]);
+    init_orbit(&fx.root().join("orbit"));
     let first = publish_liar(&fx, "1.0.0", None);
     let catalog = fx.elsewhere("catalogs/liar");
     fx.ok(&["catalog", "add", "liar", catalog.to_str().unwrap()]);
@@ -1236,4 +1262,84 @@ fn catalog_rejects_embedded_credentials() {
             "catalog_url_invalid"
         );
     }
+}
+
+#[test]
+fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    let root = fx.elsewhere("uninitialized root");
+    fs::create_dir_all(root.parent().unwrap()).unwrap();
+    fs::set_permissions(root.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&scoped(root_arg, &["init"]));
+    fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
+    let plugin = "acme/release-notes";
+    fx.ok(&scoped(root_arg, &["plugin", "list", "--json"]));
+    let shown = json(
+        &fx.ok(&scoped(root_arg, &["plugin", "show", plugin, "--json"]))
+            .stdout,
+    );
+    fx.ok(&scoped(root_arg, &["plugin", "install", plugin, "--json"]));
+    let digest = shown["digest"].as_str().unwrap();
+    let output = fx.run(&scoped(
+        root_arg,
+        &[
+            "plugin",
+            "install",
+            plugin,
+            "--digest",
+            digest,
+            "--confirm",
+            "--json",
+        ],
+    ));
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_not_ready");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains(&root.join("orbit").display().to_string())
+    );
+    assert!(!root.join("orbit").exists());
+    assert!(
+        !fx.orbit_calls(&state)
+            .iter()
+            .any(|call| call.starts_with("plugin "))
+    );
+}
+
+#[test]
+fn unscoped_uninitialized_orbit_is_not_contacted() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    let run = |args: &[&str]| {
+        let output = fx
+            .cmd(args)
+            .env_remove("CONSTELLATION_ROOT")
+            .output_with_deadline()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{:?}: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    run(&["init"]);
+    run(&["catalog", "add", "acme", ACME_URL]);
+    run(&["plugin", "list", "--json"]);
+    run(&["plugin", "show", "acme/release-notes", "--json"]);
+    run(&["plugin", "install", "acme/release-notes", "--json"]);
+    assert!(!fx.home().join(".orbit").exists());
+    assert!(
+        !fx.orbit_calls(&state)
+            .iter()
+            .any(|call| call.starts_with("plugin "))
+    );
 }
