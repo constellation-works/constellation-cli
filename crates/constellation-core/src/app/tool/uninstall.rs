@@ -8,8 +8,9 @@ use super::install::Mode;
 use super::{Error, ToolState, UninstallReport, rule};
 use crate::composition::Ctx;
 
-/// Remove completions and the tool's directory before the link and row, so
-/// a failed removal can be retried while the managed link is still present.
+/// Remove completions, then the managed link, then the tool's directory and
+/// row, so a failed completion or link removal leaves the installed binary
+/// runnable and retryable.
 pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UninstallReport, Error> {
     let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
@@ -68,9 +69,9 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
     if mode == Mode::Apply {
         super::install::remove_completions(host, tool)?;
         if status.managed.is_some() {
-            host.tree().remove_tree(&tool_dir)?;
             let link = host.machine().bin_dir().join(tool.name());
             host.tree().remove_link(&link)?;
+            host.tree().remove_tree(&tool_dir)?;
         }
         host.store()
             .write(|tx| tx.tool_installs().delete(tool).map(|_removed| ()))?;
