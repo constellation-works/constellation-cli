@@ -438,7 +438,7 @@ fn write_files(
             host,
             &row.path,
             &own,
-            file::HubWrite::Changed(own != before),
+            file::HubWrite::Changed(missing_at_destination || own != before),
             dry_run,
         )?);
     } else if missing_at_destination || own != before {
