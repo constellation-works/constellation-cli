@@ -705,6 +705,12 @@ pub enum Error {
         /// File identity.
         found: WorkspaceId,
     },
+    /// Another writer already holds the destination manifest path.
+    #[error("{} holds another file; it was left alone", path.display())]
+    DestinationOccupied {
+        /// The destination manifest path.
+        path: PathBuf,
+    },
     /// `init` was pointed at a directory with content.
     #[error(
         "{} is not empty: a template is never laid over existing content; to \
@@ -919,6 +925,7 @@ impl Error {
             Self::PathRegistered { .. } => "path_registered",
             Self::IdDuplicate { .. } => "id_duplicate",
             Self::IdConflict { .. } | Self::HubIdConflict { .. } => "id_conflict",
+            Self::DestinationOccupied { .. } => "path_occupied",
             Self::TargetNotEmpty { .. } => "target_not_empty",
             Self::PathLeavesWorkspace { .. } => "path_leaves_workspace",
             Self::PathMissing { .. } => "path_missing",
@@ -959,6 +966,7 @@ impl Error {
             | Self::IdDuplicate { .. }
             | Self::IdConflict { .. }
             | Self::HubIdConflict { .. }
+            | Self::DestinationOccupied { .. }
             | Self::TargetNotEmpty { .. }
             | Self::PathLeavesWorkspace { .. }
             | Self::ManifestDiffers { .. }

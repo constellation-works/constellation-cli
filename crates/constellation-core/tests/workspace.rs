@@ -342,6 +342,205 @@ impl FileTree for HubManifestFlipTree {
     }
 }
 
+/// Real `LocalTree` wrapper that publishes a competing destination manifest
+/// either immediately after the `N`th `read_shared` of `target` (window 1:
+/// between initial path validation / dry preflight and `write_files`'s final
+/// read) or right before `create_shared` / `write_shared` publishes `target`
+/// (window 2: after `write_files`'s final read and before link publication).
+struct DestinationRaceTree {
+    target: PathBuf,
+    read_count: std::sync::atomic::AtomicUsize,
+    trigger_on_read: Option<usize>,
+    trigger_before_publish: bool,
+    inject: std::sync::Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
+}
+
+impl DestinationRaceTree {
+    fn take_inject(&self) -> Option<Box<dyn FnOnce() + Send + Sync>> {
+        self.inject
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+}
+
+impl std::fmt::Debug for DestinationRaceTree {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DestinationRaceTree")
+            .field("target", &self.target)
+            .field("trigger_on_read", &self.trigger_on_read)
+            .field("trigger_before_publish", &self.trigger_before_publish)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FileTree for DestinationRaceTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        LocalTree.entry(path)
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.ensure_dir(path)
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        LocalTree.read_file(path, limit)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        LocalTree.write_file(path, bytes)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        LocalTree.create_file(path, bytes)
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.link(link, target)
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.swap_link(link, target)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_link(link)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_tree(dir)
+    }
+
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        LocalTree.prune_empty(dir)
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        LocalTree.list(dir)
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.unpack(archive, dest)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        LocalTree.file_digest(path)
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        LocalTree.tree_digest(root, exclude)
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        LocalTree.programs(dirs, name)
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        LocalTree.materialize(dest, files)
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        LocalTree.walk(root, exclude)
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        let result = LocalTree.read_shared(path, limit)?;
+        if path == self.target {
+            let count = self
+                .read_count
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            if self.trigger_on_read == Some(count)
+                && let Some(action) = self.take_inject()
+            {
+                action();
+            }
+        }
+        Ok(result)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        if path == self.target
+            && self.trigger_before_publish
+            && let Some(action) = self.take_inject()
+        {
+            action();
+        }
+        LocalTree.write_shared(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+        journal: &Path,
+    ) -> Result<Change, cw_base::Error> {
+        if path == self.target
+            && self.trigger_before_publish
+            && let Some(action) = self.take_inject()
+        {
+            let action = std::sync::Mutex::new(Some(action));
+            return tree::create_shared_with_writer(
+                path,
+                bytes,
+                executable,
+                journal,
+                move |file, _staged, contents, _mode| {
+                    file.write_all(contents).unwrap();
+                    file.sync_all().unwrap();
+                    if let Some(inject) = action.lock().unwrap().take() {
+                        inject();
+                    }
+                    Ok(())
+                },
+            );
+        }
+        LocalTree.create_shared(path, bytes, executable, journal)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.ensure_shared_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.link_shared(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.remove_file(path)
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        LocalTree.canonical(path)
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        LocalTree.store_snapshot(from, dest, exclude)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MoveCase {
+    StandaloneHub,
+    HubCommandOnHub,
+    NodeCommandOnHub,
+    NodeCommandOnNode,
+}
+
+#[derive(Clone, Copy)]
+enum ArrivalWindow {
+    Preflight,
+    ApplyRead,
+    LinkPublish,
+}
+
 fn setup(world: &World, child: bool) -> Result<(), constellation_core::Error> {
     let request = Box::new(hub::SetupRequest {
         name: Some(if child { "toolkit" } else { "workshop" }.parse().unwrap()),
@@ -1341,4 +1540,498 @@ fn node_register_id_source_reflects_the_loaded_hub_manifest_when_file_presence_f
     assert_eq!(removed_report.id_source, hub::IdSource::HubManifest);
     assert!(world.fakes.tree.file(&hub_manifest).is_some());
     assert!(world.fakes.tree.file(&adopted_manifest).is_some());
+}
+
+fn seeded_local_runtime(
+    home: &Path,
+    user_home: &Path,
+    cwd: &Path,
+    seed: u8,
+    tree_port: Arc<dyn FileTree>,
+) -> Runtime {
+    let fakes = Fakes::new(|_call| Ok(fake::reply(0, "")));
+    let mut ports = fakes.ports();
+    ports.tree = tree_port;
+    ports.entropy = Arc::new(fake::FixedEntropy([seed; 10]));
+    let machine = Machine::new(home, Some(user_home), Vec::new()).with_cwd(cwd);
+    let host = Host::new(Store::open(home), machine, ports);
+    Runtime::new(home, host).with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)))
+}
+
+fn run_path_update(
+    runtime: &Runtime,
+    case: MoveCase,
+    workspace: &str,
+    dest: &Path,
+    dry_run: bool,
+) -> Result<hub::UpdateReport, constellation_core::Error> {
+    let request = Box::new(hub::UpdateRequest {
+        workspace: workspace.to_owned(),
+        path: Some(dest.display().to_string()),
+        dry_run,
+        ..Default::default()
+    });
+    match case {
+        MoveCase::StandaloneHub | MoveCase::HubCommandOnHub => {
+            match hub::exec(runtime, &World::origin(), hub::Command::Update(request))
+                .settle()
+                .0
+            {
+                Ok(hub::Outcome::Updated(report)) => Ok(*report),
+                Ok(_) => panic!("hub update did not return updated report"),
+                Err(err) => Err(err),
+            }
+        }
+        MoveCase::NodeCommandOnHub | MoveCase::NodeCommandOnNode => {
+            match node::exec(runtime, &World::origin(), node::Command::Update(request))
+                .settle()
+                .0
+            {
+                Ok(node::Outcome::Updated(report)) => Ok(*report),
+                Ok(_) => panic!("node update did not return updated report"),
+                Err(err) => Err(err),
+            }
+        }
+    }
+}
+
+#[test]
+fn path_only_hub_and_node_moves_refuse_newly_arrived_destination_manifest() {
+    for case in [
+        MoveCase::StandaloneHub,
+        MoveCase::HubCommandOnHub,
+        MoveCase::NodeCommandOnHub,
+        MoveCase::NodeCommandOnNode,
+    ] {
+        for window in [
+            ArrivalWindow::Preflight,
+            ArrivalWindow::ApplyRead,
+            ArrivalWindow::LinkPublish,
+        ] {
+            let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+            let home = temp.path().join("constellation");
+            let user_home = temp.path().join("user");
+            let work = temp.path().join("work");
+            let rival_home = temp.path().join("rival-home");
+            fs::create_dir_all(&user_home).unwrap();
+            fs::create_dir_all(&work).unwrap();
+
+            let rt = |seed: u8, tree_port: Arc<dyn FileTree>| {
+                seeded_local_runtime(&home, &user_home, &work, seed, tree_port)
+            };
+
+            let init_hub = |seed: u8, name: &str, dir: &Path| {
+                let req = Box::new(hub::SetupRequest {
+                    name: Some(name.parse().unwrap()),
+                    path: Some(dir.display().to_string()),
+                    without_orbit: true,
+                    ..Default::default()
+                });
+                hub::exec(
+                    &rt(seed, Arc::new(LocalTree)),
+                    &World::origin(),
+                    hub::Command::Init(req),
+                )
+                .settle()
+                .0
+                .unwrap();
+            };
+
+            let parent_dir = work.join("parent");
+            init_hub(1, "parent", &parent_dir);
+
+            let moving_name = match case {
+                MoveCase::StandaloneHub => {
+                    let solo_dir = work.join("solo");
+                    init_hub(2, "solo", &solo_dir);
+                    "solo"
+                }
+                MoveCase::HubCommandOnHub | MoveCase::NodeCommandOnHub => {
+                    let child_dir = work.join("child");
+                    init_hub(2, "child", &child_dir);
+                    let leaf_req = Box::new(hub::SetupRequest {
+                        name: Some("leaf".parse().unwrap()),
+                        hub: Some("child".to_owned()),
+                        without_orbit: true,
+                        ..Default::default()
+                    });
+                    node::exec(
+                        &rt(3, Arc::new(LocalTree)),
+                        &World::origin(),
+                        node::Command::Init(leaf_req),
+                    )
+                    .settle()
+                    .0
+                    .unwrap();
+                    let reg_req = Box::new(hub::SetupRequest {
+                        path: Some(child_dir.display().to_string()),
+                        hub: Some("parent".to_owned()),
+                        without_orbit: true,
+                        ..Default::default()
+                    });
+                    node::exec(
+                        &rt(4, Arc::new(LocalTree)),
+                        &World::origin(),
+                        node::Command::Register(reg_req),
+                    )
+                    .settle()
+                    .0
+                    .unwrap();
+                    "child"
+                }
+                MoveCase::NodeCommandOnNode => {
+                    let node_req = Box::new(hub::SetupRequest {
+                        name: Some("worker".parse().unwrap()),
+                        hub: Some("parent".to_owned()),
+                        without_orbit: true,
+                        ..Default::default()
+                    });
+                    node::exec(
+                        &rt(2, Arc::new(LocalTree)),
+                        &World::origin(),
+                        node::Command::Init(node_req),
+                    )
+                    .settle()
+                    .0
+                    .unwrap();
+                    "worker"
+                }
+            };
+
+            // Prepare a competing Hub manifest + INDEX.md in a separate home, then
+            // move its files aside so the destination starts empty and the rival
+            // writer can publish them into `destination` mid-update.
+            let dest_dir = parent_dir.join("codebases").join("dest");
+            fs::create_dir_all(&dest_dir).unwrap();
+            let staging_rival = work.join("rival-source");
+            let rival_rt =
+                seeded_local_runtime(&rival_home, &user_home, &work, 99, Arc::new(LocalTree));
+            hub::exec(
+                &rival_rt,
+                &World::origin(),
+                hub::Command::Init(Box::new(hub::SetupRequest {
+                    name: Some("foreign".parse().unwrap()),
+                    path: Some(staging_rival.display().to_string()),
+                    without_orbit: true,
+                    ..Default::default()
+                })),
+            )
+            .settle()
+            .0
+            .unwrap();
+            let foreign_manifest_bytes =
+                fs::read(staging_rival.join("constellation.toml")).unwrap();
+            let foreign_index_bytes = fs::read(staging_rival.join("INDEX.md")).unwrap();
+
+            let canonical_dest = fs::canonicalize(&dest_dir).unwrap();
+            let target_manifest = canonical_dest.join("constellation.toml");
+            let target_index = canonical_dest.join("INDEX.md");
+
+            let parent_manifest_path = parent_dir.join("constellation.toml");
+            let parent_index_path = parent_dir.join("INDEX.md");
+            let parent_manifest_before = fs::read(&parent_manifest_path).unwrap();
+            let parent_index_before = fs::read(&parent_index_path).unwrap();
+            let rows_before = Store::open(&home)
+                .read()
+                .unwrap()
+                .workspaces()
+                .all()
+                .unwrap();
+
+            let manifest_for_hook = target_manifest.clone();
+            let index_for_hook = target_index.clone();
+            let manifest_bytes_for_hook = foreign_manifest_bytes.clone();
+            let index_bytes_for_hook = foreign_index_bytes.clone();
+            let (trigger_on_read, trigger_before_publish) = match window {
+                ArrivalWindow::Preflight => (Some(1), false),
+                ArrivalWindow::ApplyRead => (Some(3), false),
+                ArrivalWindow::LinkPublish => (None, true),
+            };
+            let race_tree = Arc::new(DestinationRaceTree {
+                target: target_manifest.clone(),
+                read_count: std::sync::atomic::AtomicUsize::new(0),
+                trigger_on_read,
+                trigger_before_publish,
+                inject: std::sync::Mutex::new(Some(Box::new(move || {
+                    fs::write(&manifest_for_hook, &manifest_bytes_for_hook).unwrap();
+                    fs::write(&index_for_hook, &index_bytes_for_hook).unwrap();
+                }))),
+            });
+
+            let err = run_path_update(&rt(50, race_tree), case, moving_name, &dest_dir, false)
+                .unwrap_err();
+            assert_eq!(err.code(), "id_conflict", "unexpected error: {err}");
+            assert_eq!(fs::read(&target_manifest).unwrap(), foreign_manifest_bytes);
+            assert_eq!(fs::read(&target_index).unwrap(), foreign_index_bytes);
+            assert!(stage_entries(&dest_dir).is_empty());
+            assert_eq!(
+                fs::read(&parent_manifest_path).unwrap(),
+                parent_manifest_before
+            );
+            assert_eq!(fs::read(&parent_index_path).unwrap(), parent_index_before);
+            let rows_after = Store::open(&home)
+                .read()
+                .unwrap()
+                .workspaces()
+                .all()
+                .unwrap();
+            assert_eq!(rows_after, rows_before);
+        }
+    }
+}
+
+#[test]
+fn path_only_hub_and_node_moves_into_empty_dirs_and_dry_run_still_work() {
+    for case in [
+        MoveCase::StandaloneHub,
+        MoveCase::HubCommandOnHub,
+        MoveCase::NodeCommandOnHub,
+        MoveCase::NodeCommandOnNode,
+    ] {
+        let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+        let home = temp.path().join("constellation");
+        let user_home = temp.path().join("user");
+        let work = temp.path().join("work");
+        fs::create_dir_all(&user_home).unwrap();
+        fs::create_dir_all(&work).unwrap();
+
+        let rt =
+            |seed: u8| seeded_local_runtime(&home, &user_home, &work, seed, Arc::new(LocalTree));
+        let init_hub = |seed: u8, name: &str, dir: &Path| {
+            hub::exec(
+                &rt(seed),
+                &World::origin(),
+                hub::Command::Init(Box::new(hub::SetupRequest {
+                    name: Some(name.parse().unwrap()),
+                    path: Some(dir.display().to_string()),
+                    without_orbit: true,
+                    ..Default::default()
+                })),
+            )
+            .settle()
+            .0
+            .unwrap();
+        };
+
+        let parent_dir = work.join("parent");
+        init_hub(1, "parent", &parent_dir);
+
+        let (moving_name, expected_is_hub, has_parent) = match case {
+            MoveCase::StandaloneHub => {
+                let solo_dir = work.join("solo");
+                init_hub(2, "solo", &solo_dir);
+                ("solo", true, false)
+            }
+            MoveCase::HubCommandOnHub | MoveCase::NodeCommandOnHub => {
+                let child_dir = work.join("child");
+                init_hub(2, "child", &child_dir);
+                node::exec(
+                    &rt(3),
+                    &World::origin(),
+                    node::Command::Register(Box::new(hub::SetupRequest {
+                        path: Some(child_dir.display().to_string()),
+                        hub: Some("parent".to_owned()),
+                        without_orbit: true,
+                        ..Default::default()
+                    })),
+                )
+                .settle()
+                .0
+                .unwrap();
+                ("child", true, true)
+            }
+            MoveCase::NodeCommandOnNode => {
+                node::exec(
+                    &rt(2),
+                    &World::origin(),
+                    node::Command::Init(Box::new(hub::SetupRequest {
+                        name: Some("worker".parse().unwrap()),
+                        hub: Some("parent".to_owned()),
+                        without_orbit: true,
+                        ..Default::default()
+                    })),
+                )
+                .settle()
+                .0
+                .unwrap();
+                ("worker", false, true)
+            }
+        };
+
+        let dest_dir = parent_dir.join("codebases").join("moved");
+        fs::create_dir_all(&dest_dir).unwrap();
+        let parent_manifest_before = fs::read(parent_dir.join("constellation.toml")).unwrap();
+        let rows_before = Store::open(&home)
+            .read()
+            .unwrap()
+            .workspaces()
+            .all()
+            .unwrap();
+
+        let dry = run_path_update(&rt(10), case, moving_name, &dest_dir, true).unwrap();
+        assert!(dry.dry_run);
+        assert!(dry.files.iter().any(|file| {
+            file.path
+                == fs::canonicalize(&dest_dir)
+                    .unwrap()
+                    .join("constellation.toml")
+                && file.change == hub::FileChange::WouldCreate
+        }));
+        assert!(!dest_dir.join("constellation.toml").exists());
+        assert_eq!(
+            fs::read(parent_dir.join("constellation.toml")).unwrap(),
+            parent_manifest_before
+        );
+        assert_eq!(
+            Store::open(&home)
+                .read()
+                .unwrap()
+                .workspaces()
+                .all()
+                .unwrap(),
+            rows_before
+        );
+
+        let applied = run_path_update(&rt(11), case, moving_name, &dest_dir, false).unwrap();
+        assert!(!applied.dry_run);
+        let written = fs::read_to_string(dest_dir.join("constellation.toml")).unwrap();
+        assert!(written.contains(applied.id.as_str()), "{written}");
+        assert_eq!(written.contains("[hub]"), expected_is_hub, "{written}");
+        assert!(stage_entries(&dest_dir).is_empty());
+        if has_parent {
+            assert!(
+                fs::read_to_string(parent_dir.join("constellation.toml"))
+                    .unwrap()
+                    .contains("path = \"codebases/moved\"")
+            );
+        }
+    }
+}
+
+#[test]
+fn path_only_hub_move_dry_run_and_non_manifest_late_arrival_refuse_without_overwrite() {
+    for dry_run_read in [Some(1), Some(2)] {
+        let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+        let home = temp.path().join("constellation");
+        let user_home = temp.path().join("user");
+        let work = temp.path().join("work");
+        let rival_home = temp.path().join("rival-home");
+        fs::create_dir_all(&user_home).unwrap();
+        fs::create_dir_all(&work).unwrap();
+
+        let rt = |seed: u8, tree_port: Arc<dyn FileTree>| {
+            seeded_local_runtime(&home, &user_home, &work, seed, tree_port)
+        };
+        let hub_dir = work.join("workshop");
+        hub::exec(
+            &rt(1, Arc::new(LocalTree)),
+            &World::origin(),
+            hub::Command::Init(Box::new(hub::SetupRequest {
+                name: Some("workshop".parse().unwrap()),
+                path: Some(hub_dir.display().to_string()),
+                without_orbit: true,
+                ..Default::default()
+            })),
+        )
+        .settle()
+        .0
+        .unwrap();
+
+        let rival_dir = work.join("rival");
+        let rival_rt =
+            seeded_local_runtime(&rival_home, &user_home, &work, 99, Arc::new(LocalTree));
+        hub::exec(
+            &rival_rt,
+            &World::origin(),
+            hub::Command::Init(Box::new(hub::SetupRequest {
+                name: Some("foreign".parse().unwrap()),
+                path: Some(rival_dir.display().to_string()),
+                without_orbit: true,
+                ..Default::default()
+            })),
+        )
+        .settle()
+        .0
+        .unwrap();
+        let foreign_bytes = fs::read(rival_dir.join("constellation.toml")).unwrap();
+
+        let dest_dir = work.join("dest");
+        fs::create_dir_all(&dest_dir).unwrap();
+        let target_manifest = fs::canonicalize(&dest_dir)
+            .unwrap()
+            .join("constellation.toml");
+        let manifest_for_hook = target_manifest.clone();
+        let bytes_for_hook = foreign_bytes.clone();
+        let race_tree = Arc::new(DestinationRaceTree {
+            target: target_manifest.clone(),
+            read_count: std::sync::atomic::AtomicUsize::new(0),
+            trigger_on_read: dry_run_read,
+            trigger_before_publish: false,
+            inject: std::sync::Mutex::new(Some(Box::new(move || {
+                fs::write(&manifest_for_hook, &bytes_for_hook).unwrap();
+            }))),
+        });
+        let err = run_path_update(
+            &rt(2, race_tree),
+            MoveCase::StandaloneHub,
+            "workshop",
+            &dest_dir,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "id_conflict", "dry_run err: {err}");
+        assert_eq!(fs::read(&target_manifest).unwrap(), foreign_bytes);
+    }
+
+    // Late arrival of an unreadable/malformed file at link-publish time is also left untouched.
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let home = temp.path().join("constellation");
+    let user_home = temp.path().join("user");
+    let work = temp.path().join("work");
+    fs::create_dir_all(&user_home).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    let rt = |seed: u8, tree_port: Arc<dyn FileTree>| {
+        seeded_local_runtime(&home, &user_home, &work, seed, tree_port)
+    };
+    hub::exec(
+        &rt(1, Arc::new(LocalTree)),
+        &World::origin(),
+        hub::Command::Init(Box::new(hub::SetupRequest {
+            name: Some("workshop".parse().unwrap()),
+            path: Some(work.join("workshop").display().to_string()),
+            without_orbit: true,
+            ..Default::default()
+        })),
+    )
+    .settle()
+    .0
+    .unwrap();
+    let dest_dir = work.join("dest");
+    fs::create_dir_all(&dest_dir).unwrap();
+    let target_manifest = fs::canonicalize(&dest_dir)
+        .unwrap()
+        .join("constellation.toml");
+    let manifest_for_hook = target_manifest.clone();
+    let stray_bytes = b"not a valid toml manifest [".to_vec();
+    let stray_for_hook = stray_bytes.clone();
+    let race_tree = Arc::new(DestinationRaceTree {
+        target: target_manifest.clone(),
+        read_count: std::sync::atomic::AtomicUsize::new(0),
+        trigger_on_read: None,
+        trigger_before_publish: true,
+        inject: std::sync::Mutex::new(Some(Box::new(move || {
+            fs::write(&manifest_for_hook, &stray_for_hook).unwrap();
+        }))),
+    });
+    let err = run_path_update(
+        &rt(2, race_tree),
+        MoveCase::StandaloneHub,
+        "workshop",
+        &dest_dir,
+        false,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "manifest_invalid", "stray err: {err}");
+    assert_eq!(fs::read(&target_manifest).unwrap(), stray_bytes);
+    assert!(stage_entries(&dest_dir).is_empty());
 }

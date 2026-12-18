@@ -406,9 +406,17 @@ fn write_files(
     let mut files = Vec::new();
     let row = &plan.row;
 
-    let (mut own, missing_at_destination) = match file::read(host, &row.path)? {
-        Some(found) if found.workspace.id == row.id => (found, false),
-        Some(_) | None => {
+    let (mut own, missing_at_destination, was_missing) = match file::read(host, &row.path)? {
+        Some(found) if found.workspace.id == row.id => (found, false, false),
+        Some(found) => {
+            return Err(Error::IdConflict {
+                hub: row.name.to_string(),
+                path: row.path.clone(),
+                expected: row.id.clone(),
+                found: found.workspace.id,
+            });
+        }
+        None => {
             let mut found = hub_manifest_unchecked(host, book, old)?;
             if !plan.is_hub {
                 found.hub = None;
@@ -416,7 +424,7 @@ fn write_files(
             // Only a path move targets a new destination whose manifest is missing;
             // an absent checkout on an unchanged path must not create or write one
             // when the node's own manifest fields did not change.
-            (found, row.path != old.path)
+            (found, row.path != old.path, true)
         }
     };
     let before = own.clone();
@@ -433,17 +441,22 @@ fn write_files(
             tools: plan.tools.clone(),
         });
     }
+    let write_own = missing_at_destination || own != before;
     if plan.is_hub {
-        files.extend(file::write_hub(
-            host,
-            &row.path,
-            &own,
-            file::HubWrite::Changed(missing_at_destination || own != before),
-            dry_run,
-        )?);
-    } else if missing_at_destination || own != before {
+        let trigger = if write_own && was_missing {
+            file::HubWrite::CreateMissing
+        } else {
+            file::HubWrite::Changed(write_own)
+        };
+        files.extend(file::write_hub(host, &row.path, &own, trigger, dry_run)?);
+    } else if write_own {
         file::check_credentials(&own)?;
-        files.push(file::write(host, &row.path, &own, dry_run)?);
+        let report = if was_missing {
+            file::create(host, &row.path, &own, dry_run)?
+        } else {
+            file::write(host, &row.path, &own, dry_run)?
+        };
+        files.push(report);
     }
 
     // The Hub it leaves.
