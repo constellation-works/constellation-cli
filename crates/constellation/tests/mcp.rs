@@ -172,7 +172,6 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
         .filter(|(path, cmd)| {
             path != "constellation"
                 && path != "constellation mcp"
-                && path != "constellation completions"
                 && cmd.get_subcommands().next().is_none()
         })
         .map(|(path, cmd)| {
@@ -192,6 +191,31 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
         })
         .collect();
     assert_eq!(advertised, declared);
+}
+
+#[test]
+fn completions_match_cli_and_reject_invalid_shells() {
+    let fx = Fixture::new();
+    let mut session = Session::start(&fx);
+    let tools = session.tools();
+    let tool = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "completions")
+        .unwrap();
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+    for shell in ["bash", "zsh", "fish"] {
+        let result = structured(&session.call("completions", &json!({"shell": shell})));
+        let output = fx.ok(&["completions", shell]);
+        assert_eq!(result["script"].as_str().unwrap().as_bytes(), output.stdout);
+    }
+    let reply = session.call("completions", &json!({"shell": "invalid"}));
+    assert!(
+        reply.get("error").is_some() || reply["isError"] == true,
+        "{reply}"
+    );
+    session.close();
 }
 
 #[test]
