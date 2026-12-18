@@ -51,9 +51,12 @@ the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
 matches the filename; `created_date` stays as first written and
 `updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
 and `next` step. Run `make feature-board` after changing either field.
-Each numbered document ends with a **Task References** list of the task IDs it
-cites. Cite each task ID as plain text with a verb phrase describing what the
-task did.
+Each numbered document ends with a **Task References** list. Cite completed
+work with a public issue or pull request reference (for example, `#123`),
+followed by a verb phrase describing the work. Private tracker IDs, including
+IDs in the `ORB-<number>` form, are internal and must not appear in published
+design docs. While a public reference is unavailable, keep the template
+placeholder in a draft and replace it before accepting the doc.
 
 ## 3. What earns a decision entry
 
@@ -84,7 +87,7 @@ moved while the decision stands.
 
 ## 4. Links and ids
 
-Link to repository files with relative paths. Cite task IDs as plain text with
-a verb phrase describing what each task did; leave live status in the tracker.
-Cite public issues and pull requests with a phrase describing the change. Use
-placeholders in examples and help text.
+Link to repository files with relative paths. In published design docs, cite
+work with public issue or pull request references and a phrase describing the
+change; do not include private tracker IDs. Use placeholders in examples and
+help text.
