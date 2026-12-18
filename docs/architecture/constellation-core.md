@@ -80,7 +80,7 @@ app/                 Defines one app per subject; imports composition, host and 
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
     install.rs       resolve, download, verify, unpack, run once, receipt, link, record
     upgrade.rs       one tool or --all, a plan unless confirmed
-    uninstall.rs     link, tools/<tool>, row; never a tool's own data
+    uninstall.rs     completions, managed link, tools/<tool>, row; never a tool's own data
     rule/            recipes (compiled in), owners of external programs, version parsing
   catalog/
     mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status
