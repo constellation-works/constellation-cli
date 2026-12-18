@@ -63,11 +63,20 @@ pub(crate) fn inspect(ctx: &Ctx<'_>) -> Result<(HomeStatus, Vec<Next>), Error> {
     let bin_on_path = super::bin_on_path(host);
     let mut next = Vec::new();
     match state {
-        HomeState::Absent => next.push(Next::new(
-            Rank::Home,
-            machine.command("init"),
-            format!("there is no home directory at {}", home.display()),
-        )),
+        HomeState::Absent => {
+            let why = match host.tree().entry(home)? {
+                Entry::Missing => {
+                    format!("there is no home directory at {}", home.display())
+                }
+                Entry::File { .. } | Entry::Dir | Entry::Link { .. } | Entry::Other => {
+                    format!(
+                        "the home directory at {} needs initialization",
+                        home.display()
+                    )
+                }
+            };
+            next.push(Next::new(Rank::Home, machine.command("init"), why));
+        }
         HomeState::Incomplete => {
             next.push(Next::new(
                 Rank::Home,

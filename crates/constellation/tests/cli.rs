@@ -83,6 +83,75 @@ fn status_reports_a_new_data_directory_in_every_mode_and_creates_nothing() {
 }
 
 #[test]
+fn status_distinguishes_an_existing_uninitialized_root_from_a_missing_one() {
+    // A missing root reports the missing directory; an existing directory
+    // without a registry reports that it needs initialization. Both read
+    // through the built binary and write nothing (STD-01 R31).
+    let fx = Fixture::new();
+
+    let missing = fx.elsewhere("missing-root");
+    let missing_arg = missing.to_str().unwrap();
+    assert!(!missing.exists());
+    let text = support::text(&fx.ok(&["--root", missing_arg, "status"]).stdout);
+    assert!(
+        text.contains(&format!("there is no home directory at {missing_arg}")),
+        "{text}"
+    );
+    let document = json(&fx.ok(&["--root", missing_arg, "status", "--json"]).stdout);
+    assert_eq!(document["home"]["state"], "absent");
+    assert!(
+        document["next"][0]["command"]
+            .as_str()
+            .unwrap()
+            .contains("init"),
+        "{document}"
+    );
+    assert_eq!(
+        document["next"][0]["why"],
+        format!("there is no home directory at {missing_arg}"),
+        "{document}"
+    );
+    assert!(!missing.exists(), "status created the missing root");
+
+    let root = fx.root();
+    std::fs::create_dir_all(&root).unwrap();
+    support::make_private(&root);
+    assert!(!root.join("registry.db").exists());
+    let before = support::state_of(&root);
+    let root_text = root.to_str().unwrap();
+
+    let text = support::text(&fx.ok(&["status"]).stdout);
+    assert!(text.contains("constellation init"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "the home directory at {root_text} needs initialization"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("there is no home directory"), "{text}");
+
+    let document = json(&fx.ok(&["status", "--json"]).stdout);
+    assert_eq!(document["home"]["path"], root_text);
+    assert_eq!(document["home"]["state"], "absent");
+    assert_eq!(document["next"][0]["command"], "constellation init");
+    assert_eq!(
+        document["next"][0]["why"],
+        format!("the home directory at {root_text} needs initialization"),
+        "{document}"
+    );
+
+    assert_eq!(
+        support::state_of(&root),
+        before,
+        "status changed the existing root"
+    );
+    assert!(
+        !root.join("registry.db").exists(),
+        "status created a registry"
+    );
+}
+
+#[test]
 fn global_flags_parse_before_and_after_the_subcommand() {
     // STD-01 R4: --root and --format are accepted on either side of the
     // subcommand, and each takes effect wherever it is written.
