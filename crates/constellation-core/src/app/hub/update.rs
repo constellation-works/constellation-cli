@@ -413,7 +413,10 @@ fn write_files(
             if !plan.is_hub {
                 found.hub = None;
             }
-            (found, true)
+            // Only a path move targets a new destination whose manifest is missing;
+            // an absent checkout on an unchanged path must not create or write one
+            // when the node's own manifest fields did not change.
+            (found, row.path != old.path)
         }
     };
     let before = own.clone();

@@ -3268,6 +3268,69 @@ fn node_update_path_only_creates_identity_and_dry_run_is_read_only() {
 }
 
 #[test]
+fn node_update_branch_only_with_missing_checkout_updates_parent_and_registry() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["node", "init", "node", "--hub", "parent", "--without-orbit"]);
+    let checkout = world.path("parent/codebases/node");
+    let parent_dir = world.path("parent").canonicalize().unwrap();
+    let parent_manifest = parent_dir.join("constellation.toml");
+    let own_manifest = parent_dir.join("codebases/node/constellation.toml");
+    fs::remove_dir_all(&checkout).unwrap();
+
+    let before_files = tree(&world.path("parent"));
+    let before_registry = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .collect::<Vec<_>>();
+
+    let dry = world.ok(&["node", "update", "node", "--branch", "release", "--dry-run"]);
+    assert!(
+        dry["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["field"] == "branch" && change["new"] == "release"),
+        "{dry}"
+    );
+    let dry_files = dry["files"].as_array().unwrap();
+    assert!(
+        dry_files.iter().any(|file| {
+            file["path"] == parent_manifest.to_str().unwrap() && file["change"] == "replaced"
+        }),
+        "{dry}"
+    );
+    assert!(
+        !dry_files.iter().any(|file| {
+            file["path"] == own_manifest.to_str().unwrap() || file["change"] == "would create"
+        }),
+        "{dry}"
+    );
+    assert!(!checkout.exists());
+    assert_eq!(tree(&world.path("parent")), before_files);
+    assert_eq!(
+        support::state_of(&world.fx.root())
+            .into_iter()
+            .filter(|(name, _, _)| name.starts_with("registry.db"))
+            .collect::<Vec<_>>(),
+        before_registry
+    );
+
+    let applied = world.ok(&["node", "update", "node", "--branch", "release"]);
+    assert!(
+        !applied["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| file["path"] == own_manifest.to_str().unwrap()),
+        "{applied}"
+    );
+    assert!(!checkout.exists());
+    assert!(read(&parent_manifest).contains("branch = \"release\""));
+    assert_eq!(world.ok(&["node", "show", "node"])["branch"], "release");
+}
+
+#[test]
 fn node_update_path_only_refuses_credentials_in_its_manifest() {
     let world = World::new();
     world.ok(&["hub", "init", "parent", "--without-orbit"]);
