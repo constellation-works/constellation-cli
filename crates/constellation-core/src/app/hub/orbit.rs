@@ -43,7 +43,7 @@ impl Orbit {
         host: &Host,
         snapshot: &constellation_store::Snapshot,
     ) -> Result<Self, cw_base::Error> {
-        let root = crate::app::plugin::orbit::orbit_root(host).map_err(cw_base::Error::from)?;
+        let root = crate::app::tool::orbit_root(host).map_err(cw_base::Error::from)?;
         let status =
             tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
         let scope = host.machine().scoped().then(|| root.clone()).flatten();
@@ -145,7 +145,7 @@ pub(super) fn command(host: &Host, args: &str) -> String {
     let scope = host
         .machine()
         .scoped()
-        .then(|| crate::app::plugin::orbit::scoped_root(host));
+        .then(|| crate::app::tool::scoped_root(host));
     scoped_command(scope.as_deref(), args)
 }
 

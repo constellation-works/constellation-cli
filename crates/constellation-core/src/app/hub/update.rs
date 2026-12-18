@@ -266,7 +266,7 @@ pub(crate) fn update(
             .iter()
             .any(|entry| entry.tool == Tool::Orbit && entry.state == StepState::Pending)
     {
-        let root = crate::app::plugin::orbit::orbit_root(host).map_err(cw_base::Error::from)?;
+        let root = crate::app::tool::orbit_root(host).map_err(cw_base::Error::from)?;
         let scope = host.machine().scoped().then_some(root.as_deref()).flatten();
         orbit::scoped_command(scope, "workspace init --mcp")
     } else {

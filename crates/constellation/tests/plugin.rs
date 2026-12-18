@@ -421,6 +421,18 @@ fn a_scoped_install_refuses_an_orbit_root_outside_the_scope_before_any_orbit_cal
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let error = json(&output.stderr);
+    assert_eq!(
+        error["error"],
+        format!(
+            "ORBIT_ROOT {} is outside the scope {}: a scoped run changes nothing outside it",
+            outside
+                .components()
+                .collect::<std::path::PathBuf>()
+                .display(),
+            fx.root().display()
+        )
+    );
     assert_eq!(fx.all_orbit_calls(&state), before, "orbit was called");
     assert!(!fx.root().join("staging/acme").exists());
 }
@@ -500,9 +512,15 @@ fn a_scoped_orbit_root_link_to_an_inside_directory_is_refused_in_every_spelling(
         assert!(!output.status.success(), "{case}");
         let error = json(&output.stderr);
         assert_eq!(error["code"], "plugin_orbit_root_linked", "{case}");
-        let message = error["error"].as_str().unwrap_or_default();
-        assert!(message.contains("real directory"), "{case}: {message}");
-        assert!(!message.contains("is outside"), "{case}: {message}");
+        assert_eq!(
+            error["error"],
+            format!(
+                "the Orbit root {} is a link, even if it leads inside the scope {}: set ORBIT_ROOT to a real directory inside the scope, or replace the link with one",
+                link.display(),
+                fx.root().display()
+            ),
+            "{case}"
+        );
         assert_eq!(
             fx.all_orbit_calls(&state),
             before,

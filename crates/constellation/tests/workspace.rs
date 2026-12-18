@@ -2734,6 +2734,20 @@ fn scoped_update_validates_the_pending_orbit_registry() {
                     "plugin_orbit_outside_scope"
                 };
                 assert_eq!(error["code"], code, "{error}");
+                let message = if case == "linked" {
+                    format!(
+                        "the Orbit root {} is a link, even if it leads inside the scope {}: set ORBIT_ROOT to a real directory inside the scope, or replace the link with one",
+                        registry.display(),
+                        scope.display()
+                    )
+                } else {
+                    format!(
+                        "ORBIT_ROOT {} is outside the scope {}: a scoped run changes nothing outside it",
+                        registry.display(),
+                        scope.display()
+                    )
+                };
+                assert_eq!(error["error"], message, "{error}");
                 assert!(
                     !error.to_string().contains("workspace init --mcp"),
                     "{error}"

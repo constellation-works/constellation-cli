@@ -76,7 +76,7 @@ app/                 Defines one app per subject; imports composition, host and 
     inspect.rs       the home directory's state and its next steps, for status
     skill.rs         the guide skill's files, compiled in
   tool/
-    mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status
+    mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status; scoped Orbit root resolution for hub and plugin
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
     install.rs       resolve, download, verify, unpack, run once, receipt, link, record
     upgrade.rs       one tool or --all, a plan unless confirmed
