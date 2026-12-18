@@ -336,6 +336,13 @@ fn check(
         Some(hub) => Some(hub_manifest(host, &book, hub)?),
         None => None,
     };
+    // Whether the Hub manifest came from disk: a synthesized manifest is
+    // built entirely from registry rows, so an entry in it must report a
+    // registry source, not a Hub-manifest one.
+    let hub_manifest_from_disk = match &hub {
+        Some(hub) => read_hub_manifest_unchecked(host, hub)?.is_some(),
+        None => false,
+    };
     if let Some(hub) = &hub
         && hub.path == path
     {
@@ -344,7 +351,7 @@ fn check(
         });
     }
 
-    let found = match how {
+    let mut found = match how {
         How::Register => Some(identity::find(
             host,
             ctx.now(),
@@ -355,6 +362,13 @@ fn check(
         )?),
         How::Init => None,
     };
+    if !hub_manifest_from_disk
+        && let Some(candidate) = found.as_mut()
+        && candidate.own.is_none()
+        && candidate.source == IdSource::HubManifest
+    {
+        candidate.source = IdSource::Registry;
+    }
     // A new `init` has no file yet (the target must be empty); one that
     // resumes a row reads its file after the role checks below.
     let mut own = found.as_ref().and_then(|found| found.own.clone());

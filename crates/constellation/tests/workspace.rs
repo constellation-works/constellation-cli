@@ -3553,3 +3553,84 @@ fn node_remove_of_a_nested_hub_drops_membership_and_keeps_the_hub() {
         "the nested Hub's files stay"
     );
 }
+
+#[test]
+fn node_register_reports_registry_when_both_manifests_are_missing() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    let adopted = world.path("workshop/codebases/adopted");
+    fs::create_dir_all(&adopted).unwrap();
+    let first = world.ok(&[
+        "node",
+        "register",
+        adopted.to_str().unwrap(),
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let id = first["id"].as_str().unwrap().to_owned();
+    let hub_manifest = world.path("workshop/constellation.toml");
+    let own_manifest = adopted.join("constellation.toml");
+    assert!(hub_manifest.exists(), "the Hub manifest exists");
+    assert!(own_manifest.exists(), "the node manifest exists");
+
+    // Both manifests missing: the registry still holds the node, so the
+    // re-registration keeps the id, rebuilds both files and reports the
+    // registry as the identity source.
+    fs::remove_file(&own_manifest).unwrap();
+    fs::remove_file(&hub_manifest).unwrap();
+    let rebuilt = world.ok(&[
+        "node",
+        "register",
+        adopted.to_str().unwrap(),
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    assert_eq!(rebuilt["id"].as_str().unwrap(), id, "{rebuilt}");
+    assert_eq!(
+        rebuilt["id_source"].as_str().unwrap(),
+        "registry",
+        "{rebuilt}"
+    );
+    assert!(hub_manifest.exists(), "the Hub manifest was rebuilt");
+    assert!(own_manifest.exists(), "the node manifest was rebuilt");
+
+    // On-disk Hub entry only: the node file is missing but the Hub manifest
+    // still lists it, so the source is the Hub manifest.
+    fs::remove_file(&own_manifest).unwrap();
+    let from_hub = world.ok(&[
+        "node",
+        "register",
+        adopted.to_str().unwrap(),
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    assert_eq!(from_hub["id"].as_str().unwrap(), id, "{from_hub}");
+    assert_eq!(
+        from_hub["id_source"].as_str().unwrap(),
+        "hub manifest",
+        "{from_hub}"
+    );
+    assert!(own_manifest.exists(), "the node manifest was rebuilt");
+
+    // On-disk node identity only: the Hub manifest is missing but the node
+    // file still holds the id, so the source is the node manifest.
+    fs::remove_file(&hub_manifest).unwrap();
+    let from_own = world.ok(&[
+        "node",
+        "register",
+        adopted.to_str().unwrap(),
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    assert_eq!(from_own["id"].as_str().unwrap(), id, "{from_own}");
+    assert_eq!(
+        from_own["id_source"].as_str().unwrap(),
+        "constellation.toml",
+        "{from_own}"
+    );
+    assert!(hub_manifest.exists(), "the Hub manifest was rebuilt");
+}
