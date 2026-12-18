@@ -38,11 +38,11 @@ related_artifacts: []
 
 | Concern | File | Task |
 |---------|------|------|
-| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <task ID and verb phrase describing the work> |
+| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <public issue or PR reference> — <verb phrase describing the work> |
 
 ## Task References
 
-- <task ID> — <verb phrase describing what the task did>
+- <public issue or PR reference> — <verb phrase describing the work>
 
-> List the task IDs cited above in plain text with a verb phrase describing
-> what each task did.
+> Use a public issue or pull request reference followed by a verb phrase.
+> Private tracker IDs are internal; replace placeholders before publication.
