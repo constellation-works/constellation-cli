@@ -25,6 +25,16 @@ pub(super) enum IndexMissing {
     Leave,
 }
 
+/// How [`write_with`] handles an existing manifest at `dir`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WriteMode {
+    /// Rewrite `constellation.toml` when its bytes differ.
+    Replace,
+    /// Publish a missing `constellation.toml` without replacing an
+    /// intervening writer.
+    CreateMissing,
+}
+
 /// The trigger for writing a Hub's manifest and syncing its index.
 #[derive(Clone, Copy)]
 pub(super) enum HubWrite<'a> {
@@ -34,6 +44,9 @@ pub(super) enum HubWrite<'a> {
     ChangedOrMissing(&'a Manifest),
     /// Remove and own-Hub update write only on their caller's condition.
     Changed(bool),
+    /// Publish a missing destination manifest without replacing an
+    /// intervening writer, then sync the index if present.
+    CreateMissing,
 }
 
 /// Identity and location used to construct a Hub's node entry.
@@ -184,6 +197,60 @@ pub(super) fn write(
     Ok(FileReport { path, change })
 }
 
+/// Publish a missing `constellation.toml` in `dir` without replacing an
+/// intervening writer.
+pub(super) fn create(
+    host: &Host,
+    dir: &Path,
+    found: &Manifest,
+    dry_run: bool,
+) -> Result<FileReport, Error> {
+    let path = dir.join(MANIFEST_FILE);
+    let text = manifest::render_manifest(found);
+    let change = if dry_run {
+        match host.tree().read_shared(&path, MANIFEST_LIMIT)? {
+            None => FileChange::WouldCreate,
+            Some(held) if held == text.as_bytes() => FileChange::Unchanged,
+            Some(held) => {
+                let existing = manifest::parse_manifest(&path, &held)?;
+                return Err(conflicting_manifest(dir, found, Some(existing)));
+            }
+        }
+    } else {
+        let journal = host.machine().staging_dir().join("template-files");
+        match host
+            .tree()
+            .create_shared(&path, text.as_bytes(), false, &journal)?
+        {
+            Change::Created => FileChange::Created,
+            Change::Unchanged => FileChange::Unchanged,
+            Change::Kept => {
+                let existing = read(host, dir)?;
+                return Err(conflicting_manifest(dir, found, existing));
+            }
+            Change::Replaced => FileChange::Replaced,
+            Change::Removed => FileChange::Unchanged,
+        }
+    };
+    Ok(FileReport { path, change })
+}
+
+/// Translate an existing manifest observed instead of an absent destination
+/// into a conflict error without overwriting it.
+fn conflicting_manifest(dir: &Path, expected: &Manifest, observed: Option<Manifest>) -> Error {
+    match observed {
+        Some(existing) if existing.workspace.id != expected.workspace.id => Error::IdConflict {
+            hub: expected.workspace.name.to_string(),
+            path: dir.to_path_buf(),
+            expected: expected.workspace.id.clone(),
+            found: existing.workspace.id,
+        },
+        Some(_) | None => Error::DestinationOccupied {
+            path: dir.join(MANIFEST_FILE),
+        },
+    }
+}
+
 /// `change` as a file report's change.
 pub(super) fn file_change(change: Change) -> FileChange {
     match change {
@@ -217,19 +284,30 @@ pub(super) fn write_hub(
     after: &Manifest,
     trigger: HubWrite<'_>,
     dry_run: bool,
-) -> Result<Vec<FileReport>, cw_base::Error> {
+) -> Result<Vec<FileReport>, Error> {
     check_credentials(after)?;
-    let (write, sync, missing) = match trigger {
-        HubWrite::Sync { write, missing } => (write, true, missing),
+    let (mode, sync, missing) = match trigger {
+        HubWrite::Sync { write, missing } => (write.then_some(WriteMode::Replace), true, missing),
         HubWrite::ChangedOrMissing(before) => {
             let changed = after != before || read(host, dir)?.is_none();
-            (changed, changed, IndexMissing::Leave)
+            (
+                changed.then_some(WriteMode::Replace),
+                changed,
+                IndexMissing::Leave,
+            )
         }
-        HubWrite::Changed(changed) => (changed, changed, IndexMissing::Leave),
+        HubWrite::Changed(changed) => (
+            changed.then_some(WriteMode::Replace),
+            changed,
+            IndexMissing::Leave,
+        ),
+        HubWrite::CreateMissing => (Some(WriteMode::CreateMissing), true, IndexMissing::Leave),
     };
     let mut files = Vec::new();
-    if write {
-        files.push(self::write(host, dir, after, dry_run)?);
+    match mode {
+        Some(WriteMode::Replace) => files.push(self::write(host, dir, after, dry_run)?),
+        Some(WriteMode::CreateMissing) => files.push(self::create(host, dir, after, dry_run)?),
+        None => {}
     }
     if sync && let Some(index) = sync_index(host, dir, after, missing, dry_run)? {
         files.push(index);

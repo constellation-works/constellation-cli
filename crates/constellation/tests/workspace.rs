@@ -3546,6 +3546,73 @@ fn node_update_moves_a_clean_manifest_to_an_empty_path() {
     );
 }
 
+#[test]
+fn hub_and_node_path_only_update_refuses_foreign_manifest_at_destination() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["hub", "init", "child", "--without-orbit"]);
+    let child_dir = world.path("child");
+    world.ok(&[
+        "node",
+        "register",
+        child_dir.to_str().unwrap(),
+        "--hub",
+        "parent",
+        "--without-orbit",
+    ]);
+    world.ok(&[
+        "node",
+        "init",
+        "worker",
+        "--hub",
+        "parent",
+        "--without-orbit",
+    ]);
+
+    let foreign_world = World::new();
+    foreign_world.ok(&["hub", "init", "foreign", "--without-orbit"]);
+    let foreign_dir = world.path("parent/codebases/foreign");
+    fs::create_dir_all(&foreign_dir).unwrap();
+    fs::copy(
+        foreign_world.path("foreign/constellation.toml"),
+        foreign_dir.join("constellation.toml"),
+    )
+    .unwrap();
+    fs::copy(
+        foreign_world.path("foreign/INDEX.md"),
+        foreign_dir.join("INDEX.md"),
+    )
+    .unwrap();
+    let foreign_before = tree(&foreign_dir);
+    let parent_before = tree(&world.path("parent"));
+    let registry_before = support::state_of(&world.fx.root())
+        .into_iter()
+        .filter(|(name, _, _)| name.starts_with("registry.db"))
+        .collect::<Vec<_>>();
+
+    let dest = foreign_dir.to_str().unwrap();
+    for args in [
+        vec!["hub", "update", "child", "--path", dest, "--dry-run"],
+        vec!["hub", "update", "child", "--path", dest],
+        vec!["node", "update", "child", "--path", dest, "--dry-run"],
+        vec!["node", "update", "child", "--path", dest],
+        vec!["node", "update", "worker", "--path", dest, "--dry-run"],
+        vec!["node", "update", "worker", "--path", dest],
+    ] {
+        assert_eq!(world.fails(&args), "id_conflict", "{args:?}");
+        assert_eq!(tree(&foreign_dir), foreign_before, "{args:?}");
+        assert_eq!(tree(&world.path("parent")), parent_before, "{args:?}");
+        assert_eq!(
+            support::state_of(&world.fx.root())
+                .into_iter()
+                .filter(|(name, _, _)| name.starts_with("registry.db"))
+                .collect::<Vec<_>>(),
+            registry_before,
+            "{args:?}"
+        );
+    }
+}
+
 /// The `old` value of the report's `remote` change, when it has one.
 fn remote_change_old(report: &serde_json::Value) -> Option<String> {
     report["changes"]
