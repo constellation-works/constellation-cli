@@ -2,7 +2,7 @@
 type: guide
 summary: Prepare the public repository and release the Constellation CLI on GitHub and npm.
 created_date: 2026-12-13
-updated_date: 2026-12-13
+updated_date: 2026-12-17
 ---
 
 # Releasing the Constellation CLI
@@ -26,13 +26,19 @@ updated_date: 2026-12-13
 
 Prepare one stable version in Cargo.toml, Cargo.lock, npm/package.json, README.md and
 [CHANGELOG.md](CHANGELOG.md). Merge the preparation PR and wait for all checks on the merged commit.
-Only the release owner should push the corresponding `vX.Y.Z` tag on that commit.
+Before pushing the tag, the release owner must check the target version's notes on that commit with
+`bash scripts/check-release-notes.sh X.Y.Z` (replace `X.Y.Z` with the stable version). This check
+needs only `CHANGELOG.md`; it names a missing, empty or over-limit section without requiring a tag
+or release artifacts. Only the release owner should push the corresponding `vX.Y.Z` tag after this
+check passes.
 
 On a public tag push, [release.yml](.github/workflows/release.yml) reruns CI, builds native
 macOS and glibc Linux executables for arm64 and x64 and drives each through the packed npm wrapper.
 It verifies tag ancestry, versions and four SHA-256 sidecars, then publishes the tagged version's
 [CHANGELOG.md](CHANGELOG.md) section as the release notes. The section must exist, be non-empty
-and stay under 125,000 characters; the release check fails before tagging otherwise.
+and stay under 125,000 characters. `check-release.sh` repeats this validation in the post-tag
+release and npm workflows, alongside their tag, ancestry and artifact checks; it cannot serve as
+the pre-tag check because those checks require the tag and release artifacts.
 The sidecars detect corruption. They share the release's trust boundary and provide no independent signature.
 Do not move tags or replace published binaries. Correct a bad release with a new version.
 
