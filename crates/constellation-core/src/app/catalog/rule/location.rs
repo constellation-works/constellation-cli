@@ -27,24 +27,27 @@ pub fn catalog_store(home: &Path, name: &CatalogName) -> PathBuf {
 /// The address as Git takes it: a leading `git+` dropped.
 #[must_use]
 pub fn git_url(address: &str) -> &str {
-    address.strip_prefix("git+").unwrap_or(address)
+    ascii_prefix(address, "git+").map_or(address, |(_, rest)| rest)
 }
 
 /// Remove credentials from a discovered Git URL, preserving SSH usernames
 /// and a leading `git+`, so a legacy remote keeps the address it was.
 #[must_use]
 pub fn strip_credentials(address: &str) -> String {
-    let (lead, url) = match address.strip_prefix("git+") {
-        Some(rest) => ("git+", rest),
-        None => ("", address),
-    };
-    let (prefix, rest, http) = if let Some(rest) = url.strip_prefix("https://") {
-        ("https://", rest, true)
-    } else if let Some(rest) = url.strip_prefix("http://") {
-        ("http://", rest, true)
-    } else if let Some(rest) = url.strip_prefix("ssh://") {
-        ("ssh://", rest, false)
-    } else {
+    let (lead, url) = ascii_prefix(address, "git+").unwrap_or(("", address));
+    let scheme = [
+        ("https://", false),
+        ("http://", false),
+        ("ssh://", true),
+        ("git://", false),
+        ("file://", false),
+    ]
+    .into_iter()
+    .find_map(|(scheme, ssh)| {
+        let (actual, rest) = ascii_prefix(url, scheme)?;
+        Some((actual, rest, ssh))
+    });
+    let Some((scheme, rest, ssh)) = scheme else {
         return address.to_owned();
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -52,12 +55,25 @@ pub fn strip_credentials(address: &str) -> String {
     let Some((userinfo, host)) = authority.rsplit_once('@') else {
         return address.to_owned();
     };
-    if http {
-        format!("{lead}{prefix}{host}{suffix}")
-    } else if let Some((user, _)) = userinfo.split_once(':') {
-        format!("{lead}{prefix}{user}@{host}{suffix}")
+    if ssh {
+        if let Some((user, _)) = userinfo.split_once(':') {
+            format!("{lead}{scheme}{user}@{host}{suffix}")
+        } else {
+            address.to_owned()
+        }
     } else {
-        address.to_owned()
+        format!("{lead}{scheme}{host}{suffix}")
+    }
+}
+
+/// Match an ASCII prefix without folding the rest of the URL, returning its
+/// original spelling and the remaining text.
+fn ascii_prefix<'a>(value: &'a str, prefix: &str) -> Option<(&'a str, &'a str)> {
+    let actual = value.get(..prefix.len())?;
+    if actual.eq_ignore_ascii_case(prefix) {
+        Some((actual, &value[prefix.len()..]))
+    } else {
+        None
     }
 }
 
@@ -88,10 +104,10 @@ pub fn check_url(address: &str) -> Option<String> {
     if url.starts_with('-') {
         return Some(String::from("it starts with '-'"));
     }
-    if SCHEMES.iter().any(|scheme| {
-        url.strip_prefix(scheme)
-            .is_some_and(|rest| !rest.is_empty())
-    }) || url.starts_with('/')
+    if SCHEMES
+        .iter()
+        .any(|scheme| ascii_prefix(url, scheme).is_some_and(|(_, rest)| !rest.is_empty()))
+        || url.starts_with('/')
     {
         return None;
     }
