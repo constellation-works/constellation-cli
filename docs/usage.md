@@ -69,9 +69,10 @@ list's signature with `curl`, verifies the signature with the release key
 compiled into the binary and the archive against the list, unpacks it, runs
 the new binary once with `--version`, writes its receipt and only then points
 `bin/<tool>` at it. A failure at any step leaves the version in use as it
-was. Only Orbit's releases are signed today; Canon, Scribe and Formation are
+was. Only Orbit is managed by this CLI today; Canon, Scribe and Formation are
 `not yet manageable` and are refused with `tool_not_manageable` and their
-own install command. `install --version <previous>` links a kept earlier
+own install command. That refusal describes what this CLI installs, not
+whether an upstream release is signed. `install --version <previous>` links a kept earlier
 version again. `upgrade` keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan
 and applies it only with `--confirm`. `uninstall` needs `--confirm` and

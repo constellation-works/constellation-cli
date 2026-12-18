@@ -647,11 +647,11 @@ Until step 7 the version in use is untouched, so a failed install or upgrade cha
 | Tool | Release today | What `tool install` needs |
 |---|---|---|
 | Orbit | Archives, a checksum list and a signature on it | Nothing more |
-| Scribe | Binaries and SHA-256 checksums | A signature on its checksum list |
-| Formation | Binaries and SHA-256 checksums | A signature on its checksum list |
-| Canon | A release installer. Checksums not confirmed | A checksum list and a signature on it |
+| Scribe | Binaries and SHA-256 checksums | Managed installation enabled in this CLI |
+| Formation | Signed checksum lists (release keys compiled in) | Managed installation enabled in this CLI |
+| Canon | A release installer. Checksums not confirmed | Managed installation enabled in this CLI |
 
-A checksum that arrives beside the file it describes shows the download was not damaged. It does not show who made it. The design therefore requires the signature and calls nothing else verified. A tool whose releases are not yet signed is shown as `not yet manageable`, with its own install command, and counts as an external install once the user runs that ([the verification rule](1_overview.md#accepted-defaults)).
+A checksum that arrives beside the file it describes shows the download was not damaged. It does not show who made it. The design therefore requires the signature and calls nothing else verified. A tool this CLI does not manage yet is shown as `not yet manageable`, with its own install command, and counts as an external install once the user runs that ([the verification rule](1_overview.md#accepted-defaults)). That state describes CLI support, not whether an upstream release is signed.
 
 ### Ownership
 

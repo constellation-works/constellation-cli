@@ -586,24 +586,36 @@ fn refused_text_names_owner(text: &str) -> bool {
 }
 
 #[test]
-fn a_tool_whose_releases_are_not_signed_is_not_yet_manageable() {
-    let world = World::new();
-    let err = run(
-        &world,
-        Command::Install {
-            tool: Tool::Scribe,
-            version: None,
-            dry_run: false,
-        },
-    )
-    .unwrap_err();
-    assert_eq!(err.code(), "tool_not_manageable");
-    assert!(
-        err.to_string()
-            .contains("npm install --global @orbit-tools/scribe"),
-        "{err}"
-    );
-    assert!(world.calls().is_empty(), "a refused install ran a program");
+fn a_tool_this_cli_does_not_manage_is_not_yet_manageable() {
+    for (tool, package) in [
+        (Tool::Scribe, "@orbit-tools/scribe"),
+        (Tool::Formation, "@orbit-tools/formation"),
+    ] {
+        let world = World::new();
+        let err = run(
+            &world,
+            Command::Install {
+                tool,
+                version: None,
+                dry_run: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "tool_not_manageable", "{tool}");
+        let message = err.to_string();
+        assert!(
+            message.contains(&format!("npm install --global {package}")),
+            "{tool}: {message}"
+        );
+        assert!(
+            !message.contains("signed") && !message.contains("checksum list"),
+            "{tool} refusal must not claim the upstream release is unsigned: {message}"
+        );
+        assert!(
+            world.calls().is_empty(),
+            "{tool}: a refused install ran a program"
+        );
+    }
 }
 
 #[test]

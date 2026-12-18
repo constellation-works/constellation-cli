@@ -27,7 +27,7 @@ pub(crate) struct ToolRowPayload {
     pub(crate) owner: Option<&'static str>,
     /// `signature` for a managed install whose receipt matches.
     pub(crate) verified: Option<String>,
-    /// Whether this CLI can install it: its releases are signed.
+    /// Whether this CLI installs it yet.
     pub(crate) manageable: bool,
     /// The program that runs.
     pub(crate) path: Option<String>,
@@ -400,7 +400,7 @@ pub(super) fn detail_text(tool: &ToolDetailPayload) -> String {
     let manageable = if row.manageable {
         "yes"
     } else {
-        "not yet: its releases carry no signed checksum list"
+        "not yet: this CLI does not install it yet"
     };
     rows.push(field("MANAGEABLE", manageable));
     rows.push(field("DATA", &or_dash(tool.data_dir.as_deref())));

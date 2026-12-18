@@ -1,6 +1,6 @@
 //! The `tool` app: the four tools on this machine. `list` and `show`
-//! report them; `install`, `upgrade` and `uninstall` manage the ones whose
-//! releases are signed, under the home directory, and never touch an
+//! report them; `install`, `upgrade` and `uninstall` manage the ones this
+//! CLI supports, under the home directory, and never touch an
 //! external install.
 //!
 //! [`exec`] forwards to the kit's chokepoint like every app's. The flows
@@ -125,7 +125,7 @@ pub struct ToolStatus {
     pub managed: Option<Managed>,
     /// Every program on `PATH` this CLI did not install, in `PATH` order.
     pub externals: Vec<External>,
-    /// Whether this CLI can install it: its releases are signed.
+    /// Whether this CLI installs it yet.
     pub manageable: bool,
     /// The tool's own home directory, which this CLI never writes.
     pub data_dir: Option<PathBuf>,
@@ -358,10 +358,8 @@ pub struct UninstallReport {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// The tool's releases are not signed yet.
-    #[error(
-        "{tool} is not yet manageable: its releases carry no signed checksum list; install it with `{command}`"
-    )]
+    /// This CLI does not install the tool yet.
+    #[error("{tool} is not yet manageable by this CLI; install it with `{command}`")]
     NotManageable {
         /// Which tool.
         tool: Tool,
@@ -655,8 +653,7 @@ pub(crate) fn inspect(
             ToolState::Absent => (
                 Rank::ToolProgram,
                 format!(
-                    "{} is not installed, and not yet manageable by this CLI: its releases are \
-                     not signed",
+                    "{} is not installed, and not yet manageable by this CLI",
                     status.tool
                 ),
             ),
