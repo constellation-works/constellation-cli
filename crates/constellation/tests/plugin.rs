@@ -17,6 +17,7 @@
 
 mod support;
 
+use constellation_core::app::catalog::rule;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -1252,15 +1253,62 @@ fn agent_calls_is_refused_on_upgrade() {
 fn catalog_rejects_embedded_credentials() {
     let fx = Fixture::new();
     fx.ok(&["init"]);
-    for url in [
-        "https://user:secret@example.com/repo",
-        "http://user@example.com/repo",
-        "ssh://git:secret@example.com/repo",
-    ] {
-        assert_eq!(
-            code(&fx, &["catalog", "add", "unsafe", url]),
-            "catalog_url_invalid"
+    let git = fx.bin().join("git");
+    fs::write(&git, "#!/bin/sh\n: > \"$HOME/git-invoked\"\nexit 99\n").unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cases = [
+        (
+            "HTTPS://user:UPPERSECRET@host/repo.git",
+            "UPPERSECRET",
+            "HTTPS://host/repo.git",
+        ),
+        (
+            "HTTP://user:HTTPSECRET@host/repo.git",
+            "HTTPSECRET",
+            "HTTP://host/repo.git",
+        ),
+        (
+            "SSH://git:SSHSECRET@host/repo.git",
+            "SSHSECRET",
+            "SSH://git@host/repo.git",
+        ),
+        (
+            "git://user:GITSECRET@host/repo.git",
+            "GITSECRET",
+            "git://host/repo.git",
+        ),
+        (
+            "git+HTTPS://user:GITPLUSSECRET@host/repo.git",
+            "GITPLUSSECRET",
+            "git+HTTPS://host/repo.git",
+        ),
+    ];
+    for (url, secret, redacted) in cases {
+        let output = fx.run(&["catalog", "add", "unsafe", url, "--json"]);
+        assert_eq!(output.status.code(), Some(2), "{url}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stdout.contains(secret), "{url}: {stdout}");
+        assert!(!stderr.contains(secret), "{url}: {stderr}");
+        assert_eq!(json(&output.stderr)["code"], "catalog_url_invalid", "{url}");
+        assert!(
+            !fx.home().join("git-invoked").exists(),
+            "{url}: Git was invoked"
         );
+
+        assert!(rule::has_credentials(url), "{url}");
+        assert_eq!(rule::strip_credentials(url), redacted, "{url}");
+        assert_eq!(
+            rule::check_url(url).as_deref(),
+            Some("embedded credentials are refused; use a Git credential helper or SSH agent"),
+            "{url}"
+        );
+
+        let (scheme, authority) = url.split_once("://").expect("absolute URL");
+        let (_, host_path) = authority.split_once('@').expect("credential userinfo");
+        let credential_free = format!("{scheme}://{host_path}");
+        assert_eq!(rule::check_url(&credential_free), None, "{url}");
     }
 }
 
