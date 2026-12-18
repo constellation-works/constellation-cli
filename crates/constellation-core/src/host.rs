@@ -506,6 +506,13 @@ impl Machine {
         self.home.join("tools")
     }
 
+    /// `<home>/completions`: shell completion scripts for this CLI and managed
+    /// tools.
+    #[must_use]
+    pub fn completions_dir(&self) -> PathBuf {
+        self.home.join("completions")
+    }
+
     /// Whether `--root` or `CONSTELLATION_ROOT` named the home: such a run
     /// writes nothing outside it (STD-01 R28).
     #[must_use]

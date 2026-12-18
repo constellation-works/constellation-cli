@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use super::probe::{self, PROBE_DEADLINE};
 use super::rule::{self, Recipe};
-use super::{Error, InstallReport, InstallResult, ToolStatus};
+use super::{CompletionsResult, Error, InstallReport, InstallResult, ToolStatus};
+use crate::app::home::Shell;
 use crate::composition::Ctx;
 use crate::host::Host;
 
@@ -152,6 +153,7 @@ pub(super) fn put_version(
         verified_by: None,
         first_run: (status.state != super::ToolState::Ready).then(|| recipe.first_run.to_owned()),
         follow_ups: Vec::new(),
+        completions: None,
     };
 
     if current.as_ref() == Some(version) {
@@ -165,6 +167,7 @@ pub(super) fn put_version(
             .and_then(|managed| managed.previous_version.clone());
         if mode == Mode::Apply {
             record(ctx, recipe, &report, &binary)?;
+            report.completions = Some(install_completions(host, tool, &binary)?);
         }
         return Ok(report);
     }
@@ -196,7 +199,74 @@ pub(super) fn put_version(
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("prune")?;
     prune(host, tool, version, current.as_ref())?;
+    report.completions = Some(install_completions(host, tool, &binary)?);
     Ok(report)
+}
+
+/// Generate zsh, bash and fish completion scripts from `binary` and write them
+/// under `<home>/completions/`, replacing any previous scripts. A tool version
+/// without a `completions` command is skipped and reported, never an install
+/// failure; any earlier scripts for that tool are removed so none outlive it.
+pub(super) fn install_completions(
+    host: &Host,
+    tool: Tool,
+    binary: &Path,
+) -> Result<CompletionsResult, Error> {
+    let mut scripts = Vec::with_capacity(Shell::ALL.len());
+    for shell in Shell::ALL {
+        match run_completions(host, tool, binary, shell) {
+            Ok(bytes) => scripts.push((shell, bytes)),
+            Err(reason) => {
+                remove_completions(host, tool)?;
+                return Ok(CompletionsResult::Skipped { reason });
+            }
+        }
+    }
+    let dir = host.machine().completions_dir();
+    for (shell, bytes) in scripts {
+        let path = shell.script_path(&dir, tool.name());
+        if let Some(parent) = path.parent() {
+            host.tree().ensure_dir(parent)?;
+        }
+        host.tree().write_file(&path, &bytes)?;
+    }
+    Ok(CompletionsResult::Installed)
+}
+
+/// Remove `tool`'s completion scripts from `<home>/completions/`, if any.
+pub(super) fn remove_completions(host: &Host, tool: Tool) -> Result<(), Error> {
+    let dir = host.machine().completions_dir();
+    for shell in Shell::ALL {
+        let path = shell.script_path(&dir, tool.name());
+        host.tree().remove_file(&path)?;
+    }
+    Ok(())
+}
+
+/// Run `<binary> completions <shell>` and return the script, or the skip
+/// reason when this version lacks a `completions` command.
+fn run_completions(
+    host: &Host,
+    tool: Tool,
+    binary: &Path,
+    shell: Shell,
+) -> Result<Vec<u8>, String> {
+    let call = Call::new(binary.as_os_str(), PROBE_DEADLINE)
+        .arg("completions")
+        .arg(shell.name());
+    let reply = host.runner().run(&call).map_err(|err| err.to_string())?;
+    if !reply.success() {
+        let detail = reply.first_error_line();
+        return Err(if detail.is_empty() {
+            format!("{tool} has no completions command")
+        } else {
+            format!("{tool} has no completions command ({detail})")
+        });
+    }
+    if reply.stdout.iter().all(u8::is_ascii_whitespace) {
+        return Err(format!("{tool} produced an empty completion script"));
+    }
+    Ok(reply.stdout)
 }
 
 /// Download the release into `tools/<tool>/.incoming/`, verify the

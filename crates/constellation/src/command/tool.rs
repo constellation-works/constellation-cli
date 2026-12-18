@@ -270,14 +270,35 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
         .with_rejected(&tools.rejected),
         Outcome::Shown(status) => Output::new(Payload::Tool(ToolDetailPayload::from(&*status))),
         Outcome::Installed(report) => {
+            let mut warnings = Vec::new();
+            if let Some(tool::CompletionsResult::Skipped { reason }) = &report.completions {
+                warnings.push(format!(
+                    "skipped completions for {} {}: {reason}",
+                    report.tool, report.version
+                ));
+            }
             let payload = InstallPayload::from(&report);
             let notice = payload.notice();
             Output {
                 notice,
+                warnings,
                 ..Output::new(Payload::Install(payload))
             }
         }
         Outcome::Upgraded(report) => {
+            let mut warnings = Vec::new();
+            for item in &report.items {
+                if let Some(tool::CompletionsResult::Skipped { reason }) = &item.completions {
+                    let version = item
+                        .to
+                        .as_deref()
+                        .map_or_else(String::new, |ver| format!(" {ver}"));
+                    warnings.push(format!(
+                        "skipped completions for {}{version}: {reason}",
+                        item.tool
+                    ));
+                }
+            }
             let notice = if report.applied {
                 None
             } else if plan_only
@@ -296,6 +317,7 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
             };
             Output {
                 notice,
+                warnings,
                 ..Output::new(Payload::Upgrade(UpgradePayload::from(&report)))
             }
         }

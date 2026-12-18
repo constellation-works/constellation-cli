@@ -32,7 +32,7 @@ use cw_mcp::{Access, Server, ServerInfo, Tool};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::cli::Cli;
+use crate::cli::{Cli, root_command};
 use crate::command::{
     self, CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
     CatalogRemoveArgs, Command, HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs,
@@ -43,7 +43,7 @@ use crate::command::{
     TemplateShowArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
 use crate::error::{self, TOOL_PANICKED};
-use crate::output::Payload;
+use crate::output::{Payload, completion_scripts};
 
 /// Serve every tool on standard input and output until the input closes.
 pub(crate) fn serve(runtime: Runtime) -> Result<(), Error> {
@@ -197,7 +197,13 @@ fn summary(path: &[&str]) -> String {
 /// or audit-write warnings in `warnings` so the log level cannot hide them
 /// (STD-02 R31, R32).
 fn call(runtime: &Runtime, origin: &Origin, command: Command) -> Result<Value, Error> {
-    let (outcome, audit_warning) = command::run(command, runtime, origin, |outcome| outcome);
+    let (outcome, audit_warning) = command::run(
+        command,
+        runtime,
+        origin,
+        || completion_scripts(&root_command()),
+        |outcome| outcome,
+    );
 
     let audit_warning = audit_warning.map(|warning| {
         let text = warning.to_string();

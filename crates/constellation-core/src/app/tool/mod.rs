@@ -231,6 +231,20 @@ pub struct InstallReport {
     pub first_run: Option<String>,
     /// What to run after an upgrade.
     pub follow_ups: Vec<String>,
+    /// Whether shell completion scripts were written or skipped.
+    pub completions: Option<CompletionsResult>,
+}
+
+/// What installing shell completion scripts for a tool did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompletionsResult {
+    /// Zsh, bash and fish completion scripts were written under `completions/`.
+    Installed,
+    /// This tool version has no `completions` command, so scripts were skipped.
+    Skipped {
+        /// Why generating completions was skipped.
+        reason: String,
+    },
 }
 
 /// What `install` did to the link.
@@ -284,6 +298,8 @@ pub struct UpgradeItem {
     pub action: UpgradeAction,
     /// What to run after it, which the CLI never runs.
     pub follow_ups: Vec<String>,
+    /// Whether shell completion scripts were written or skipped.
+    pub completions: Option<CompletionsResult>,
 }
 
 /// What happened to one tool of an upgrade.

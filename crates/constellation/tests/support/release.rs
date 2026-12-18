@@ -50,11 +50,14 @@ else
 fi
 "#;
 
-/// The released stand-in `orbit`: its version, no plugin, and the
-/// workspaces it was asked to make, kept under `$ORBIT_ROOT`.
+/// The released stand-in `orbit`: its version, no plugin, completions, and
+/// the workspaces it was asked to make, kept under `$ORBIT_ROOT`.
 const ORBIT: &str = r#"#!/bin/sh
 state="${ORBIT_ROOT:-$HOME/.orbit}"
 case "$*" in
+  'completions zsh'|'completions bash'|'completions fish')
+    @COMPLETIONS@
+    ;;
   'plugin list --json') echo '[]'; exit 0 ;;
   'workspace list --json')
     printf '['; sep=''
@@ -80,34 +83,13 @@ echo 'commit test'
 impl Fixture {
     /// Serve Orbit `version` as its latest release, signed, from now on.
     pub fn publish_orbit(&self, version: &str) {
-        let releases = self.releases();
-        let dir = releases.join("orbit").join(format!("v{version}"));
-        fs::create_dir_all(&dir).expect("create the release folder");
-        // It answers `plugin list --json` as a real Orbit does: no plugin;
-        // and keeps the workspaces `workspace init` makes, for `workspace
-        // list --json`, under its root.
-        let program = ORBIT.replace("@VERSION@", version);
-        let archive = archive(&[
-            ("orbit", program.as_bytes(), 0o755),
-            ("LICENSE", b"MIT\n", 0o644),
-        ]);
-        let asset = format!("orbit-{}.tar.gz", target());
-        let mut list = String::new();
-        writeln!(list, "{}  {asset}", hex(&Sha256::digest(&archive))).unwrap();
-        fs::write(dir.join(&asset), &archive).unwrap();
-        fs::write(dir.join("orbit-checksums.txt"), &list).unwrap();
-        fs::write(dir.join("orbit-checksums.txt.sig"), sign(list.as_bytes())).unwrap();
-        fs::write(releases.join("orbit").join("latest"), version).unwrap();
+        self.publish_orbit_with_completions(version, true);
+    }
 
-        let bin = self.bin();
-        fs::create_dir_all(&bin).unwrap();
-        let curl = bin.join("curl");
-        fs::write(
-            &curl,
-            CURL.replace("@RELEASES@", releases.to_str().unwrap()),
-        )
-        .unwrap();
-        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    /// Serve Orbit `version` as its latest release, without a `completions`
+    /// subcommand, to verify legacy-tool handling.
+    pub fn publish_orbit_without_completions(&self, version: &str) {
+        self.publish_orbit_with_completions(version, false);
     }
 
     /// Change the last byte of a published file.
@@ -132,6 +114,44 @@ impl Fixture {
         fs::write(&path, format!("#!/bin/sh\necho '{version_line}'\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path
+    }
+
+    fn publish_orbit_with_completions(&self, version: &str, with_completions: bool) {
+        let releases = self.releases();
+        let dir = releases.join("orbit").join(format!("v{version}"));
+        fs::create_dir_all(&dir).expect("create the release folder");
+        // It answers `plugin list --json` as a real Orbit does: no plugin;
+        // and keeps the workspaces `workspace init` makes, for `workspace
+        // list --json`, under its root.
+        let completions_body = if with_completions {
+            "printf '# orbit %s %s completions\\n' '@VERSION@' \"$2\"; exit 0"
+        } else {
+            "echo \"error: unrecognized subcommand 'completions'\" >&2; exit 2"
+        };
+        let program = ORBIT
+            .replace("@COMPLETIONS@", completions_body)
+            .replace("@VERSION@", version);
+        let archive = archive(&[
+            ("orbit", program.as_bytes(), 0o755),
+            ("LICENSE", b"MIT\n", 0o644),
+        ]);
+        let asset = format!("orbit-{}.tar.gz", target());
+        let mut list = String::new();
+        writeln!(list, "{}  {asset}", hex(&Sha256::digest(&archive))).unwrap();
+        fs::write(dir.join(&asset), &archive).unwrap();
+        fs::write(dir.join("orbit-checksums.txt"), &list).unwrap();
+        fs::write(dir.join("orbit-checksums.txt.sig"), sign(list.as_bytes())).unwrap();
+        fs::write(releases.join("orbit").join("latest"), version).unwrap();
+
+        let bin = self.bin();
+        fs::create_dir_all(&bin).unwrap();
+        let curl = bin.join("curl");
+        fs::write(
+            &curl,
+            CURL.replace("@RELEASES@", releases.to_str().unwrap()),
+        )
+        .unwrap();
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// Where the published releases are kept.

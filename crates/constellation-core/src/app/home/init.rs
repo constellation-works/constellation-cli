@@ -7,12 +7,19 @@ use constellation_store::contract::Config;
 use constellation_store::tree::{Change, Entry};
 use std::path::{Path, PathBuf};
 
-use super::{Error, InitReport, Step, StepResult, skill};
+use super::{CompletionScript, Error, InitReport, Step, StepResult, skill};
 use crate::composition::Ctx;
-use crate::host::{CLAUDE_CONFIG_DIR, CODEX_HOME, Host};
+use crate::host::{APP, CLAUDE_CONFIG_DIR, CODEX_HOME, Host};
 
 /// The directories `init` makes under the home directory.
-const DIRECTORIES: &[&str] = &["bin", "tools", "templates", "catalogs", "staging"];
+const DIRECTORIES: &[&str] = &[
+    "bin",
+    "tools",
+    "templates",
+    "catalogs",
+    "staging",
+    "completions",
+];
 
 /// The most bytes `config.toml` may hold.
 const CONFIG_LIMIT: u64 = 64 * 1024;
@@ -28,6 +35,7 @@ enum Mode {
 pub(super) fn init(
     ctx: &Ctx<'_>,
     skill_dir: Option<&Path>,
+    completions: &[CompletionScript],
     dry_run: bool,
 ) -> Result<InitReport, Error> {
     let host = ctx.state();
@@ -63,6 +71,7 @@ pub(super) fn init(
     let skill_home = skill_home(host);
     steps.extend(write_skill(host, &skill_home, mode)?);
     steps.extend(link_skill(host, &config, &skill_home, skill_dir, mode)?);
+    steps.extend(write_completions(host, completions, mode)?);
 
     Ok(InitReport {
         home,
@@ -76,6 +85,32 @@ pub(super) fn init(
 /// `<home>/skills/constellation-guide`.
 pub(super) fn skill_home(host: &Host) -> PathBuf {
     host.machine().home().join("skills").join(skill::NAME)
+}
+
+/// Write this CLI's own shell completion scripts under `<home>/completions/`,
+/// replacing previous copies when they differ and leaving other tools' scripts
+/// untouched.
+fn write_completions(
+    host: &Host,
+    completions: &[CompletionScript],
+    mode: Mode,
+) -> Result<Vec<Step>, Error> {
+    let dir = host.machine().completions_dir();
+    let mut steps = Vec::with_capacity(completions.len());
+    for entry in completions {
+        let path = entry.shell.script_path(&dir, APP);
+        let step_result = match mode {
+            Mode::Apply => {
+                if let Some(parent) = path.parent() {
+                    host.tree().ensure_dir(parent)?;
+                }
+                result(host.tree().write_file(&path, &entry.script)?)
+            }
+            Mode::Plan => planned_file(host, &path, &entry.script, StepResult::Replaced)?,
+        };
+        steps.push(step("completions", path, step_result));
+    }
+    Ok(steps)
 }
 
 /// The registry, created or migrated to this build's format.

@@ -53,6 +53,7 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
         }
         host.tree()
             .remove_tree(&host.machine().tools_dir().join(tool.name()))?;
+        super::install::remove_completions(host, tool)?;
         host.store()
             .write(|tx| tx.tool_installs().delete(tool).map(|_removed| ()))?;
     }

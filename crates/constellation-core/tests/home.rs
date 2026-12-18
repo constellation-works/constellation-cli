@@ -13,17 +13,33 @@
 
 mod support;
 
-use constellation_core::app::home::{self, Command, InitReport, Outcome, StepResult, skill};
+use constellation_core::app::home::{
+    self, Command, CompletionScript, InitReport, Outcome, Shell, StepResult, skill,
+};
 use constellation_core::host::CLAUDE_CONFIG_DIR;
 use std::path::{Path, PathBuf};
 
 use support::World;
 
+fn sample_completions() -> Vec<CompletionScript> {
+    Shell::ALL
+        .into_iter()
+        .map(|shell| CompletionScript {
+            shell,
+            script: format!("# constellation {} completions\n", shell.name()).into_bytes(),
+        })
+        .collect()
+}
+
 fn init(world: &World, skill_dir: Option<PathBuf>, dry_run: bool) -> InitReport {
     let finished = home::exec(
         &world.runtime,
         &World::origin(),
-        Command::Init { skill_dir, dry_run },
+        Command::Init {
+            skill_dir,
+            dry_run,
+            completions: sample_completions(),
+        },
     );
     let Outcome::Initialized(report) = finished.settle().0.unwrap();
     report
@@ -57,6 +73,24 @@ fn init_makes_the_home_and_a_second_run_reports_every_step_unchanged() {
         ),
         StepResult::Created
     );
+    assert_eq!(
+        result_of(&first, &world.home.join("completions/zsh/_constellation")),
+        StepResult::Created
+    );
+    assert_eq!(
+        result_of(
+            &first,
+            &world.home.join("completions/bash/constellation.bash")
+        ),
+        StepResult::Created
+    );
+    assert_eq!(
+        result_of(
+            &first,
+            &world.home.join("completions/fish/constellation.fish")
+        ),
+        StepResult::Created
+    );
     assert!(
         first
             .path_line
@@ -86,9 +120,12 @@ fn init_keeps_a_config_the_user_changed_and_restores_a_changed_skill() {
         .put_file(&config, b"[skill]\nlink = false\n", false);
     let skill_md = world.home.join("skills/constellation-guide/SKILL.md");
     world.fakes.tree.put_file(&skill_md, b"edited", false);
+    let zsh_comp = world.home.join("completions/zsh/_constellation");
+    world.fakes.tree.put_file(&zsh_comp, b"stale", false);
     let report = init(&world, None, false);
     assert_eq!(result_of(&report, &config), StepResult::Kept);
     assert_eq!(result_of(&report, &skill_md), StepResult::Replaced);
+    assert_eq!(result_of(&report, &zsh_comp), StepResult::Replaced);
     assert_eq!(
         world.fakes.tree.file(&config).unwrap(),
         b"[skill]\nlink = false\n"

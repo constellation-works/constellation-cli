@@ -31,7 +31,7 @@ repository = "https://github.com/constellation-works/constellation-cli"
 # server over typed tools that run through the same entry point).
 # Pin the kit crates together at their crates.io release.
 cw-app = "=0.1.0"
-cw-cli = "=0.1.0"
+cw-cli = "=0.1.1"
 cw-mcp = "=0.1.0"
 cw-base = "=0.1.0"
 cw-fs = "=0.1.0"

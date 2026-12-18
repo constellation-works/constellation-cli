@@ -41,10 +41,11 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
     assert!(rendered.contains(
-        "Setup:\n  init      Create the home directory, its registry and the guide skill\n"
+        "Setup:\n  init         Create the home directory, its registry and the guide skill\n"
     ));
-    assert!(rendered.contains("  status    Show what exists and what to do next\n"));
-    assert!(rendered.contains("Help:\n  help      Print this message"));
+    assert!(rendered.contains("  status       Show what exists and what to do next\n"));
+    assert!(rendered.contains("  completions  Print shell completions\n"));
+    assert!(rendered.contains("Help:\n  help         Print this message"));
 }
 
 #[test]
@@ -553,6 +554,36 @@ fn run_examples(fx: &Fixture, sources: Vec<(String, String)>) {
         }
         assert!(checked > 0, "{source} contained no runnable examples");
     }
+}
+
+#[test]
+fn completions_prints_scripts_for_bash_zsh_and_fish_and_rejects_unknown_shell() {
+    let fx = Fixture::new();
+    for shell in ["bash", "zsh", "fish"] {
+        let mut cmd = fx.cmd(&["completions", shell]);
+        cmd.env_remove("CONSTELLATION_ROOT").env_remove("HOME");
+        let out = cmd.output_with_deadline().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{shell}: {}",
+            support::text(&out.stderr)
+        );
+        assert!(out.stderr.is_empty(), "{shell}");
+        let script = support::text(&out.stdout);
+        assert!(script.contains("constellation"), "{shell}");
+        for command in ["status", "init", "tool", "hub", "node"] {
+            assert!(script.contains(command), "{shell}: missing {command}");
+        }
+    }
+
+    let bogus = fx.run(&["completions", "powershell"]);
+    assert_eq!(bogus.status.code(), Some(2));
+    assert!(bogus.stdout.is_empty());
+
+    let conflict = fx.run(&["--json", "completions", "zsh", "--format", "table"]);
+    assert_eq!(conflict.status.code(), Some(2));
+    assert_eq!(json(&conflict.stderr)["code"], "usage_error");
 }
 
 #[cfg(unix)]

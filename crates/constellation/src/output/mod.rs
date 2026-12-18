@@ -30,7 +30,7 @@ pub(crate) use catalog::{
 };
 pub(crate) use common::error::{fail, finish_parse_error};
 pub(crate) use common::payload::{Output, Payload};
-pub(crate) use common::render::{audit_warning, finish};
+pub(crate) use common::render::{audit_warning, completion_scripts, finish, finish_completions};
 pub(crate) use common::terminal::{decide, sink};
 pub(crate) use init::InitPayload;
 pub(crate) use plugin::{

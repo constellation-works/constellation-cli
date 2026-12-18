@@ -33,6 +33,7 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(report["result"], "installed");
     assert_eq!(report["version"], "0.60.0");
     assert_eq!(report["verified_by"], "test-release-key");
+    assert_eq!(report["completions"], "installed");
     assert_eq!(
         report["first_run"],
         "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>"
@@ -46,6 +47,16 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     let receipt = json(&std::fs::read(root.join("tools/orbit/0.60.0/receipt.json")).unwrap());
     assert_eq!(receipt["verified"], "signature");
     assert!(!present(&root.join("tools/orbit/.incoming")));
+    for (rel, shell) in [
+        ("completions/zsh/_orbit", "zsh"),
+        ("completions/bash/orbit.bash", "bash"),
+        ("completions/fish/orbit.fish", "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(rel)).unwrap(),
+            format!("# orbit 0.60.0 {shell} completions\n")
+        );
+    }
 
     let again = json(&fx.ok(&["tool", "install", "orbit", "--json"]).stdout);
     assert_eq!(again["result"], "unchanged");
@@ -147,6 +158,13 @@ fn uninstall_needs_confirm_and_removes_only_what_it_installed() {
     assert!(support::text(&out.stderr).contains("is kept"));
     assert!(!present(&fx.root().join("bin/orbit")));
     assert!(!present(&fx.root().join("tools/orbit")));
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(!present(&fx.root().join(rel)), "{rel} remained");
+    }
     assert!(orbit_data.is_dir(), "the tool's own data was deleted");
     let listed = json(&fx.ok(&["tool", "list", "--json"]).stdout);
     assert_eq!(listed["tools"][0]["state"], "absent");
@@ -179,4 +197,72 @@ fn upgrade_all_without_confirm_says_when_nothing_would_change() {
             .unwrap()
             .ends_with("0.59.0/orbit")
     );
+}
+
+#[test]
+fn upgrade_replaces_completions_and_missing_completions_command_skips_and_warns() {
+    let fx = Fixture::new();
+    let zshrc = fx.home().join(".zshrc");
+    let bashrc = fx.home().join(".bashrc");
+    std::fs::write(&zshrc, "# user zshrc\n").unwrap();
+    std::fs::write(&bashrc, "# user bashrc\n").unwrap();
+
+    // Version without a `completions` command: install succeeds, skips and
+    // reports on stderr and JSON, without touching shell startup files.
+    fx.publish_orbit_without_completions("0.59.0");
+    let out = fx.ok(&["tool", "install", "orbit", "--json"]);
+    let report = json(&out.stdout);
+    assert_eq!(report["result"], "installed");
+    assert_eq!(report["completions"], "skipped");
+    assert!(report["completions_detail"].is_string(), "{report}");
+    let stderr = support::text(&out.stderr);
+    assert!(
+        stderr.contains("warning: skipped completions for orbit 0.59.0"),
+        "{stderr}"
+    );
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(!present(&fx.root().join(rel)), "{rel} should not exist");
+    }
+
+    // Upgrading to a version with `completions` writes all three scripts.
+    fx.publish_orbit("0.60.0");
+    let out = fx.ok(&["tool", "upgrade", "orbit", "--json"]);
+    let upgrade = json(&out.stdout);
+    assert_eq!(upgrade["tools"][0]["action"], "upgraded");
+    assert_eq!(upgrade["tools"][0]["completions"], "installed");
+    for (rel, shell) in [
+        ("completions/zsh/_orbit", "zsh"),
+        ("completions/bash/orbit.bash", "bash"),
+        ("completions/fish/orbit.fish", "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(fx.root().join(rel)).unwrap(),
+            format!("# orbit 0.60.0 {shell} completions\n")
+        );
+    }
+
+    // Upgrading again replaces the scripts with the new version's output.
+    fx.publish_orbit("0.61.0");
+    let out = fx.ok(&["tool", "upgrade", "--all", "--confirm", "--json"]);
+    let upgrade = json(&out.stdout);
+    assert_eq!(upgrade["tools"][0]["action"], "upgraded");
+    assert_eq!(upgrade["tools"][0]["completions"], "installed");
+    for (rel, shell) in [
+        ("completions/zsh/_orbit", "zsh"),
+        ("completions/bash/orbit.bash", "bash"),
+        ("completions/fish/orbit.fish", "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(fx.root().join(rel)).unwrap(),
+            format!("# orbit 0.61.0 {shell} completions\n")
+        );
+    }
+
+    // Shell startup files were never touched.
+    assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "# user zshrc\n");
+    assert_eq!(std::fs::read_to_string(&bashrc).unwrap(), "# user bashrc\n");
 }

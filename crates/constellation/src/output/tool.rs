@@ -2,8 +2,8 @@
 //! tool and each write's report as lined-up text.
 
 use constellation_core::app::tool::{
-    External, InstallReport, Managed, Source, ToolStatus, UninstallReport, UpgradeItem,
-    UpgradeReport,
+    CompletionsResult, External, InstallReport, Managed, Source, ToolStatus, UninstallReport,
+    UpgradeItem, UpgradeReport,
 };
 use cw_cli::{Cell, Column, Role, Table};
 use serde::Serialize;
@@ -168,6 +168,10 @@ pub(crate) struct InstallPayload {
     pub(crate) first_run: Option<String>,
     /// What to run after a version change, which the CLI never runs.
     pub(crate) follow_ups: Vec<String>,
+    /// `installed`, `skipped`, or `null` when completions were not run.
+    pub(crate) completions: Option<&'static str>,
+    /// Why completions were skipped, when `completions` is `skipped`.
+    pub(crate) completions_detail: Option<String>,
 }
 
 impl InstallPayload {
@@ -191,6 +195,7 @@ impl InstallPayload {
 
 impl From<&InstallReport> for InstallPayload {
     fn from(report: &InstallReport) -> Self {
+        let (completions, completions_detail) = completions_fields(report.completions.as_ref());
         Self {
             tool: report.tool.name(),
             version: report.version.to_string(),
@@ -201,6 +206,8 @@ impl From<&InstallReport> for InstallPayload {
             verified_by: report.verified_by.clone(),
             first_run: report.first_run.clone(),
             follow_ups: report.follow_ups.clone(),
+            completions,
+            completions_detail,
         }
     }
 }
@@ -239,6 +246,10 @@ pub(crate) struct UpgradeItemPayload {
     pub(crate) command: Option<String>,
     /// What to run after it, which the CLI never runs.
     pub(crate) follow_ups: Vec<String>,
+    /// `installed`, `skipped`, or `null` when completions were not run.
+    pub(crate) completions: Option<&'static str>,
+    /// Why completions were skipped, when `completions` is `skipped`.
+    pub(crate) completions_detail: Option<String>,
 }
 
 impl From<&UpgradeItem> for UpgradeItemPayload {
@@ -252,6 +263,7 @@ impl From<&UpgradeItem> for UpgradeItemPayload {
             | constellation_core::app::tool::UpgradeAction::WouldUpgrade
             | constellation_core::app::tool::UpgradeAction::SkippedAbsent => None,
         };
+        let (completions, completions_detail) = completions_fields(item.completions.as_ref());
         Self {
             name: item.tool.name(),
             from: item.from.clone(),
@@ -259,6 +271,8 @@ impl From<&UpgradeItem> for UpgradeItemPayload {
             action: item.action.as_str(),
             command,
             follow_ups: item.follow_ups.clone(),
+            completions,
+            completions_detail,
         }
     }
 }
@@ -405,6 +419,13 @@ pub(super) fn install_text(install: &InstallPayload) -> String {
         field("SOURCE", &install.source_url),
         field("VERIFIED", &or_dash(install.verified_by.as_deref())),
     ];
+    if let Some(completions) = install.completions {
+        let text = match &install.completions_detail {
+            Some(detail) => format!("{completions} ({detail})"),
+            None => completions.to_owned(),
+        };
+        rows.push(field("COMPLETIONS", &text));
+    }
     if let Some(first_run) = &install.first_run {
         rows.push(field("NEXT", first_run));
     }
@@ -412,6 +433,16 @@ pub(super) fn install_text(install: &InstallPayload) -> String {
         rows.push(field("THEN", follow_up));
     }
     aligned(&rows)
+}
+
+fn completions_fields(
+    result: Option<&CompletionsResult>,
+) -> (Option<&'static str>, Option<String>) {
+    match result {
+        None => (None, None),
+        Some(CompletionsResult::Installed) => (Some("installed"), None),
+        Some(CompletionsResult::Skipped { reason }) => (Some("skipped"), Some(reason.clone())),
+    }
 }
 
 /// What `tool upgrade` did, as `TOOL  FROM  TO  ACTION  NEXT`.

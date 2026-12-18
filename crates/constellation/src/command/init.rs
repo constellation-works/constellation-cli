@@ -5,7 +5,7 @@
 //! (STD-02 R2).
 
 use clap::Args;
-use constellation_core::app::home::{self, Outcome};
+use constellation_core::app::home::{self, CompletionScript, Outcome};
 use constellation_core::{AuditWarning, Error, Origin, Runtime};
 use cw_mcp::schemars::JsonSchema;
 use serde::Deserialize;
@@ -45,11 +45,13 @@ pub(super) fn run<R>(
     args: InitArgs,
     runtime: &Runtime,
     origin: &Origin,
+    completions: Vec<CompletionScript>,
     finish: impl FnOnce(Result<Output, Error>) -> R,
 ) -> (R, Option<AuditWarning>) {
     let command = home::Command::Init {
         skill_dir: args.skill_dir,
         dry_run: args.dry_run,
+        completions,
     };
     let (outcome, audit) = home::exec(runtime, origin, command).into_parts();
     let rendered = finish(outcome.map(output));

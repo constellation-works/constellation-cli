@@ -15,7 +15,8 @@ mod support;
 
 use constellation_core::Error;
 use constellation_core::app::tool::{
-    self, Command, InstallResult, Outcome, Source, Target, ToolState, UpgradeAction,
+    self, Command, CompletionsResult, InstallResult, Outcome, Source, Target, ToolState,
+    UpgradeAction,
 };
 use constellation_core::contract::{Tool, Version};
 use std::path::Path;
@@ -81,8 +82,33 @@ fn install_links_a_verified_release_and_a_second_run_changes_nothing() {
         panic!()
     };
     assert_eq!(report.result, InstallResult::Installed);
+    assert_eq!(report.completions, Some(CompletionsResult::Installed));
     assert_eq!(report.version.to_string(), "0.60.0");
     assert_eq!(report.verified_by.as_deref(), Some("fake-release-key"));
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/zsh/_orbit"))
+            .as_deref(),
+        Some(b"# orbit 0.60.0 zsh completions\n".as_slice())
+    );
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/bash/orbit.bash"))
+            .as_deref(),
+        Some(b"# orbit 0.60.0 bash completions\n".as_slice())
+    );
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/fish/orbit.fish"))
+            .as_deref(),
+        Some(b"# orbit 0.60.0 fish completions\n".as_slice())
+    );
     let binary = world.home.join("tools/orbit/0.60.0/orbit");
     assert_eq!(linked(&world), Some(format!("link {}", binary.display())));
     assert!(
@@ -278,6 +304,18 @@ fn upgrade_keeps_the_previous_version_and_install_of_it_relinks_without_a_downlo
     };
     assert_eq!(report.items[0].action, UpgradeAction::Upgraded);
     assert_eq!(
+        report.items[0].completions,
+        Some(CompletionsResult::Installed)
+    );
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/zsh/_orbit"))
+            .as_deref(),
+        Some(b"# orbit 0.60.0 zsh completions\n".as_slice())
+    );
+    assert_eq!(
         report.items[0].follow_ups,
         vec!["orbit workspace sync --all", "orbit clock repair"]
     );
@@ -294,6 +332,14 @@ fn upgrade_keeps_the_previous_version_and_install_of_it_relinks_without_a_downlo
         panic!()
     };
     assert_eq!(back.result, InstallResult::Relinked);
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/zsh/_orbit"))
+            .as_deref(),
+        Some(b"# orbit 0.59.0 zsh completions\n".as_slice())
+    );
     assert_eq!(
         back.previous.map(|version| version.to_string()).as_deref(),
         Some("0.60.0")
@@ -399,7 +445,86 @@ fn uninstall_needs_confirm_removes_only_its_own_files_and_waits_for_dependents()
             .keys()
             .any(|path| path.starts_with(world.home.join("tools/orbit")))
     );
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(
+            world.fakes.tree.file(&world.home.join(rel)).is_none(),
+            "{rel} remained after uninstall"
+        );
+    }
     assert_eq!(world.rows(), "[]");
+}
+
+#[test]
+fn install_skips_and_reports_completions_when_tool_version_lacks_command() {
+    let world = World::new();
+    world.publish("0.59.0");
+    world
+        .server
+        .lock()
+        .unwrap()
+        .no_completions
+        .push(String::from("0.59.0"));
+    let Outcome::Installed(report) = install(&world, Some("0.59.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(report.result, InstallResult::Installed);
+    assert!(
+        matches!(report.completions, Some(CompletionsResult::Skipped { .. })),
+        "{report:?}"
+    );
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(world.fakes.tree.file(&world.home.join(rel)).is_none());
+    }
+
+    // Upgrading to a version with completions writes them; rolling back to a
+    // version without completions removes the stale scripts and skips cleanly.
+    world.publish("0.60.0");
+    let Outcome::Upgraded(upgraded) = run(
+        &world,
+        Command::Upgrade {
+            target: Target::One(Tool::Orbit),
+            confirm: false,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        upgraded.items[0].completions,
+        Some(CompletionsResult::Installed)
+    );
+    assert!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/zsh/_orbit"))
+            .is_some()
+    );
+
+    let Outcome::Installed(rollback) = install(&world, Some("0.59.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(rollback.result, InstallResult::Relinked);
+    assert!(matches!(
+        rollback.completions,
+        Some(CompletionsResult::Skipped { .. })
+    ));
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(world.fakes.tree.file(&world.home.join(rel)).is_none());
+    }
 }
 
 #[test]

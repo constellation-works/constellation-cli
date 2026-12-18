@@ -36,7 +36,7 @@ const ROOT_EXAMPLES: &str = concat!(
 const GROUPS: &[Group<'_>] = &[
     Group {
         heading: "Setup",
-        commands: &["init", "status"],
+        commands: &["init", "status", "completions"],
     },
     Group {
         heading: "Workspaces",
@@ -91,10 +91,32 @@ impl Cli {
     pub(crate) fn parse_args(
         args: &[OsString],
         help_width: Option<usize>,
-    ) -> Result<Self, clap::Error> {
-        let matches = root(help_width).try_get_matches_from(args)?;
-        Self::from_arg_matches(&matches)
+    ) -> Result<Parsed, clap::Error> {
+        let command = root(help_width);
+        let matches = command.clone().try_get_matches_from(args)?;
+        if matches.subcommand_name() == Some("completions") {
+            let global = GlobalArgs::from_arg_matches(&matches)?;
+            return Ok(Parsed::Completions {
+                global,
+                matches: Box::new(matches),
+                command: Box::new(command),
+            });
+        }
+        Ok(Parsed::Cli(Self::from_arg_matches(&matches)?))
     }
+}
+
+/// What a parsed command line produced: a [`Cli`] command, or `completions`
+/// handled directly through [`cw_cli::completion::handle`].
+pub(crate) enum Parsed {
+    /// A command derived from [`Cli`].
+    Cli(Cli),
+    /// `completions <shell>`, handled against the mounted root command.
+    Completions {
+        global: GlobalArgs,
+        matches: Box<clap::ArgMatches>,
+        command: Box<clap::Command>,
+    },
 }
 
 /// Arguments to `mcp`: none of its own; `--root` picks the home directory
@@ -217,10 +239,18 @@ fn format_help() -> String {
     )
 }
 
+/// The un-wrapped root [`clap::Command`] with `completions` mounted, for
+/// generating `constellation`'s own shell completion scripts.
+pub(crate) fn root_command() -> clap::Command {
+    root(None)
+}
+
 /// The command tree with its root help grouped by the kit, wrapped to
 /// `help_width` (`None` keeps one line per command).
 fn root(help_width: Option<usize>) -> clap::Command {
-    help::grouped(Cli::command(), GROUPS, help_width)
+    let completions = cw_cli::completion::command()
+        .mut_arg("shell", |arg| arg.help("Shell to print completions for"));
+    help::grouped(Cli::command().subcommand(completions), GROUPS, help_width)
 }
 
 /// The format a command line that failed to parse asked for, so the usage

@@ -52,8 +52,21 @@ fn init_writes_the_home_and_the_guide_and_a_second_run_is_unchanged() {
         "tools",
         "templates",
         "catalogs",
+        "completions",
     ] {
         assert!(present(&root.join(name)), "{name} is missing");
+    }
+    for (rel, shell) in [
+        ("completions/zsh/_constellation", "zsh"),
+        ("completions/bash/constellation.bash", "bash"),
+        ("completions/fish/constellation.fish", "fish"),
+    ] {
+        let written = std::fs::read(root.join(rel)).unwrap();
+        let expected = fx.ok(&["completions", shell]).stdout;
+        assert_eq!(
+            written, expected,
+            "{rel} differs from `constellation completions {shell}`"
+        );
     }
 
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/constellation-guide");

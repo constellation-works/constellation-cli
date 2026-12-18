@@ -19,9 +19,11 @@ constellation status --json
 
 `init` creates the home directory (`--root`, else `CONSTELLATION_ROOT`, else
 `~/.constellation`): `registry.db`, `config.toml`, `bin/`, `tools/`,
-`templates/`, `catalogs/`, `staging/` and the guide skill in
+`templates/`, `catalogs/`, `staging/`, `completions/` (with `constellation`'s
+own `zsh`, `bash` and `fish` scripts) and the guide skill in
 `skills/constellation-guide/`. Each step reports `created`, `unchanged`,
-`replaced` (the guide, when it differs from this binary's copy), `kept`
+`replaced` (the guide and `constellation`'s completion scripts, when they
+differ from this binary's copy), `kept`
 (a file that is yours, such as an edited `config.toml`) or `skipped`. A
 second run changes nothing. `--dry-run` reports the steps and writes nothing.
 `init` never edits a shell profile: it prints the `export PATH=...` line that
@@ -74,6 +76,46 @@ version again. `upgrade` keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan
 and applies it only with `--confirm`. `uninstall` needs `--confirm` and
 never deletes a tool's own data directory.
+
+## Shell completions
+
+```sh
+constellation completions zsh
+constellation completions bash
+constellation completions fish
+```
+
+`constellation completions <shell>` prints the completion script for
+`constellation`'s commands to stdout. `init` writes `constellation`'s own
+`zsh`, `bash` and `fish` scripts under `~/.constellation/completions/` (or
+`$CONSTELLATION_ROOT/completions/`). Installing or upgrading a managed tool
+(`orbit`, `canon`, `scribe`, `formation`) runs `<tool> completions <shell>`
+and writes its scripts there too (`zsh/_<tool>`, `bash/<tool>.bash`,
+`fish/<tool>.fish`), replacing previous scripts so they match the installed
+binary; uninstalling removes that tool's scripts. A tool version without a
+`completions` command is skipped and reported with a warning without failing
+the install.
+
+`constellation` never edits shell startup files. Add one line once to load
+scripts for `constellation` and every installed tool:
+
+- **zsh** (`~/.zshrc`, before `autoload -Uz compinit && compinit`):
+
+  ```zsh
+  fpath=(~/.constellation/completions/zsh $fpath)
+  ```
+
+- **bash** (`~/.bashrc`):
+
+  ```sh
+  for f in ~/.constellation/completions/bash/*.bash; do [ -r "$f" ] && source "$f"; done
+  ```
+
+- **fish** (`~/.config/fish/config.fish`):
+
+  ```fish
+  for f in ~/.constellation/completions/fish/*.fish; source $f; end
+  ```
 
 The command line's behaviour is the cw-kit's (`cw-cli`), shared by every
 Constellation CLI. A command displays a table on a terminal and
