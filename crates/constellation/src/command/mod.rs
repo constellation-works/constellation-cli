@@ -23,6 +23,7 @@ mod template;
 mod tool;
 
 use clap::Subcommand;
+use constellation_core::app::home::CompletionScript;
 use constellation_core::{AuditWarning, Error, Origin, Runtime};
 
 use crate::output::Output;
@@ -88,10 +89,11 @@ pub(crate) fn run<R>(
     command: Command,
     runtime: &Runtime,
     origin: &Origin,
+    self_completions: impl FnOnce() -> Vec<CompletionScript>,
     finish: impl FnOnce(Result<Output, Error>) -> R,
 ) -> (R, Option<AuditWarning>) {
     match command {
-        Command::Init(args) => init::run(args, runtime, origin, finish),
+        Command::Init(args) => init::run(args, runtime, origin, self_completions(), finish),
         Command::Status(args) => status::run(args, runtime, origin, finish),
         Command::Hub(command) => hub::run(command, runtime, origin, finish),
         Command::Node(command) => node::run(command, runtime, origin, finish),

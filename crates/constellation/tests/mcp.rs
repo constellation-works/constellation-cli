@@ -172,6 +172,7 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
         .filter(|(path, cmd)| {
             path != "constellation"
                 && path != "constellation mcp"
+                && path != "constellation completions"
                 && cmd.get_subcommands().next().is_none()
         })
         .map(|(path, cmd)| {

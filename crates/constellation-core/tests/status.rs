@@ -58,6 +58,7 @@ fn after_init_and_install_status_moves_on_to_first_run_setup() {
     let init = home::Command::Init {
         skill_dir: None,
         dry_run: false,
+        completions: Vec::new(),
     };
     home::exec(&world.runtime, &World::origin(), init)
         .settle()

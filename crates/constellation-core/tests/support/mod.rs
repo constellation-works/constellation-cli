@@ -27,6 +27,8 @@ pub struct Server {
     pub reports: BTreeMap<String, String>,
     /// Addresses that fail, as a download that `curl` cannot finish.
     pub failing: Vec<String>,
+    /// Versions under `tools/` whose binary has no `completions` command.
+    pub no_completions: Vec<String>,
     /// Programs outside `tools/` and what `--version` prints.
     pub programs: BTreeMap<PathBuf, String>,
 }
@@ -217,6 +219,20 @@ fn answer(server: &mut Server, tools: &Path, call: &Call) -> Result<Reply, cw_ba
             .unwrap()
             .to_string_lossy()
             .into_owned();
+        let args: Vec<_> = call.args.iter().map(|arg| arg.to_str().unwrap()).collect();
+        if let ["completions", shell] = args.as_slice() {
+            if server.no_completions.contains(&version) {
+                return Ok(Reply {
+                    code: Some(2),
+                    stdout: Vec::new(),
+                    stderr: String::from("error: unrecognized subcommand 'completions'\n"),
+                });
+            }
+            return Ok(fake::reply(
+                0,
+                format!("# orbit {version} {shell} completions\n"),
+            ));
+        }
         let reported = server.reports.get(&version).cloned().unwrap_or(version);
         return Ok(fake::reply(0, format!("orbit {reported}\ncommit abc\n")));
     }

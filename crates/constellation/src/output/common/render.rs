@@ -1,7 +1,8 @@
 //! Writing a command's output and warnings through the kit's sink.
 
-use constellation_core::Error;
-use cw_cli::Sink;
+use constellation_core::app::home::{CompletionScript, Shell};
+use constellation_core::{APP, Env, Error};
+use cw_cli::{Probe, Sink, Terminal};
 use std::fmt::Display;
 use std::io::Write;
 use std::process::ExitCode;
@@ -86,4 +87,62 @@ fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, output: &Output) -> Result<()
 /// (STD-02 R31): it never changes the exit code.
 pub(crate) fn audit_warning(sink: &mut Sink, warning: &impl Display) {
     sink.warn(&warning.to_string());
+}
+
+/// Emit shell completions through `cw_cli::completion::handle`, flush the
+/// sink, and return the process exit code.
+pub(crate) fn finish_completions<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    matches: &clap::ArgMatches,
+    command: &clap::Command,
+) -> ExitCode {
+    let mut cleaned = command.clone();
+    strip_version_flags(&mut cleaned);
+    cw_cli::completion::handle(matches, &cleaned, sink);
+    match sink.finish().map_err(error::output_error) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => report(sink, &err),
+    }
+}
+
+/// Render `constellation`'s own shell completion scripts for `zsh`, `bash` and
+/// `fish` using [`cw_cli::completion::handle`].
+pub(crate) fn completion_scripts(command: &clap::Command) -> Vec<CompletionScript> {
+    let mut cleaned = command.clone();
+    strip_version_flags(&mut cleaned);
+    Shell::ALL
+        .into_iter()
+        .filter_map(|shell| {
+            let matches = command
+                .clone()
+                .try_get_matches_from(["constellation", "completions", shell.name()])
+                .ok()?;
+            let terminal = Terminal::decide(
+                &Env::from_vars([] as [(&str, &str); 0]),
+                APP,
+                Probe::piped(),
+                None,
+            );
+            let mut sink = Sink::new(terminal, Vec::new(), Vec::new());
+            if !cw_cli::completion::handle(&matches, &cleaned, &mut sink) {
+                return None;
+            }
+            let _ = sink.finish();
+            let (script, _err) = sink.into_parts();
+            Some(CompletionScript { shell, script })
+        })
+        .collect()
+}
+
+/// Disable clap's synthetic version flag across `command` and its subcommands
+/// before handing it to `cw_cli::completion::handle`. `cw-cli` 0.1.1 builds
+/// the command (materializing `ArgAction::Version`) and copies arguments onto a
+/// fresh `Command` without `.version(...)`, which trips clap's debug assertion.
+fn strip_version_flags(command: &mut clap::Command) {
+    *command = std::mem::take(command)
+        .disable_version_flag(true)
+        .propagate_version(false);
+    for sub in command.get_subcommands_mut() {
+        strip_version_flags(sub);
+    }
 }

@@ -90,6 +90,7 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
         .iter()
         .map(|line| (*line).to_owned())
         .collect();
+    done.completions = report.completions;
     Ok(done)
 }
 
@@ -127,5 +128,6 @@ fn item(
         to,
         action,
         follow_ups: Vec::new(),
+        completions: None,
     }
 }

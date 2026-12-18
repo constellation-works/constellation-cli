@@ -12,7 +12,7 @@ pub mod skill;
 
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
@@ -31,6 +31,9 @@ pub enum Command {
         skill_dir: Option<PathBuf>,
         /// Report the steps and write nothing.
         dry_run: bool,
+        /// Completion scripts for this CLI itself, written under
+        /// `completions/`.
+        completions: Vec<CompletionScript>,
     },
 }
 
@@ -43,6 +46,62 @@ impl Command {
             Self::Init { dry_run: false, .. } => Some(AuditMeta::new("init")),
         }
     }
+}
+
+/// A shell whose completion scripts are managed under `<home>/completions/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    /// Zsh (`completions/zsh/_<program>`).
+    Zsh,
+    /// Bash (`completions/bash/<program>.bash`).
+    Bash,
+    /// Fish (`completions/fish/<program>.fish`).
+    Fish,
+}
+
+impl Shell {
+    /// Every supported shell, in the order scripts are generated.
+    pub const ALL: [Self; 3] = [Self::Zsh, Self::Bash, Self::Fish];
+
+    /// The shell name passed to `completions <shell>` and used as the
+    /// subdirectory under `completions/`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Zsh => "zsh",
+            Self::Bash => "bash",
+            Self::Fish => "fish",
+        }
+    }
+
+    /// The file name for `program`'s completion script in this shell's
+    /// folder.
+    #[must_use]
+    pub fn file_name(self, program: &str) -> String {
+        match self {
+            Self::Zsh => format!("_{program}"),
+            Self::Bash => format!("{program}.bash"),
+            Self::Fish => format!("{program}.fish"),
+        }
+    }
+
+    /// Where `program`'s completion script lives under `completions_dir`.
+    #[must_use]
+    pub fn script_path(self, completions_dir: &Path, program: &str) -> PathBuf {
+        completions_dir
+            .join(self.name())
+            .join(self.file_name(program))
+    }
+}
+
+/// One generated completion script for this CLI, to write under
+/// `<home>/completions/`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompletionScript {
+    /// Target shell.
+    pub shell: Shell,
+    /// Script contents as printed by `completions <shell>`.
+    pub script: Vec<u8>,
 }
 
 /// What a `home` command produced.
@@ -71,7 +130,8 @@ pub struct InitReport {
 /// One step of `init`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
-    /// What it is about: `registry`, `directory`, `config`, `skill`, `link`.
+    /// What it is about: `registry`, `directory`, `config`, `skill`, `link`,
+    /// `completions`.
     pub what: &'static str,
     /// The path it acted on.
     pub path: PathBuf,
@@ -208,9 +268,12 @@ impl App for HomeApp {
     /// Dispatch only: the error translation is the chokepoint's.
     fn run(ctx: &Ctx<'_>, command: Command) -> Result<Outcome, Error> {
         match command {
-            Command::Init { skill_dir, dry_run } => {
-                init::init(ctx, skill_dir.as_deref(), dry_run).map(Outcome::Initialized)
-            }
+            Command::Init {
+                skill_dir,
+                dry_run,
+                completions,
+            } => init::init(ctx, skill_dir.as_deref(), &completions, dry_run)
+                .map(Outcome::Initialized),
         }
     }
 
