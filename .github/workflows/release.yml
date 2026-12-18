@@ -70,4 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/check-release.sh
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
+          notes_file="$RUNNER_TEMP/constellation-notes.md"
+          python3 scripts/extract-release-note.py "$GITHUB_REF_NAME" --output "$notes_file"
+          test -s "$notes_file"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file "$notes_file" dist/*
