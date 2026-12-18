@@ -69,10 +69,14 @@ an external install, named `install` or `upgrade` returns `tool_external` with
 the owner's command. `upgrade --all` lists external tools with their owner's
 command and skips them. `uninstall` checks first whether another installed tool
 depends on the target and can return `tool_needed`; when no dependent blocks it,
-a pure external install returns `tool_external` with the owner's command. If a
-former managed install's link and tree were removed but its registry row remains
-after completion cleanup failed, retrying uninstall removes the leftover
-completion scripts and row while preserving the replacement external link.
+a pure external install returns `tool_external` with the owner's command. A
+confirmed uninstall writes a version marker before removing the managed link.
+If link removal succeeds but removing the tool's tree fails, a confirmed retry
+uses that marker with the matching registry row to finish removing the tree
+and row, while leaving any replacement external link alone. A stale row by
+itself does not authorize deleting a surviving tree. If both the link and tree
+are already gone but the row remains, retrying uninstall removes the leftover
+completion scripts and row while preserving a replacement external link.
 
 `tool install` and `tool upgrade` share this publication path. Before switching
 to a new version, the CLI downloads the release archive, its checksum list and
