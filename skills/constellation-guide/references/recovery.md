@@ -21,7 +21,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `store_too_new` | The registry was written by a newer `constellation` | Upgrade the CLI; never delete the registry for this |
 | `store_corrupt`, `store_bad_record` | The registry cannot be read | Show the user the error; do not delete `registry.db` without their yes |
 | `config_invalid` | `config.toml` does not parse | Show the user the line the error names; the file is theirs to fix |
-| `path_occupied` | Something that is not the CLI's own is where `init` would write | Show the user the path; it is kept, never overwritten |
+| `path_occupied` | Where `init` would write, or a `hub/node update --path` dest taken post-read (same id, different bytes) | Kept; inspect it. Another id is `id_conflict`. Pick another path with their yes |
 | `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
 
 ## Tool installs
