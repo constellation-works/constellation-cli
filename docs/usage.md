@@ -61,8 +61,12 @@ A tool is `absent`, `installed` (its program runs) or `ready` (its own
 first-run setup is done). `SOURCE` is `managed` for a binary this CLI
 installed under `tools/<tool>/<version>/` whose `receipt.json` matches it,
 or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
-`PATH`. The CLI never changes an external install: `install`, `upgrade` and
-`uninstall` refuse with `tool_external` and the owner's own command.
+`PATH`. The CLI never changes an external install: `install` and `upgrade`
+refuse with `tool_external` and the owner's own command. A pure external
+`uninstall` is refused the same way. If a former managed install's link and
+tree were removed but its registry row remains after completion cleanup failed,
+retrying uninstall removes the leftover completion scripts and row while
+preserving the replacement external link.
 
 `tool install` downloads the release archive, its checksum list and the
 list's signature with `curl`, verifies the signature with the release key

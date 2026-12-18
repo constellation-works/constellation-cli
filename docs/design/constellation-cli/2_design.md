@@ -661,7 +661,7 @@ The CLI owns exactly what lies under `~/.constellation/tools/` with a receipt wh
 |---|---|---|---|
 | A binary under `tools/` with a matching receipt | `managed` | Reports `unchanged`, or installs the requested other version beside it | Act on it |
 | A binary under `tools/` whose digest no longer matches its receipt | `managed, altered` | Refused until the user removes it or reinstalls | `uninstall` removes it. `upgrade` is refused |
-| A binary elsewhere: npm, Homebrew, cargo, `~/.orbit/bin`, `~/.local/bin` | `external (npm)` and so on, from its resolved path | Refused, naming the path, version and owner. It already satisfies every prerequisite | Refused, with the owner's own command |
+| A binary elsewhere: npm, Homebrew, cargo, `~/.orbit/bin`, `~/.local/bin` | `external (npm)` and so on, from its resolved path | Refused, naming the path, version and owner. It already satisfies every prerequisite | A pure external install is refused, with the owner's own command. If a former managed install's row remains after its tree was removed, uninstall retries completion cleanup and deletes that row while preserving the external install |
 | Both a managed and an external binary | Both, with the one `PATH` picks marked | Nothing to do | Act on the managed one only. `status` says which one runs |
 
 **External installs are respected.** The CLI never moves, replaces, upgrades or removes a binary it did not install, including one installed with npm. It uses whichever binary `PATH` resolves, so the CLI and the user's shell always run the same program. A user who wants the managed install instead removes the external one with its owner's command and runs `tool install`.
@@ -678,7 +678,7 @@ The CLI owns exactly what lies under `~/.constellation/tools/` with a receipt wh
 - **Upgrade** is the seven install steps for the new version. The previous version's directory is kept, and `tool_install.previous_version` records it. `tool install <tool> --version <previous>` points the link back after checking that receipt. Older versions are deleted.
 - **A rollback changes the binary only.** A tool may have migrated its own data on first run of the newer version. The command says so and names the tool's own guidance.
 - **After an upgrade** the CLI prints the tool's follow-ups, such as `orbit workspace sync --all` and `orbit clock repair`. It does not run them.
-- **Uninstall** checks the receipts, removes the link, then the tool's directory under `tools/`, then the row. It never deletes a tool's data directory. It refuses while another installed tool needs the one being removed, as Formation needs Orbit.
+- **Uninstall** first refuses while another installed tool needs the one being removed, as Formation needs Orbit. It removes the tool's completion scripts, then the managed link, then the tool's directory under `tools/`, and deletes the registry row last. A completion-removal failure leaves the managed binary available for a retry. If an older uninstall already removed the managed link and tree but left the row after completion cleanup failed, a retry removes the leftover completions and row without touching a replacement external link. It never deletes a tool's data directory.
 - **`upgrade --all`** lists what it would change and applies it only with `--confirm`. External installs are listed with their owner's command and skipped.
 
 ### Where the CLI stops
