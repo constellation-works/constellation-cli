@@ -33,6 +33,7 @@ related_artifacts: []
 
 ## Task References
 
-- <public reference> — <verb phrase: what the task did>
+- <task ID> — <verb phrase describing what the task did>
 
-> List public issues or pull requests cited above.
+> List the task IDs cited above in plain text with a verb phrase describing
+> what each task did.

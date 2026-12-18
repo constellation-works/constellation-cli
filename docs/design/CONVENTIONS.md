@@ -5,7 +5,7 @@ status: Accepted
 type: design
 summary: How a feature's design docs under docs/design/ are laid out, what their frontmatter carries, and what earns a decision entry.
 created_date: 2026-09-26
-updated_date: 2026-11-28
+updated_date: 2026-12-17
 ---
 
 # Design Doc Conventions
@@ -50,8 +50,10 @@ Every numbered doc keeps the frontmatter from `_templates/` (`title` equals
 the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
 matches the filename; `created_date` stays as first written and
 `updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
-and `next` step. Run `make feature-board` after changing either field. A
-document that cites public tasks ends with a **Task References** section.
+and `next` step. Run `make feature-board` after changing either field.
+Each numbered document ends with a **Task References** list of the task IDs it
+cites. Cite each task ID as plain text with a verb phrase describing what the
+task did.
 
 ## 3. What earns a decision entry
 
@@ -65,6 +67,8 @@ A decision enters `4_decisions.md` through one of two doors:
 Either way it names a real alternative and a non-trivial `Cost:`. Everything
 else is design prose in `2_design.md`. A departure from an adopted
 constellation standard is always a decision entry, citing `STD-nn@<version> §Rn`.
+Each entry also carries a `**Principles:**` line naming the canon principles
+that decided it and any trade-off (`CP-a over CP-b`) with a reason.
 
 A superseded entry stays in place (STD-06 R11). Its first line under the title
 is the bold label `**Superseded by:**` followed by a link to the successor's
@@ -80,6 +84,7 @@ moved while the decision stands.
 
 ## 4. Links and ids
 
-Link to repository files with relative paths. Cite public issues and pull
-requests with a phrase describing the change. Use placeholders in examples
-and help text. Private task IDs belong in the tracker.
+Link to repository files with relative paths. Cite task IDs as plain text with
+a verb phrase describing what each task did; leave live status in the tracker.
+Cite public issues and pull requests with a phrase describing the change. Use
+placeholders in examples and help text.
