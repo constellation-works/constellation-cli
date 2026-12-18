@@ -640,9 +640,10 @@ formation  absent     -        -               -          constellation tool ins
 4. Unpack into `tools/<tool>/<version>/`, refusing any entry that would land outside it.
 5. Run the new binary once with `--version`, under a deadline and a cleared environment. It must report the version asked for.
 6. Write `receipt.json` beside it: the tool, version, the binary's digest, the address it came from, how it was verified and when.
-7. Point `bin/<tool>` at the new version by renaming a new link over the old one, and record the row.
+7. Point `bin/<tool>` at the new version by renaming a new link over the old one.
+8. Record the registry row, prune superseded versions, and write the completion scripts.
 
-Until step 7 the version in use is untouched, so a failed install or upgrade changes nothing the user can observe.
+If a step fails before the link switch in step 7 succeeds, the previous version remains active. A later failure while recording the installation, pruning old versions, or writing completion scripts is reported but leaves the new version linked. After clearing the cause of a completion-write failure, rerun `constellation tool upgrade <tool>` to reconcile completions with the active version; the tool may report that its version is unchanged.
 
 | Tool | Release today | What `tool install` needs |
 |---|---|---|

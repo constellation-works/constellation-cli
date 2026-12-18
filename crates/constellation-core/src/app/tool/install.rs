@@ -1,8 +1,11 @@
 //! `tool install`: put a signed release binary under the home directory,
 //! verified before it is ever run, then point `bin/<tool>` at it.
 //!
-//! Until the link is swapped, the version in use is untouched, so a failed
-//! install or upgrade changes nothing the user can observe.
+//! If a step fails before the link switch succeeds, the previous version
+//! remains active. A later failure while recording the installation,
+//! pruning old versions, or writing completion scripts is reported but
+//! leaves the new version linked; rerun `tool upgrade <tool>` to reconcile
+//! completions with the active version.
 
 use constellation_store::contract::{Receipt, Tool, ToolInstall, Version};
 use constellation_store::digest;
