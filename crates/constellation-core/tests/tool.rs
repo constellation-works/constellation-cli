@@ -19,6 +19,7 @@ use constellation_core::app::tool::{
     UpgradeAction,
 };
 use constellation_core::contract::{Tool, Version};
+use constellation_core::port::FileTree;
 use std::path::Path;
 use std::process::{Command as Process, Stdio};
 use std::str::FromStr;
@@ -608,6 +609,121 @@ fn uninstall_needs_confirm_removes_only_its_own_files_and_waits_for_dependents()
         );
     }
     assert_eq!(world.rows(), "[]");
+}
+
+#[test]
+fn interrupted_uninstall_retries_completion_cleanup_without_touching_external_files() {
+    for legacy in [false, true] {
+        let world = World::new();
+        world.publish("0.60.0");
+        install(&world, None).unwrap();
+        let external = world.path_dir.join("orbit");
+        world.put_program(&external, None, "orbit 0.58.0");
+        let unrelated = world.home.join("completions/zsh/_other");
+        world.fakes.tree.put_file(&unrelated, b"other", false);
+
+        // A non-file at the first completion path makes removal fail. It models
+        // a transient removal error at the real file-tree boundary.
+        let zsh = world.home.join("completions/zsh/_orbit");
+        world.fakes.tree.put_link(&zsh, &external);
+        let command = |confirm, dry_run| Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm,
+            dry_run,
+        };
+        assert!(run(&world, command(true, false)).is_err());
+        assert_ne!(world.rows(), "[]");
+        assert!(linked(&world).is_some());
+
+        // Recreate the state left by an older uninstall that removed the link and
+        // tree before failing. An external install can take the vacated link.
+        if legacy {
+            world
+                .fakes
+                .tree
+                .remove_link(&world.home.join("bin/orbit"))
+                .unwrap();
+            world
+                .fakes
+                .tree
+                .remove_tree(&world.home.join("tools/orbit"))
+                .unwrap();
+            world
+                .fakes
+                .tree
+                .put_link(&world.home.join("bin/orbit"), &external);
+        }
+        // Clear the failure and plan before applying the retry.
+        world.fakes.tree.put_file(&zsh, b"old completion", false);
+        let before_tree = world.fakes.tree.describe();
+        let before_rows = world.rows();
+        for confirm in [false, true] {
+            let Outcome::Uninstalled(plan) = run(&world, command(confirm, true)).unwrap() else {
+                panic!()
+            };
+            assert!(plan.dry_run);
+            assert!(plan.removed);
+            assert_eq!(world.fakes.tree.describe(), before_tree);
+            assert_eq!(world.rows(), before_rows);
+        }
+        let Outcome::Uninstalled(report) = run(&world, command(true, false)).unwrap() else {
+            panic!()
+        };
+        assert!(report.removed);
+        assert_eq!(world.rows(), "[]");
+        for rel in [
+            "completions/zsh/_orbit",
+            "completions/bash/orbit.bash",
+            "completions/fish/orbit.fish",
+        ] {
+            assert!(
+                world.fakes.tree.file(&world.home.join(rel)).is_none(),
+                "{rel}"
+            );
+        }
+        assert_eq!(
+            world.fakes.tree.file(&unrelated).as_deref(),
+            Some(b"other".as_slice())
+        );
+        assert_eq!(
+            world.fakes.tree.file(&external).as_deref(),
+            Some(b"#!/bin/sh\n".as_slice())
+        );
+        if legacy {
+            assert_eq!(linked(&world), Some(format!("link {}", external.display())));
+        } else {
+            assert_eq!(linked(&world), None);
+        }
+    }
+}
+
+#[test]
+fn stale_registry_row_does_not_authorize_removing_a_surviving_tree() {
+    let world = World::new();
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    let external = world.path_dir.join("orbit");
+    world.put_program(&external, None, "orbit 0.58.0");
+    world
+        .fakes
+        .tree
+        .put_link(&world.home.join("bin/orbit"), &external);
+    let before_tree = world.fakes.tree.describe();
+    let before_rows = world.rows();
+    let Outcome::Uninstalled(report) = run(
+        &world,
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(!report.removed);
+    assert_eq!(world.fakes.tree.describe(), before_tree);
+    assert_eq!(world.rows(), before_rows);
 }
 
 #[test]
