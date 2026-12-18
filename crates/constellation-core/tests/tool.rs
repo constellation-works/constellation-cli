@@ -439,6 +439,11 @@ fn failed_completion_write_during_upgrade_repairs_on_retry_with_no_writes_in_pla
             panic!()
         };
         assert!(!plan.applied, "{command:?}");
+        assert_eq!(
+            plan.items[0].action,
+            UpgradeAction::WouldReconcileCompletions,
+            "{command:?}"
+        );
         assert_eq!(plan.items[0].completions, None, "{command:?}");
         assert_eq!(world.fakes.tree.describe(), before_tree, "{command:?}");
         assert_eq!(world.rows(), before_rows, "{command:?}");

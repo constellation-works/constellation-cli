@@ -311,6 +311,9 @@ pub enum UpgradeAction {
     Upgraded,
     /// It would be upgraded.
     WouldUpgrade,
+    /// Already at the latest release, but confirming would rewrite its
+    /// completion scripts.
+    WouldReconcileCompletions,
     /// An external install, left to its owner.
     SkippedExternal {
         /// Its owner.
@@ -330,6 +333,7 @@ impl UpgradeAction {
             Self::Unchanged => "unchanged",
             Self::Upgraded => "upgraded",
             Self::WouldUpgrade => "would upgrade",
+            Self::WouldReconcileCompletions => "would reconcile completions",
             Self::SkippedExternal { .. } => "skipped: external",
             Self::SkippedAbsent => "skipped: absent",
         }

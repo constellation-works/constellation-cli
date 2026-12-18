@@ -75,8 +75,9 @@ own install command. That refusal describes what this CLI installs, not
 whether an upstream release is signed. `install --version <previous>` links a kept earlier
 version again. `upgrade` keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan
-and applies it only with `--confirm`. `uninstall` needs `--confirm` and
-never deletes a tool's own data directory.
+and applies it only with `--confirm`. The plan also reports when confirming
+would rewrite completion scripts at the same version. `uninstall` needs
+`--confirm` and never deletes a tool's own data directory.
 
 ## Shell completions
 

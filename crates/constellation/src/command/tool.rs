@@ -261,7 +261,8 @@ fn app_command(command: ToolCommand) -> Result<tool::Command, Error> {
 /// The app's outcome as the payload every output mode renders, with the
 /// line that names what was written (STD-01 R30). `plan_only` is an
 /// `upgrade --all` without `--confirm`, which says how to apply its plan,
-/// or that nothing would change.
+/// names completion reconciliation when confirming would rewrite scripts at
+/// the same version, or says that nothing would change.
 fn output(outcome: Outcome, plan_only: bool) -> Output {
     match outcome {
         Outcome::Listed(tools) => Output::new(Payload::Tools(
@@ -300,15 +301,22 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
                     ));
                 }
             }
+            let wants_upgrade = report
+                .items
+                .iter()
+                .any(|item| item.action == UpgradeAction::WouldUpgrade);
+            let wants_reconcile = report
+                .items
+                .iter()
+                .any(|item| item.action == UpgradeAction::WouldReconcileCompletions);
             let notice = if report.applied {
                 None
-            } else if plan_only
-                && !report
-                    .items
-                    .iter()
-                    .any(|item| item.action == UpgradeAction::WouldUpgrade)
-            {
+            } else if plan_only && !wants_upgrade && !wants_reconcile {
                 Some(String::from("nothing would change"))
+            } else if plan_only && !wants_upgrade && wants_reconcile {
+                Some(String::from(
+                    "nothing was changed; pass --confirm to reconcile completions",
+                ))
             } else if plan_only {
                 Some(String::from(
                     "nothing was changed; pass --confirm to apply this plan",
