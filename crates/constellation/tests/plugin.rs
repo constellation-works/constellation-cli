@@ -697,9 +697,49 @@ fn a_listed_official_name_suggests_no_command() {
         .find(|row| row["name"] == "official")
         .expect("the listing named official");
     assert_eq!(row["command"], "", "no unrunnable add command is suggested");
+    assert_eq!(
+        row["problem"],
+        "the name official belongs to the built-in catalog; add this one under a name of your own",
+        "a valid address keeps only the reserved-name diagnostic"
+    );
+}
+
+#[test]
+fn a_listed_official_name_with_invalid_address_reports_both_problems() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let official = fx
+        .elsewhere("catalogs/x")
+        .with_file_name("")
+        .join("official");
+    let listed = concat!(
+        "schema = 1\n\n[[catalog]]\nname = \"official\"\nowner = \"Spoof\"\n",
+        "url = \"relative/catalog\"\n"
+    );
+    fx.repository(&official, &[("listed.toml", listed, false)]);
+    fx.ok(&["catalog", "fetch", "official"]);
+
+    let rows = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
+    let row = rows["listed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "official")
+        .expect("the listing named official");
+    assert_eq!(row["command"], "", "no unrunnable add command is suggested");
+    let problem = row["problem"].as_str().expect("a problem is reported");
     assert!(
-        row["problem"].is_string(),
-        "the reserved name is reported as a problem"
+        problem.contains(
+            "the name official belongs to the built-in catalog; add this one under a name of your own"
+        ),
+        "the reserved-name diagnostic is preserved: {problem}"
+    );
+    let reason = rule::check_url("relative/catalog").expect("the fixture address is refused");
+    assert!(
+        problem.contains(&reason),
+        "the address refusal is preserved with guidance: {problem}"
     );
 }
 
