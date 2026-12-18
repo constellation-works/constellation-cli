@@ -18,11 +18,18 @@ use constellation_core::app::tool::{
     self, Command, CompletionsResult, InstallResult, Outcome, Source, Target, ToolState,
     UpgradeAction,
 };
-use constellation_core::contract::{Tool, Version};
+use constellation_core::contract::{Digest, Tool, Version};
+use constellation_core::fake::{FakeTree, failure};
+use constellation_core::host::Host;
 use constellation_core::port::FileTree;
-use std::path::Path;
+use constellation_store::Store;
+use constellation_store::digest::TreeDigest;
+use constellation_store::tree::{Change, Entry, Program, TreeFile, Walk};
+use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use support::World;
@@ -32,6 +39,134 @@ const GRANDCHILD_PID: &str = "grandchild.pid";
 
 /// A way to make one step of an install fail.
 type Failure = Box<dyn Fn(&World)>;
+
+/// `FakeTree` wrapper that fails `remove_link` on `target` while armed.
+#[derive(Debug)]
+struct FailingLinkTree {
+    inner: Arc<FakeTree>,
+    target: PathBuf,
+    fail_unlink: Arc<AtomicBool>,
+}
+
+impl FileTree for FailingLinkTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        self.inner.entry(path)
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.ensure_dir(path)
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        self.inner.read_file(path, limit)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.write_file(path, bytes)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.create_file(path, bytes)
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.link(link, target)
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.swap_link(link, target)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        if self.fail_unlink.load(Ordering::Relaxed) && link == self.target {
+            return Err(failure(
+                cw_base::Kind::Io,
+                "io_error",
+                format!("cannot unlink {}: permission denied", link.display()),
+            ));
+        }
+        self.inner.remove_link(link)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.remove_tree(dir)
+    }
+
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        self.inner.prune_empty(dir)
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        self.inner.list(dir)
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.unpack(archive, dest)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        self.inner.file_digest(path)
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        self.inner.tree_digest(root, exclude)
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        self.inner.programs(dirs, name)
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        self.inner.materialize(dest, files)
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        self.inner.walk(root, exclude)
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        self.inner.read_shared(path, limit)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.write_shared(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+        journal: &Path,
+    ) -> Result<Change, cw_base::Error> {
+        self.inner.create_shared(path, bytes, executable, journal)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.ensure_shared_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.link_shared(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.remove_file(path)
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        self.inner.canonical(path)
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        self.inner.store_snapshot(from, dest, exclude)
+    }
+}
 
 fn run(world: &World, command: Command) -> Result<Outcome, Error> {
     tool::exec(&world.runtime, &World::origin(), command)
@@ -73,6 +208,24 @@ fn linked(world: &World) -> Option<String> {
         .describe()
         .get(&world.home.join("bin/orbit"))
         .cloned()
+}
+
+fn world_with_failing_unlink() -> (World, Arc<AtomicBool>) {
+    let mut world = World::new();
+    let fail_unlink = Arc::new(AtomicBool::new(false));
+    let mut ports = world.fakes.ports();
+    ports.tree = Arc::new(FailingLinkTree {
+        inner: Arc::clone(&world.fakes.tree),
+        target: world.home.join("bin/orbit"),
+        fail_unlink: Arc::clone(&fail_unlink),
+    });
+    let host = Host::new(
+        Store::open(&world.home),
+        world.runtime.state().machine().clone(),
+        ports,
+    );
+    world.runtime = constellation_core::Runtime::new(&world.home, host);
+    (world, fail_unlink)
 }
 
 #[test]
@@ -707,6 +860,161 @@ fn stale_registry_row_does_not_authorize_removing_a_surviving_tree() {
     let world = World::new();
     world.publish("0.60.0");
     install(&world, None).unwrap();
+    let external = world.path_dir.join("orbit");
+    world.put_program(&external, None, "orbit 0.58.0");
+    world
+        .fakes
+        .tree
+        .put_link(&world.home.join("bin/orbit"), &external);
+    let before_tree = world.fakes.tree.describe();
+    let before_rows = world.rows();
+    let Outcome::Uninstalled(report) = run(
+        &world,
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(!report.removed);
+    assert_eq!(world.fakes.tree.describe(), before_tree);
+    assert_eq!(world.rows(), before_rows);
+}
+
+#[test]
+fn uninstall_unlink_failure_keeps_command_runnable_until_cleared() {
+    let (world, fail_unlink) = world_with_failing_unlink();
+
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    let data_dir = world.user_home.join(".orbit");
+    world
+        .fakes
+        .tree
+        .put_file(&data_dir.join("config.toml"), b"", false);
+    let unrelated = world.home.join("completions/zsh/_other");
+    world.fakes.tree.put_file(&unrelated, b"other", false);
+
+    let binary = world.home.join("tools/orbit/0.60.0/orbit");
+    let before_rows = world.rows();
+    fail_unlink.store(true, Ordering::Relaxed);
+
+    let err = run(
+        &world,
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    assert_eq!(linked(&world), Some(format!("link {}", binary.display())));
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .programs(&[world.home.join("bin")], "orbit")
+            .into_iter()
+            .map(|program| program.resolved)
+            .collect::<Vec<_>>(),
+        vec![binary.clone()]
+    );
+    let Outcome::Shown(status) = run(&world, Command::Show { tool: Tool::Orbit }).unwrap() else {
+        panic!()
+    };
+    assert_eq!(status.state, ToolState::Ready);
+    assert_eq!(status.source, Some(Source::Managed));
+    assert_eq!(
+        status.version.as_ref().map(ToString::to_string).as_deref(),
+        Some("0.60.0")
+    );
+    assert_eq!(
+        status
+            .managed
+            .as_ref()
+            .map(|managed| (managed.altered, managed.runs)),
+        Some((false, true))
+    );
+    let Outcome::Installed(reinstall) = install(&world, Some("0.60.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(reinstall.result, InstallResult::Unchanged);
+    assert_eq!(world.rows(), before_rows);
+
+    // Once the unlink failure clears, confirmed uninstall finishes cleanup
+    // while leaving the tool's own data directory and unrelated files intact.
+    fail_unlink.store(false, Ordering::Relaxed);
+    let Outcome::Uninstalled(report) = run(
+        &world,
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(report.removed);
+    assert_eq!(report.data_dir.as_deref(), Some(data_dir.as_path()));
+    assert_eq!(linked(&world), None);
+    assert!(
+        !world
+            .fakes
+            .tree
+            .describe()
+            .keys()
+            .any(|path| path.starts_with(world.home.join("tools/orbit")))
+    );
+    for rel in [
+        "completions/zsh/_orbit",
+        "completions/bash/orbit.bash",
+        "completions/fish/orbit.fish",
+    ] {
+        assert!(
+            world.fakes.tree.file(&world.home.join(rel)).is_none(),
+            "{rel}"
+        );
+    }
+    assert_eq!(world.rows(), "[]");
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&data_dir.join("config.toml"))
+            .as_deref(),
+        Some(b"".as_slice())
+    );
+    assert_eq!(
+        world.fakes.tree.file(&unrelated).as_deref(),
+        Some(b"other".as_slice())
+    );
+}
+
+#[test]
+fn uninstall_after_unlink_failure_leaves_replacement_external_link_intact() {
+    let (world, fail_unlink) = world_with_failing_unlink();
+
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    fail_unlink.store(true, Ordering::Relaxed);
+    assert!(
+        run(
+            &world,
+            Command::Uninstall {
+                tool: Tool::Orbit,
+                confirm: true,
+                dry_run: false,
+            },
+        )
+        .is_err()
+    );
+    fail_unlink.store(false, Ordering::Relaxed);
+
     let external = world.path_dir.join("orbit");
     world.put_program(&external, None, "orbit 0.58.0");
     world
