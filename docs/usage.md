@@ -61,12 +61,18 @@ A tool is `absent`, `installed` (its program runs) or `ready` (its own
 first-run setup is done). `SOURCE` is `managed` for a binary this CLI
 installed under `tools/<tool>/<version>/` whose `receipt.json` matches it,
 or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
-`PATH`. The CLI never changes an external install: `install` and `upgrade`
-refuse with `tool_external` and the owner's own command. A pure external
-`uninstall` is refused the same way. If a former managed install's link and
-tree were removed but its registry row remains after completion cleanup failed,
-retrying uninstall removes the leftover completion scripts and row while
-preserving the replacement external link.
+`PATH`. The CLI never changes an external install. A named `install` or
+`upgrade` checks whether the tool is manageable before checking ownership, so
+an unsupported tool can return `tool_not_manageable` with its install guidance
+even when it is already installed externally. For a manageable tool with only
+an external install, named `install` or `upgrade` returns `tool_external` with
+the owner's command. `upgrade --all` lists external tools with their owner's
+command and skips them. `uninstall` checks first whether another installed tool
+depends on the target and can return `tool_needed`; when no dependent blocks it,
+a pure external install returns `tool_external` with the owner's command. If a
+former managed install's link and tree were removed but its registry row remains
+after completion cleanup failed, retrying uninstall removes the leftover
+completion scripts and row while preserving the replacement external link.
 
 `tool install` and `tool upgrade` share this publication path. Before switching
 to a new version, the CLI downloads the release archive, its checksum list and
