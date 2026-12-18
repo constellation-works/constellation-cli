@@ -64,16 +64,23 @@ or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
 `PATH`. The CLI never changes an external install: `install`, `upgrade` and
 `uninstall` refuse with `tool_external` and the owner's own command.
 
-`tool install` downloads the release archive, its checksum list and the
-list's signature with `curl`, verifies the signature with the release key
+`tool install` and `tool upgrade` share this publication path. Before switching
+to a new version, the CLI downloads the release archive, its checksum list and
+the list's signature with `curl`, verifies the signature with the release key
 compiled into the binary and the archive against the list, unpacks it, runs
 the new binary once with `--version`, writes its receipt and only then points
-`bin/<tool>` at it. A failure at any step leaves the version in use as it
-was. Only Orbit is managed by this CLI today; Canon, Scribe and Formation are
-`not yet manageable` and are refused with `tool_not_manageable` and their
-own install command. That refusal describes what this CLI installs, not
-whether an upstream release is signed. `install --version <previous>` links a kept earlier
-version again. `upgrade` keeps the previous version and prints the tool's
+`bin/<tool>` at it. If a step fails before that link switch succeeds, the
+previous version remains active. A later failure while recording the
+installation, pruning old versions or writing completion scripts is reported
+but does not switch the active link back. After clearing the cause of a
+completion-write failure, rerun `constellation tool upgrade <tool>` to
+reconcile completions with the active version; the tool may report that its
+version is unchanged. Only Orbit is managed by this CLI today; Canon, Scribe
+and Formation are `not yet manageable` and are refused with
+`tool_not_manageable` and their own install command. That refusal describes
+what this CLI installs, not whether an upstream release is signed.
+`install --version <previous>` links a kept earlier version again. `upgrade`
+keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan
 and applies it only with `--confirm`. The plan also reports when confirming
 would rewrite completion scripts at the same version. `uninstall` needs
