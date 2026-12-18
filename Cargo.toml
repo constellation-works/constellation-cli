@@ -66,12 +66,9 @@ toml = { version = "1", default-features = false, features = ["parse", "display"
 # An Orbit plugin's plugin.yaml, read as data by `plugin show --source` (the
 # store); the YAML crate Orbit itself reads its manifests with.
 yaml_serde = "0.10.7"
-tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
 tracing = "0.1"
-# No `ansi`: log lines go to stderr as plain text in every mode.
-tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter"] }
 
 [profile.release]
 strip = true

@@ -41,7 +41,6 @@ constellation-system = { workspace = true, features = ["test-release-key"] }
 flate2 = { workspace = true }
 rsa = { workspace = true }
 tar = { workspace = true }
-tempfile = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 
 [lints]
