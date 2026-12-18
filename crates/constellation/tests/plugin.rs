@@ -1391,3 +1391,38 @@ fn unscoped_uninitialized_orbit_is_not_contacted() {
             .any(|call| call.starts_with("plugin "))
     );
 }
+
+#[test]
+fn orbit_failure_uses_stderr_error_after_leading_tracing_warning() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    fs::write(state.join("fail-plugin-list-stderr"), "").unwrap();
+
+    let output = fx.run(&["plugin", "list", "--json"]);
+
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap();
+    assert!(
+        message.contains("error: Orbit plugin list failed"),
+        "{message}"
+    );
+    assert!(!message.contains("WARN orbit.core.actor"), "{message}");
+}
+
+#[test]
+fn orbit_json_failure_uses_error_object_from_stdout() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    fs::write(state.join("fail-plugin-list-json"), "").unwrap();
+
+    let output = fx.run(&["plugin", "list", "--json"]);
+
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap();
+    assert!(message.contains("Orbit rejected plugin list"), "{message}");
+    assert!(!message.contains("WARN orbit.core.actor"), "{message}");
+}

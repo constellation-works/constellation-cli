@@ -208,15 +208,29 @@ impl Reply {
         self.code == Some(0)
     }
 
-    /// The first line of stderr, trimmed, for a message.
+    /// The first non-empty, non-tracing line of stderr, trimmed, for a message.
     #[must_use]
     pub fn first_error_line(&self) -> &str {
         self.stderr
             .lines()
             .map(str::trim)
-            .find(|line| !line.is_empty())
+            .find(|line| !line.is_empty() && !is_tracing_line(line))
             .unwrap_or("")
     }
+}
+
+/// Whether `line` starts with a tracing level, optionally preceded by a timestamp.
+fn is_tracing_line(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let Some(first) = words.next() else {
+        return false;
+    };
+    let level = if matches!(first, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
+        first
+    } else {
+        words.next().unwrap_or("")
+    };
+    matches!(level, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR")
 }
 
 /// The crate's error for a child that did not start.
