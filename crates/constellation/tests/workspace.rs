@@ -3268,6 +3268,148 @@ fn node_update_path_only_creates_identity_and_dry_run_is_read_only() {
 }
 
 #[test]
+fn hub_as_node_update_path_only_creates_manifest_and_dry_run_is_read_only() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    let child = world.ok(&[
+        "hub",
+        "init",
+        "child",
+        "--division",
+        "platform",
+        "--without-orbit",
+    ]);
+    let leaf = world.ok(&["node", "init", "leaf", "--hub", "child", "--without-orbit"]);
+    let child_path = world.path("child");
+    world.ok(&[
+        "node",
+        "register",
+        child_path.to_str().unwrap(),
+        "--hub",
+        "parent",
+        "--without-orbit",
+    ]);
+
+    for (verb, dest_rel) in [
+        ("node", "parent/codebases/moved-child"),
+        ("hub", "parent/codebases/moved-child-again"),
+    ] {
+        let destination = world.path(dest_rel);
+        fs::create_dir_all(&destination).unwrap();
+        let before_files = tree(&world.path("parent"));
+        let before_registry = support::state_of(&world.fx.root())
+            .into_iter()
+            .filter(|(name, _, _)| name.starts_with("registry.db"))
+            .collect::<Vec<_>>();
+        let path = destination.to_str().unwrap();
+        let dry = world.ok(&[verb, "update", "child", "--path", path, "--dry-run"]);
+        let manifest_path = destination
+            .canonicalize()
+            .unwrap()
+            .join("constellation.toml");
+        assert!(
+            dry["files"].as_array().unwrap().iter().any(|file| {
+                file["path"] == manifest_path.to_str().unwrap() && file["change"] == "would create"
+            }),
+            "{verb} dry run missing would create: {dry}"
+        );
+        assert_eq!(tree(&world.path("parent")), before_files);
+        assert_eq!(
+            support::state_of(&world.fx.root())
+                .into_iter()
+                .filter(|(name, _, _)| name.starts_with("registry.db"))
+                .collect::<Vec<_>>(),
+            before_registry
+        );
+
+        world.ok(&[verb, "update", "child", "--path", path]);
+        let written = read(&manifest_path);
+        assert!(written.contains(child["id"].as_str().unwrap()), "{written}");
+        assert!(written.contains("division = \"platform\""), "{written}");
+        assert!(written.contains(leaf["id"].as_str().unwrap()), "{written}");
+        assert!(written.contains("name = \"leaf\""), "{written}");
+        let relative = dest_rel.strip_prefix("parent/").unwrap();
+        assert!(
+            read(&world.path("parent/constellation.toml"))
+                .contains(&format!("path = \"{relative}\"")),
+            "{}",
+            read(&world.path("parent/constellation.toml"))
+        );
+        let shown = world.ok(&["node", "show", "child"]);
+        let identity = shown["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["check"] == "identity")
+            .unwrap();
+        assert_eq!(identity["ok"], true, "{shown}");
+        let manifest_check = shown["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["check"] == "manifest")
+            .unwrap();
+        assert_eq!(manifest_check["ok"], true, "{shown}");
+    }
+}
+
+#[test]
+fn hub_as_node_update_branch_only_with_missing_checkout_updates_parent_and_registry() {
+    let world = World::new();
+    world.ok(&["hub", "init", "parent", "--without-orbit"]);
+    world.ok(&["hub", "init", "child", "--without-orbit"]);
+    let checkout = world.path("child");
+    world.ok(&[
+        "node",
+        "register",
+        checkout.to_str().unwrap(),
+        "--hub",
+        "parent",
+        "--without-orbit",
+    ]);
+    let parent_dir = world.path("parent").canonicalize().unwrap();
+    let parent_manifest = parent_dir.join("constellation.toml");
+    let own_manifest = checkout.canonicalize().unwrap().join("constellation.toml");
+    fs::remove_dir_all(&checkout).unwrap();
+
+    let dry = world.ok(&[
+        "node",
+        "update",
+        "child",
+        "--branch",
+        "release",
+        "--dry-run",
+    ]);
+    let dry_files = dry["files"].as_array().unwrap();
+    assert!(
+        dry_files.iter().any(|file| {
+            file["path"] == parent_manifest.to_str().unwrap() && file["change"] == "replaced"
+        }),
+        "{dry}"
+    );
+    assert!(
+        !dry_files.iter().any(|file| {
+            file["path"] == own_manifest.to_str().unwrap() || file["change"] == "would create"
+        }),
+        "{dry}"
+    );
+    assert!(!checkout.exists());
+
+    let applied = world.ok(&["node", "update", "child", "--branch", "release"]);
+    assert!(
+        !applied["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| file["path"] == own_manifest.to_str().unwrap()),
+        "{applied}"
+    );
+    assert!(!checkout.exists());
+    assert!(read(&parent_manifest).contains("branch = \"release\""));
+    assert_eq!(world.ok(&["node", "show", "child"])["branch"], "release");
+}
+
+#[test]
 fn node_update_branch_only_with_missing_checkout_updates_parent_and_registry() {
     let world = World::new();
     world.ok(&["hub", "init", "parent", "--without-orbit"]);
