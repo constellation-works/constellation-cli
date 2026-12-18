@@ -28,6 +28,8 @@ pub(super) struct Orbit {
     pub(super) program: PathBuf,
     /// The version it reports.
     pub(super) version: Version,
+    /// Whether the selected root has completed setup.
+    pub(super) ready: bool,
 }
 
 /// A plugin Orbit holds.
@@ -51,13 +53,15 @@ pub(super) fn find_in(
     host: &Host,
     snapshot: &constellation_store::Snapshot,
 ) -> Result<Option<Orbit>, Error> {
-    orbit_root(host)?;
+    let root = orbit_root(host)?;
     let status: ToolStatus =
-        tool::status_in(host, Tool::Orbit, snapshot).map_err(cw_base::Error::from)?;
+        tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
     Ok(match (status.state, status.path, status.version) {
-        (ToolState::Installed | ToolState::Ready, Some(program), Some(version)) => {
-            Some(Orbit { program, version })
-        }
+        (ToolState::Installed | ToolState::Ready, Some(program), Some(version)) => Some(Orbit {
+            program,
+            version,
+            ready: status.state == ToolState::Ready,
+        }),
         _ => None,
     })
 }
@@ -72,6 +76,9 @@ pub(super) fn require(host: &Host) -> Result<Orbit, Error> {
 
 /// Every plugin Orbit holds: `orbit plugin list --json`.
 pub(super) fn held(host: &Host, orbit: &Orbit) -> Result<Vec<HeldPlugin>, Error> {
+    if !orbit.ready {
+        return Ok(Vec::new());
+    }
     let call = call(
         host,
         orbit,
@@ -100,6 +107,25 @@ pub(super) fn held(host: &Host, orbit: &Orbit) -> Result<Vec<HeldPlugin>, Error>
             })
         })
         .collect())
+}
+
+pub(super) fn require_ready(host: &Host, orbit: &Orbit) -> Result<(), Error> {
+    if orbit.ready {
+        return Ok(());
+    }
+    let root = orbit_root(host)?;
+    let scope = host.machine().scoped().then_some(root.as_deref()).flatten();
+    let prefix = scope.map_or_else(
+        || "orbit".to_owned(),
+        |root| {
+            format!(
+                "orbit --root {}",
+                crate::next::shell_quote(&root.display().to_string())
+            )
+        },
+    );
+    let init = format!("{prefix} init --non-interactive --machine-name <name> --task-prefix <ABC>");
+    Err(Error::OrbitNotReady { init })
 }
 
 /// `orbit plugin add <dir>`: Orbit installs the verified bytes, disabled.

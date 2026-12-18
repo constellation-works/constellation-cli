@@ -136,6 +136,7 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
             command: host.machine().command("tool install orbit"),
         });
     };
+    orbit::require_ready(host, orbit)?;
     if let Some(adopted) = adopt(ctx, &detail, &staged, held.as_deref(), record.is_none())? {
         return Ok(report(adopted, ChangeResult::Recorded, steps, from));
     }

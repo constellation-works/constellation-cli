@@ -70,16 +70,20 @@ case "$1 $2" in
   "init "*)
     root="${ORBIT_ROOT:-$HOME/.orbit}"
     mkdir -p "$root" && : > "$root/config.toml" ;;
-  "plugin list")
+  "plugin "*)
+    [ -f "${ORBIT_ROOT:-$HOME/.orbit}/config.toml" ] || { echo "uninitialized Orbit root" >&2; exit 1; }
+    case "$2" in
+  list)
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
-  "plugin add")
+  add)
     name=$(sed -n 's/^  name: *//p' "$3/.orbit-plugin/plugin.yaml" | head -n 1)
     version=$(sed -n 's/^  version: *//p' "$3/.orbit-plugin/plugin.yaml" | head -n 1)
     printf '[{"name":"%s","version":"%s","source":"%s"}]\n' "$name" "$version" "$3" > "$state/plugins.json" ;;
-  "plugin upgrade")
+  upgrade)
     version=$(sed -n 's/^  version: *//p' "$4/.orbit-plugin/plugin.yaml" | head -n 1)
     printf '[{"name":"%s","version":"%s","source":"%s"}]\n' "$3" "$version" "$4" > "$state/plugins.json" ;;
-  "plugin remove") rm -f "$state/plugins.json" ;;
+  remove) rm -f "$state/plugins.json" ;;
+    esac ;;
   "workspace list")
     if [ -f "$state/fail-list" ]; then echo "error: workspace registry unavailable" >&2; exit 1; fi
     printf '['; sep=''
