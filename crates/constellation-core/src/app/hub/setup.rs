@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::book::{Book, Extras};
 use super::file::IndexMissing;
+use super::identity::{HubOrigin, LoadedHubManifest};
 use super::orbit::{self, Orbit};
 use super::{
     Error, FileChange, FileReport, How, IdSource, NodeFound, NodeResult, Role, SetupReport,
@@ -332,17 +333,10 @@ fn check(
             (request.name.clone(), path, hub)
         }
     };
-    let hub_manifest = match &hub {
-        Some(hub) => Some(hub_manifest(host, &book, hub)?),
-        None => None,
-    };
-    // Whether the Hub manifest came from disk: a synthesized manifest is
-    // built entirely from registry rows, so an entry in it must report a
-    // registry source, not a Hub-manifest one.
-    let hub_manifest_from_disk = match &hub {
-        Some(hub) => read_hub_manifest_unchecked(host, hub)?.is_some(),
-        None => false,
-    };
+    let hub_manifest = hub
+        .as_ref()
+        .map(|hub| hub_manifest(host, &book, hub))
+        .transpose()?;
     if let Some(hub) = &hub
         && hub.path == path
     {
@@ -351,7 +345,7 @@ fn check(
         });
     }
 
-    let mut found = match how {
+    let found = match how {
         How::Register => Some(identity::find(
             host,
             ctx.now(),
@@ -362,13 +356,6 @@ fn check(
         )?),
         How::Init => None,
     };
-    if !hub_manifest_from_disk
-        && let Some(candidate) = found.as_mut()
-        && candidate.own.is_none()
-        && candidate.source == IdSource::HubManifest
-    {
-        candidate.source = IdSource::Registry;
-    }
     // A new `init` has no file yet (the target must be empty); one that
     // resumes a row reads its file after the role checks below.
     let mut own = found.as_ref().and_then(|found| found.own.clone());
@@ -528,7 +515,7 @@ fn check(
     // Tools: what was recorded, what the files say, and what was asked.
     let hub_tools: Vec<Tool> = hub_manifest
         .as_ref()
-        .and_then(|found| found.hub.as_ref())
+        .and_then(|found| found.manifest.hub.as_ref())
         .map(|found| found.tools.clone())
         .unwrap_or_default();
     let mut tools: Vec<Tool> = extras.tools.iter().map(|found| found.tool).collect();
@@ -881,12 +868,35 @@ fn resumed_manifest(
     }
 }
 
-/// The Hub's manifest, or one made from the registry when its file is
-/// missing, refused when it carries credentials.
-pub(super) fn hub_manifest(host: &Host, book: &Book, hub: &Workspace) -> Result<Manifest, Error> {
-    let found = hub_manifest_unchecked(host, book, hub)?;
-    file::check_credentials(&found)?;
-    Ok(found)
+/// Load the Hub's manifest together with whether it came from disk or was
+/// synthesized from the registry, without the credential check.
+fn load_hub_manifest_unchecked(
+    host: &Host,
+    book: &Book,
+    hub: &Workspace,
+) -> Result<LoadedHubManifest, Error> {
+    match read_hub_manifest_unchecked(host, hub)? {
+        Some(manifest) => Ok(LoadedHubManifest {
+            manifest,
+            origin: HubOrigin::Disk,
+        }),
+        None => Ok(LoadedHubManifest {
+            manifest: registry_manifest(host, book, hub)?,
+            origin: HubOrigin::Registry,
+        }),
+    }
+}
+
+/// The Hub's manifest and its origin, or one made from the registry when its
+/// file is missing, refused when it carries credentials.
+pub(super) fn hub_manifest(
+    host: &Host,
+    book: &Book,
+    hub: &Workspace,
+) -> Result<LoadedHubManifest, Error> {
+    let loaded = load_hub_manifest_unchecked(host, book, hub)?;
+    file::check_credentials(&loaded.manifest)?;
+    Ok(loaded)
 }
 
 /// The Hub's manifest as [`hub_manifest`] reads it, without the credential
@@ -899,10 +909,7 @@ pub(super) fn hub_manifest_unchecked(
     book: &Book,
     hub: &Workspace,
 ) -> Result<Manifest, Error> {
-    match read_hub_manifest_unchecked(host, hub)? {
-        Some(found) => Ok(found),
-        None => registry_manifest(host, book, hub),
-    }
+    load_hub_manifest_unchecked(host, book, hub).map(|loaded| loaded.manifest)
 }
 
 /// Validate the on-disk identity before merging any node into this Hub.

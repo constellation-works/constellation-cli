@@ -202,6 +202,146 @@ impl FileTree for InterruptingTree {
     }
 }
 
+/// `FakeTree` wrapper that runs a one-shot hook immediately after the first
+/// `read_shared` of `target`.
+struct HubManifestFlipTree {
+    inner: Arc<fake::FakeTree>,
+    target: PathBuf,
+    on_first_read: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl std::fmt::Debug for HubManifestFlipTree {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HubManifestFlipTree")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FileTree for HubManifestFlipTree {
+    fn entry(&self, path: &Path) -> Result<Entry, cw_base::Error> {
+        self.inner.entry(path)
+    }
+
+    fn ensure_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.ensure_dir(path)
+    }
+
+    fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        self.inner.read_file(path, limit)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.write_file(path, bytes)
+    }
+
+    fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.create_file(path, bytes)
+    }
+
+    fn link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.link(link, target)
+    }
+
+    fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.swap_link(link, target)
+    }
+
+    fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.remove_link(link)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.remove_tree(dir)
+    }
+
+    fn prune_empty(&self, dir: &Path) -> Result<(), cw_base::Error> {
+        self.inner.prune_empty(dir)
+    }
+
+    fn list(&self, dir: &Path) -> Result<Vec<String>, cw_base::Error> {
+        self.inner.list(dir)
+    }
+
+    fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.unpack(archive, dest)
+    }
+
+    fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
+        self.inner.file_digest(path)
+    }
+
+    fn tree_digest(&self, root: &Path, exclude: &[&str]) -> Result<TreeDigest, cw_base::Error> {
+        self.inner.tree_digest(root, exclude)
+    }
+
+    fn programs(&self, dirs: &[PathBuf], name: &str) -> Vec<Program> {
+        self.inner.programs(dirs, name)
+    }
+
+    fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
+        self.inner.materialize(dest, files)
+    }
+
+    fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
+        self.inner.walk(root, exclude)
+    }
+
+    fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        let result = self.inner.read_shared(path, limit)?;
+        if path == self.target
+            && let Some(action) = self
+                .on_first_read
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        {
+            action();
+        }
+        Ok(result)
+    }
+
+    fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
+        self.inner.write_shared(path, bytes)
+    }
+
+    fn create_shared(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        executable: bool,
+        journal: &Path,
+    ) -> Result<Change, cw_base::Error> {
+        self.inner.create_shared(path, bytes, executable, journal)
+    }
+
+    fn ensure_shared_dir(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.ensure_shared_dir(path)
+    }
+
+    fn link_shared(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.link_shared(link, target)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.remove_file(path)
+    }
+
+    fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, cw_base::Error> {
+        self.inner.canonical(path)
+    }
+
+    fn store_snapshot(
+        &self,
+        from: &Path,
+        dest: &Path,
+        exclude: &[&str],
+    ) -> Result<Change, cw_base::Error> {
+        self.inner.store_snapshot(from, dest, exclude)
+    }
+}
+
 fn setup(world: &World, child: bool) -> Result<(), constellation_core::Error> {
     let request = Box::new(hub::SetupRequest {
         name: Some(if child { "toolkit" } else { "workshop" }.parse().unwrap()),
@@ -1108,4 +1248,97 @@ fn overlapping_unbound_retry_observes_binding_at_finalization() {
         retry.orbit.as_deref(),
         Some(bindings[0].orbit_workspace.as_str())
     );
+}
+
+#[test]
+fn node_register_id_source_reflects_the_loaded_hub_manifest_when_file_presence_flips() {
+    let world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    let parent = init_workshop(&world.runtime, true).unwrap();
+    let runtime_with_tree = |seed: u8, tree_port: Arc<dyn FileTree>| {
+        let mut ports = world.fakes.ports();
+        ports.entropy = Arc::new(fake::FixedEntropy([seed; 10]));
+        ports.tree = tree_port;
+        let machine = Machine::new(
+            &world.home,
+            Some(&world.user_home),
+            vec![world.path_dir.clone()],
+        )
+        .with_cwd(Path::new("/work"));
+        Runtime::new(
+            &world.home,
+            Host::new(Store::open(&world.home), machine, ports),
+        )
+        .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)))
+    };
+    let register_node = |runtime: &Runtime, path: &Path| -> hub::SetupReport {
+        runtime.state().tree().ensure_shared_dir(path).unwrap();
+        let request = hub::SetupRequest {
+            path: Some(path.display().to_string()),
+            hub: Some("workshop".to_owned()),
+            without_orbit: true,
+            ..Default::default()
+        };
+        let node::Outcome::Set(report) = node::exec(
+            runtime,
+            &World::origin(),
+            node::Command::Register(Box::new(request)),
+        )
+        .settle()
+        .0
+        .unwrap() else {
+            panic!("expected node setup report");
+        };
+        *report
+    };
+
+    let adopted_dir = parent.path.join("adopted");
+    let sibling_dir = parent.path.join("sibling");
+    let adopted = register_node(
+        &runtime_with_tree(11, Arc::clone(&world.fakes.tree) as Arc<dyn FileTree>),
+        &adopted_dir,
+    );
+    register_node(
+        &runtime_with_tree(12, Arc::clone(&world.fakes.tree) as Arc<dyn FileTree>),
+        &sibling_dir,
+    );
+
+    let hub_manifest = parent.path.join("constellation.toml");
+    let adopted_manifest = adopted_dir.join("constellation.toml");
+
+    // 1. Missing at load (synthesized from registry), then restored by a
+    // competing registration before any second check: id_source stays Registry.
+    world.fakes.tree.remove_file(&adopted_manifest).unwrap();
+    world.fakes.tree.remove_file(&hub_manifest).unwrap();
+    let rival = runtime_with_tree(13, Arc::clone(&world.fakes.tree) as Arc<dyn FileTree>);
+    let sibling_for_hook = sibling_dir.clone();
+    let flip_restore = Arc::new(HubManifestFlipTree {
+        inner: Arc::clone(&world.fakes.tree),
+        target: hub_manifest.clone(),
+        on_first_read: std::sync::Mutex::new(Some(Box::new(move || {
+            register_node(&rival, &sibling_for_hook);
+        }))),
+    });
+    let restored_report = register_node(&runtime_with_tree(14, flip_restore), &adopted_dir);
+    assert_eq!(restored_report.id, adopted.id);
+    assert_eq!(restored_report.id_source, hub::IdSource::Registry);
+    assert!(world.fakes.tree.file(&hub_manifest).is_some());
+    assert!(world.fakes.tree.file(&adopted_manifest).is_some());
+
+    // 2. Present on disk at load, then removed immediately after: id_source
+    // stays HubManifest because the selected entry came from the disk file.
+    world.fakes.tree.remove_file(&adopted_manifest).unwrap();
+    let tree_for_hook = Arc::clone(&world.fakes.tree);
+    let hub_for_hook = hub_manifest.clone();
+    let flip_remove = Arc::new(HubManifestFlipTree {
+        inner: Arc::clone(&world.fakes.tree),
+        target: hub_manifest.clone(),
+        on_first_read: std::sync::Mutex::new(Some(Box::new(move || {
+            tree_for_hook.remove_file(&hub_for_hook).unwrap();
+        }))),
+    });
+    let removed_report = register_node(&runtime_with_tree(15, flip_remove), &adopted_dir);
+    assert_eq!(removed_report.id, adopted.id);
+    assert_eq!(removed_report.id_source, hub::IdSource::HubManifest);
+    assert!(world.fakes.tree.file(&hub_manifest).is_some());
+    assert!(world.fakes.tree.file(&adopted_manifest).is_some());
 }

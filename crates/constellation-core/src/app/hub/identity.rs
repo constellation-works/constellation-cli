@@ -13,6 +13,24 @@ use super::book::Book;
 use super::{Error, IdSource, file};
 use crate::host::Host;
 
+/// Where a Hub's manifest came from when loaded for setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HubOrigin {
+    /// Read from the Hub's `constellation.toml` on disk.
+    Disk,
+    /// Synthesized from registry rows because the Hub's file was missing.
+    Registry,
+}
+
+/// A Hub's manifest together with where it came from.
+#[derive(Clone, Debug)]
+pub(super) struct LoadedHubManifest {
+    /// The parsed or synthesized manifest.
+    pub(super) manifest: Manifest,
+    /// Whether it came from disk or the registry.
+    pub(super) origin: HubOrigin,
+}
+
 /// A registered workspace's id and what was found on the way.
 #[derive(Clone, Debug)]
 pub(super) struct Found {
@@ -34,13 +52,19 @@ pub(super) fn find(
     now: OffsetDateTime,
     book: &Book,
     place: &Path,
-    hub: Option<(&Workspace, &Manifest)>,
+    hub: Option<(&Workspace, &LoadedHubManifest)>,
     new_id: bool,
 ) -> Result<Found, Error> {
     let own = file::read(host, place)?;
-    let entry = match hub {
-        Some((hub_row, manifest)) => entry_for(host, hub_row, manifest, place)?,
-        None => None,
+    let (entry, entry_source) = match hub {
+        Some((hub_row, loaded)) => (
+            entry_for(host, hub_row, &loaded.manifest, place)?,
+            match loaded.origin {
+                HubOrigin::Disk => IdSource::HubManifest,
+                HubOrigin::Registry => IdSource::Registry,
+            },
+        ),
+        None => (None, IdSource::Registry),
     };
     if let (Some(own), Some(entry), Some((hub_row, _))) = (&own, &entry, hub)
         && own.workspace.id != entry.id
@@ -58,7 +82,7 @@ pub(super) fn find(
     } else if let Some(own) = &own {
         (own.workspace.id.clone(), IdSource::OwnFile)
     } else if let Some(entry) = &entry {
-        (entry.id.clone(), IdSource::HubManifest)
+        (entry.id.clone(), entry_source)
     } else if let Some(row) = book.by_path(place) {
         (row.id.clone(), IdSource::Registry)
     } else {
