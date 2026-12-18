@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::walk::{WalkedKind, walk};
 use super::{Change, Entry, inspect, io_error, occupied, sibling};
+use crate::contract::Digest;
 use crate::error::{Error, Result};
 
 /// Schema version of a template staging owner record.
@@ -129,6 +130,36 @@ impl Drop for ActiveStage {
     }
 }
 
+/// Kind of regular file opened, locked, and inode-verified during stage
+/// reconciliation.
+#[derive(Clone, Copy)]
+enum StageLockRole {
+    TmpRecord,
+    StageRecord,
+    StageFile,
+}
+
+impl StageLockRole {
+    fn label(self) -> &'static str {
+        match self {
+            Self::TmpRecord => "temporary stage record",
+            Self::StageRecord => "stage record",
+            Self::StageFile => "stage file",
+        }
+    }
+
+    fn is_tmp(self) -> bool {
+        matches!(self, Self::TmpRecord)
+    }
+}
+
+/// Outcome of opening, locking, and inode-verifying a stage or record file.
+enum LockedRegularFile {
+    Open { file: fs::File, meta: fs::Metadata },
+    Missing,
+    Preserved,
+}
+
 /// The bytes of the regular file at `path`, at most `limit` of them, or
 /// `None` when nothing is there. A link is not followed.
 ///
@@ -160,10 +191,7 @@ pub fn write_shared(path: &Path, bytes: &[u8]) -> std::result::Result<Change, cw
     let change = match inspect(path)? {
         Entry::Missing => Change::Created,
         Entry::File { .. } => {
-            let cap = u64::try_from(bytes.len())
-                .unwrap_or(u64::MAX)
-                .saturating_add(1);
-            if read_capped(path, cap).is_ok_and(|held| held == bytes) {
+            if read_capped(path, cap_for(bytes)).is_ok_and(|held| held == bytes) {
                 return Ok(Change::Unchanged);
             }
             Change::Replaced
@@ -268,14 +296,19 @@ fn create_shared_inner(
 
 /// Classify an existing regular file without replacing it.
 fn existing_template_file_change(path: &Path, bytes: &[u8]) -> Change {
-    let cap = u64::try_from(bytes.len())
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    if read_capped(path, cap).is_ok_and(|held| held == bytes) {
+    if read_capped(path, cap_for(bytes)).is_ok_and(|held| held == bytes) {
         Change::Unchanged
     } else {
         Change::Kept
     }
+}
+
+/// A read cap that admits a file one byte longer than `bytes`, so a longer
+/// file reads as different rather than failing.
+fn cap_for(bytes: &[u8]) -> u64 {
+    u64::try_from(bytes.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1)
 }
 
 /// Resolve `path`'s parent directory without following a symlink at `path`.
@@ -328,7 +361,7 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
             return Err(occupied(journal, &found));
         }
     }
-    let expected_sha256 = sha256_hex(expected_bytes);
+    let expected_sha256 = Digest::from_bytes(Sha256::digest(expected_bytes).into());
     #[cfg(test)]
     run_before_journal_list();
     let entries = match read_journal_dir(journal) {
@@ -347,7 +380,7 @@ fn reconcile_stages(target: &TargetIdentity, expected_bytes: &[u8], journal: &Pa
         if let Some(token) = name_text.strip_prefix(STAGE_RECORD_TMP_PREFIX) {
             reconcile_tmp_record(&entry.path(), token, target, journal)?;
         } else if name_text.ends_with(STAGE_RECORD_SUFFIX) {
-            reconcile_one_record(&entry.path(), target, expected_bytes, &expected_sha256)?;
+            reconcile_one_record(&entry.path(), target, expected_bytes, expected_sha256.hex())?;
         }
     }
     let _ = super::prune_empty(journal);
@@ -377,85 +410,19 @@ fn reconcile_tmp_record(
     target: &TargetIdentity,
     journal: &Path,
 ) -> Result<()> {
-    let staged_name = format!("{STAGE_FILE_PREFIX}{token}{STAGE_FILE_SUFFIX}");
+    let staged_name = stage_file_name(token);
     if !is_valid_stage_name(&staged_name) {
         return Ok(());
     }
-    let lstat = match tmp_metadata(tmp_path, "initial") {
-        Ok(meta) => meta,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            tracing::warn!(
-                path = %tmp_path.display(),
-                error = %source,
-                "preserving unreadable temporary stage record"
-            );
-            return Ok(());
-        }
-    };
-    // A writer creates the file empty and locks it before writing, so an
-    // empty file may belong to a live writer that has not locked it yet.
-    if !lstat.file_type().is_file() || lstat.len() == 0 {
-        tracing::warn!(path = %tmp_path.display(), "preserving unowned temporary stage record");
+    let LockedRegularFile::Open { file: tmp_file, .. } =
+        open_locked_regular_file(tmp_path, StageLockRole::TmpRecord)
+    else {
         return Ok(());
-    }
-    let tmp_file = match fs::OpenOptions::new().read(true).write(true).open(tmp_path) {
-        Ok(file) => file,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            tracing::warn!(
-                path = %tmp_path.display(),
-                error = %source,
-                "preserving unreadable temporary stage record"
-            );
-            return Ok(());
-        }
     };
-    match tmp_lock(&tmp_file) {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(()),
-        Err(TryLockError::Error(source)) => {
-            tracing::warn!(
-                path = %tmp_path.display(),
-                error = %source,
-                "preserving temporary stage record with unknown liveness"
-            );
-            return Ok(());
-        }
-    }
-    let path_meta = match tmp_metadata(tmp_path, "identity") {
-        Ok(meta) => meta,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            tracing::warn!(
-                path = %tmp_path.display(),
-                error = %source,
-                "preserving unreadable temporary stage record"
-            );
-            return Ok(());
-        }
-    };
-    let tmp_meta = match tmp_file_metadata(&tmp_file, "file") {
-        Ok(meta) => meta,
-        Err(source) => {
-            tracing::warn!(
-                path = %tmp_path.display(),
-                error = %source,
-                "preserving unreadable temporary stage record"
-            );
-            return Ok(());
-        }
-    };
-    if !path_meta.file_type().is_file()
-        || path_meta.dev() != tmp_meta.dev()
-        || path_meta.ino() != tmp_meta.ino()
-    {
-        return Ok(());
-    }
     let Some(record) = read_stage_record(tmp_path, &tmp_file) else {
         return Ok(());
     };
-    if record.target_dir != target.dir_text || record.target_name != target.name {
+    if !record_matches_target(&record, target) {
         return Ok(());
     }
     if record.staged_name != staged_name {
@@ -466,7 +433,24 @@ fn reconcile_tmp_record(
         );
         return Ok(());
     }
-    let tmp_meta = match tmp_file_metadata(&tmp_file, "file_final") {
+    if tmp_record_is_owned(tmp_path, &tmp_file, token, &staged_name, target, journal) {
+        remove_if_present(tmp_path)?;
+    }
+    Ok(())
+}
+
+/// Confirm that a locked temporary owner record is either hard-linked to its
+/// committed `<token>.stage` record or has no other links and no workspace
+/// stage file (STD-03 R29).
+fn tmp_record_is_owned(
+    tmp_path: &Path,
+    tmp_file: &fs::File,
+    token: &str,
+    staged_name: &str,
+    target: &TargetIdentity,
+    journal: &Path,
+) -> bool {
+    let tmp_meta = match stage_file_metadata(tmp_file, StageLockRole::TmpRecord, "file_final") {
         Ok(meta) => meta,
         Err(source) => {
             tracing::warn!(
@@ -474,11 +458,11 @@ fn reconcile_tmp_record(
                 error = %source,
                 "preserving unreadable temporary stage record"
             );
-            return Ok(());
+            return false;
         }
     };
     let committed = journal.join(format!("{token}{STAGE_RECORD_SUFFIX}"));
-    let owned = match tmp_metadata(&committed, "committed") {
+    let owned = match stage_lstat(&committed, StageLockRole::TmpRecord, "committed") {
         Ok(meta) => {
             meta.file_type().is_file()
                 && meta.dev() == tmp_meta.dev()
@@ -488,8 +472,8 @@ fn reconcile_tmp_record(
             if tmp_meta.nlink() != 1 {
                 false
             } else {
-                let staged = target.dir.join(&staged_name);
-                match tmp_metadata(&staged, "staged") {
+                let staged = target.dir.join(staged_name);
+                match stage_lstat(&staged, StageLockRole::TmpRecord, "staged") {
                     Ok(_) => false,
                     Err(source) if source.kind() == io::ErrorKind::NotFound => true,
                     Err(source) => {
@@ -499,7 +483,7 @@ fn reconcile_tmp_record(
                             error = %source,
                             "preserving temporary stage record with unreachable stage path"
                         );
-                        return Ok(());
+                        return false;
                     }
                 }
             }
@@ -511,14 +495,13 @@ fn reconcile_tmp_record(
                 error = %source,
                 "preserving temporary stage record with unreachable committed path"
             );
-            return Ok(());
+            return false;
         }
     };
     if !owned {
         tracing::warn!(path = %tmp_path.display(), "preserving ambiguous temporary stage record");
-        return Ok(());
     }
-    remove_if_present(tmp_path)
+    owned
 }
 
 // Test-only injection keeps races deterministic without affecting other threads.
@@ -546,36 +529,114 @@ fn run_before_journal_list() {
     }
 }
 
-fn tmp_metadata(path: &Path, operation: &'static str) -> io::Result<fs::Metadata> {
+fn stage_lstat(
+    path: &Path,
+    role: StageLockRole,
+    operation: &'static str,
+) -> io::Result<fs::Metadata> {
     #[cfg(test)]
-    if operation == "initial" && TMP_FAILURE.with(|failure| failure.get() == Some("missing")) {
-        return Err(io::Error::from(io::ErrorKind::NotFound));
+    if role.is_tmp() {
+        if operation == "initial" && TMP_FAILURE.with(|failure| failure.get() == Some("missing")) {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        if TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
+            return Err(io::Error::other("injected inspection failure"));
+        }
     }
-    #[cfg(test)]
-    if TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
-        return Err(io::Error::other("injected inspection failure"));
-    }
-    let _ = operation;
+    let _ = (role, operation);
     fs::symlink_metadata(path)
 }
 
-fn tmp_file_metadata(file: &fs::File, operation: &str) -> io::Result<fs::Metadata> {
+fn stage_file_metadata(
+    file: &fs::File,
+    role: StageLockRole,
+    operation: &str,
+) -> io::Result<fs::Metadata> {
     #[cfg(test)]
-    if TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
+    if role.is_tmp() && TMP_FAILURE.with(|failure| failure.get() == Some(operation)) {
         return Err(io::Error::other("injected inspection failure"));
     }
-    let _ = operation;
+    let _ = (role, operation);
     file.metadata()
 }
 
-fn tmp_lock(file: &fs::File) -> std::result::Result<(), TryLockError> {
+fn stage_try_lock(file: &fs::File, role: StageLockRole) -> std::result::Result<(), TryLockError> {
     #[cfg(test)]
-    if TMP_FAILURE.with(|failure| failure.get() == Some("lock")) {
+    if role.is_tmp() && TMP_FAILURE.with(|failure| failure.get() == Some("lock")) {
         return Err(TryLockError::Error(io::Error::other(
             "injected lock failure",
         )));
     }
+    let _ = role;
     file.try_lock()
+}
+
+fn preserve_unreadable(path: &Path, what: &str, source: &io::Error) -> LockedRegularFile {
+    tracing::warn!(path = %path.display(), error = %source, "preserving unreadable {what}");
+    LockedRegularFile::Preserved
+}
+
+/// Open `path` as a regular file, acquire a non-blocking advisory lock, and
+/// confirm the open handle still refers to the same regular file at `path`.
+fn open_locked_regular_file(path: &Path, role: StageLockRole) -> LockedRegularFile {
+    let what = role.label();
+    let lstat = match stage_lstat(path, role, "initial") {
+        Ok(meta) => meta,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return LockedRegularFile::Missing;
+        }
+        Err(source) => return preserve_unreadable(path, what, &source),
+    };
+    if !lstat.file_type().is_file() {
+        tracing::warn!(path = %path.display(), "preserving non-regular {what}");
+        return LockedRegularFile::Preserved;
+    }
+    // A writer creates a temporary record empty and locks it before writing,
+    // so an empty file may belong to a live writer that has not locked it yet.
+    if role.is_tmp() && lstat.len() == 0 {
+        tracing::warn!(path = %path.display(), "preserving unowned {what}");
+        return LockedRegularFile::Preserved;
+    }
+    let file = match fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => file,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return LockedRegularFile::Missing;
+        }
+        Err(source) => return preserve_unreadable(path, what, &source),
+    };
+    match stage_try_lock(&file, role) {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return LockedRegularFile::Preserved,
+        Err(TryLockError::Error(source)) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %source,
+                "preserving {what} with unknown liveness"
+            );
+            return LockedRegularFile::Preserved;
+        }
+    }
+    let path_meta = match stage_lstat(path, role, "identity") {
+        Ok(meta) => meta,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return LockedRegularFile::Preserved;
+        }
+        Err(source) => return preserve_unreadable(path, what, &source),
+    };
+    let file_meta = match stage_file_metadata(&file, role, "file") {
+        Ok(meta) => meta,
+        Err(source) => return preserve_unreadable(path, what, &source),
+    };
+    if !path_meta.file_type().is_file()
+        || path_meta.dev() != file_meta.dev()
+        || path_meta.ino() != file_meta.ino()
+    {
+        return LockedRegularFile::Preserved;
+    }
+    LockedRegularFile::Open {
+        file,
+        meta: file_meta,
+    }
 }
 
 /// Inspect one owner record and reclaim its workspace stage only when both
@@ -586,132 +647,22 @@ fn reconcile_one_record(
     expected_bytes: &[u8],
     expected_sha256: &str,
 ) -> Result<()> {
-    let record_lstat = match fs::symlink_metadata(record_path) {
-        Ok(meta) => meta,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            tracing::warn!(
-                path = %record_path.display(),
-                error = %source,
-                "preserving unreadable stage record"
-            );
-            return Ok(());
-        }
-    };
-    if !record_lstat.file_type().is_file() {
-        tracing::warn!(path = %record_path.display(), "preserving non-regular stage record");
-        return Ok(());
-    }
-    let record_file = match fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(record_path)
-    {
-        Ok(file) => file,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            tracing::warn!(
-                path = %record_path.display(),
-                error = %source,
-                "preserving inaccessible stage record"
-            );
-            return Ok(());
-        }
-    };
-    match record_file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(()),
-        Err(TryLockError::Error(source)) => {
-            tracing::warn!(
-                path = %record_path.display(),
-                error = %source,
-                "preserving stage record with unknown liveness"
-            );
-            return Ok(());
-        }
-    }
-    if !same_regular_file(record_path, &record_file) {
-        return Ok(());
-    }
-    let Some(record) = read_stage_record(record_path, &record_file) else {
+    let LockedRegularFile::Open {
+        file: record_file, ..
+    } = open_locked_regular_file(record_path, StageLockRole::StageRecord)
+    else {
         return Ok(());
     };
-    if record.target_dir != target.dir_text || record.target_name != target.name {
+    let Some(record) = read_committed_record(record_path, &record_file, target) else {
         return Ok(());
-    }
-    if record.staged_name == target.name
-        || !is_valid_stage_name(&record.staged_name)
-        || !record_path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|token| {
-                record.staged_name == format!("{STAGE_FILE_PREFIX}{token}{STAGE_FILE_SUFFIX}")
-            })
-    {
-        tracing::warn!(
-            path = %record_path.display(),
-            staged = %record.staged_name,
-            "preserving stage record with invalid stage name"
-        );
-        return Ok(());
-    }
+    };
     let staged_path = target.dir.join(&record.staged_name);
-    let staged_lstat = match fs::symlink_metadata(&staged_path) {
-        Ok(meta) => meta,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            remove_if_present(record_path)?;
-            return Ok(());
-        }
-        Err(source) => {
-            tracing::warn!(
-                path = %staged_path.display(),
-                error = %source,
-                "preserving unreachable stage file"
-            );
-            return Ok(());
-        }
-    };
-    if !staged_lstat.file_type().is_file() {
-        tracing::warn!(path = %staged_path.display(), "preserving non-regular stage path");
-        return Ok(());
-    }
-    let staged_file = match fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&staged_path)
-    {
-        Ok(file) => file,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            remove_if_present(record_path)?;
-            return Ok(());
-        }
-        Err(source) => {
-            tracing::warn!(
-                path = %staged_path.display(),
-                error = %source,
-                "preserving unreadable stage file"
-            );
-            return Ok(());
-        }
-    };
-    match staged_file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(()),
-        Err(TryLockError::Error(source)) => {
-            tracing::warn!(
-                path = %staged_path.display(),
-                error = %source,
-                "preserving stage file with unknown liveness"
-            );
-            return Ok(());
-        }
-    }
-    if !same_regular_file(&staged_path, &staged_file) {
-        return Ok(());
-    }
-    let Ok(staged_meta) = staged_file.metadata() else {
-        return Ok(());
-    };
+    let (staged_file, staged_meta) =
+        match open_locked_regular_file(&staged_path, StageLockRole::StageFile) {
+            LockedRegularFile::Open { file, meta } => (file, meta),
+            LockedRegularFile::Missing => return remove_if_present(record_path),
+            LockedRegularFile::Preserved => return Ok(()),
+        };
     let Some(staged_bytes) = read_open_capped(&staged_file, record.expected_len) else {
         tracing::warn!(
             path = %staged_path.display(),
@@ -737,6 +688,44 @@ fn reconcile_one_record(
     Ok(())
 }
 
+/// Read and validate a committed owner record against `target` and its
+/// expected `<token>.stage` filename.
+fn read_committed_record(
+    record_path: &Path,
+    record_file: &fs::File,
+    target: &TargetIdentity,
+) -> Option<StageRecord> {
+    let record = read_stage_record(record_path, record_file)?;
+    if !record_matches_target(&record, target) {
+        return None;
+    }
+    if record.staged_name == target.name
+        || !is_valid_stage_name(&record.staged_name)
+        || record_path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_none_or(|token| record.staged_name != stage_file_name(token))
+    {
+        tracing::warn!(
+            path = %record_path.display(),
+            staged = %record.staged_name,
+            "preserving stage record with invalid stage name"
+        );
+        return None;
+    }
+    Some(record)
+}
+
+/// Return whether `record` belongs to `target`.
+fn record_matches_target(record: &StageRecord, target: &TargetIdentity) -> bool {
+    record.target_dir == target.dir_text && record.target_name == target.name
+}
+
+/// Format the workspace staging filename for `token`.
+fn stage_file_name(token: &str) -> String {
+    format!("{STAGE_FILE_PREFIX}{token}{STAGE_FILE_SUFFIX}")
+}
+
 /// Decide whether a locked stage file holds only provably recoverable staged
 /// template bytes for `record` and `target` (STD-03 R29).
 fn stage_is_reclaimable(
@@ -748,7 +737,7 @@ fn stage_is_reclaimable(
     expected_sha256: &str,
 ) -> bool {
     let matches_full_record = u64::try_from(staged_bytes.len()).ok() == Some(record.expected_len)
-        && sha256_hex(staged_bytes) == record.expected_sha256;
+        && Digest::from_bytes(Sha256::digest(staged_bytes).into()).hex() == record.expected_sha256;
     if staged_meta.nlink() == 1 {
         let matches_expected_prefix =
             record.expected_sha256 == expected_sha256 && expected_bytes.starts_with(staged_bytes);
@@ -776,13 +765,15 @@ fn open_staged_file(
     journal: &Path,
 ) -> Result<(PathBuf, ActiveStage)> {
     ensure_private_journal_dir(journal)?;
-    let expected_sha256 = sha256_hex(bytes);
+    let expected_sha256 = Digest::from_bytes(Sha256::digest(bytes).into())
+        .hex()
+        .to_owned();
     let expected_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let mut last_candidate = PathBuf::new();
     for _attempt in 0..32 {
         let sequence = NEXT_STAGED_FILE.fetch_add(1, Ordering::Relaxed);
         let token = stage_token(&target.dir_text, &target.name, sequence);
-        let staged_name = format!("{STAGE_FILE_PREFIX}{token}{STAGE_FILE_SUFFIX}");
+        let staged_name = stage_file_name(&token);
         let staged = target.dir.join(&staged_name);
         if staged_name == target.name {
             last_candidate = staged;
@@ -921,39 +912,7 @@ fn stage_token(target_dir: &str, target_name: &str, sequence: u64) -> String {
     hasher.update([0]);
     hasher.update(target_name.as_bytes());
     let digest: [u8; 32] = hasher.finalize().into();
-    hex_encode(&digest[..16])
-}
-
-/// Compute lowercase hex SHA-256 of `bytes`.
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest: [u8; 32] = Sha256::digest(bytes).into();
-    hex_encode(&digest)
-}
-
-/// Encode `bytes` as lowercase ASCII hex.
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(char::from(HEX[usize::from(*byte >> 4)]));
-        out.push(char::from(HEX[usize::from(*byte & 0x0f)]));
-    }
-    out
-}
-
-/// Verify that `path` is still a regular file referring to the same inode as
-/// the open handle `file`, without following symlinks.
-fn same_regular_file(path: &Path, file: &fs::File) -> bool {
-    let Ok(path_meta) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    if !path_meta.file_type().is_file() {
-        return false;
-    }
-    let Ok(file_meta) = file.metadata() else {
-        return false;
-    };
-    path_meta.dev() == file_meta.dev() && path_meta.ino() == file_meta.ino()
+    Digest::from_bytes(digest).hex()[..32].to_owned()
 }
 
 /// Parse a locked owner record; returns `None` when unreadable, oversized,
