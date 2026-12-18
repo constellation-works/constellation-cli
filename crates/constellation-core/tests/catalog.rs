@@ -1212,3 +1212,63 @@ fn fetch_refuses_a_stored_address_with_credentials_before_any_fetch_or_write() {
         );
     }
 }
+
+#[test]
+fn bulk_dry_run_refusal_omits_fetched_suffix() {
+    let (world, _) = legacy_credential_world();
+    world.fakes.repository.publish(
+        catalog::rule::OFFICIAL_URL,
+        &[(
+            "catalog.toml",
+            b"schema = 1\nname = \"official\"\nowner = \"Official\"\ncontact = \"x\"\n",
+            false,
+        )],
+    );
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: None,
+            dry_run: true,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_fetch_failed");
+    let detail = error.to_string();
+    assert!(
+        !detail.contains("hunter2"),
+        "dry run leaked credentials: {detail}"
+    );
+    assert!(
+        !detail.contains("; fetched:"),
+        "dry run must not claim any catalog was fetched: {detail}"
+    );
+    assert!(
+        !detail.contains("fetched: official"),
+        "dry run planned official but fetched nothing: {detail}"
+    );
+
+    let error = catalog::exec(
+        &world.runtime,
+        &World::origin(),
+        catalog::Command::Fetch {
+            name: None,
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(error.code(), "catalog_fetch_failed");
+    let detail = error.to_string();
+    assert!(
+        !detail.contains("hunter2"),
+        "fetch leaked credentials: {detail}"
+    );
+    assert!(
+        detail.contains("; fetched: official"),
+        "a real fetch must still report what succeeded: {detail}"
+    );
+}

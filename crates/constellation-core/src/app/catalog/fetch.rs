@@ -83,7 +83,7 @@ pub(super) fn fetch(
                     })
                     .collect::<Vec<_>>()
                     .join("; "),
-                if items.is_empty() {
+                if dry_run || items.is_empty() {
                     String::new()
                 } else {
                     format!(
