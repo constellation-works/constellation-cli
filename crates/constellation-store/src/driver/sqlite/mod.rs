@@ -19,7 +19,7 @@ pub(crate) use damage::find as find_damage;
 
 /// The database's file name under the data directory. SQLite keeps
 /// its `-wal` and `-shm` files beside it.
-pub const STORE_FILE: &str = "registry.db";
+pub(crate) const STORE_FILE: &str = "registry.db";
 
 /// The store format this build writes: the number of schema steps.
 #[must_use]

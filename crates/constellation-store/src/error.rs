@@ -303,7 +303,7 @@ impl From<Error> for cw_base::Error {
 }
 
 /// `Result` with this crate's [`Error`].
-pub type Result<T, E = Error> = std::result::Result<T, E>;
+pub(crate) type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// The store's code for each of the kit's file errors, met on the data
 /// directory or the database's own files.

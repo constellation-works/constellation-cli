@@ -67,8 +67,8 @@ mod store;
 pub mod test_support;
 pub mod tree;
 
-pub use driver::sqlite::{STORE_FILE, current_format};
-pub use error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
+pub use driver::sqlite::current_format;
+pub use error::{BadRecord, BadRecordReason, Error, RecordLocator};
 pub use repository::{
     Catalogs, CatalogsMut, Dependencies, DependenciesMut, Hubs, HubsMut, Memberships,
     MembershipsMut, OrbitBindings, OrbitBindingsMut, PluginInstalls, PluginInstallsMut,

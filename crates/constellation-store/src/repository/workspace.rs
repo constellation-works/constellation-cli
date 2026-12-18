@@ -78,18 +78,6 @@ impl<'a> Workspaces<'a> {
         };
         Ok(row::valid(tools(conn, self.path, Some(id))?))
     }
-
-    /// Every row of the three tables that failed validation (STD-02 R32).
-    ///
-    /// # Errors
-    ///
-    /// As [`Workspaces::all`].
-    pub fn bad_records(&self) -> std::result::Result<Vec<BadRecord>, cw_base::Error> {
-        let Some(conn) = self.conn else {
-            return Ok(Vec::new());
-        };
-        Ok(first_bad_all(conn, self.path)?)
-    }
 }
 
 /// Workspaces inside one write.
@@ -271,14 +259,10 @@ type Rows<T> = Vec<std::result::Result<T, BadRecord>>;
 
 /// The first bad row of the three tables, for a write's refusal.
 pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadRecord>> {
-    Ok(first_bad_all(conn, path)?.into_iter().next())
-}
-
-fn first_bad_all(conn: &Connection, path: &Path) -> Result<Vec<BadRecord>> {
     let mut found = row::bad(all_rows(conn, path)?);
     found.extend(row::bad(all_labels(conn, path)?));
     found.extend(row::bad(tools(conn, path, None)?));
-    Ok(found)
+    Ok(found.into_iter().next())
 }
 
 pub(super) fn rejected_records(
