@@ -101,7 +101,7 @@ fn check_in(
 ) -> Result<(super::Contents, Vec<DigestCheck>), Error> {
     let store = scratch.join("catalog");
     let revision = fetch::fetch_into(host, name, &store, url)?;
-    let contents = data::read(host, &store, &revision, false)?;
+    let contents = data::read(host, &store, &revision, CatalogOrigin::ThirdParty)?;
     let (_file, entries) = data::read_files(host, &store, &revision)?;
     let mut digests = Vec::new();
     for entry in entries {

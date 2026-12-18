@@ -147,8 +147,7 @@ fn read_into(host: &Host, status: &mut CatalogStatus) -> Result<(), Error> {
         status.state = CatalogState::Missing;
         return Ok(());
     }
-    let official = status.origin == CatalogOrigin::Official;
-    match data::read(host, &store, &revision, official) {
+    match data::read(host, &store, &revision, status.origin) {
         Ok(contents) => {
             status.state = CatalogState::Fetched;
             status.contents = Some(contents);
