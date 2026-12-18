@@ -91,21 +91,32 @@ fn a_tampered_release_is_refused_and_nothing_is_linked() {
 }
 
 #[test]
-fn a_tool_whose_releases_are_not_signed_is_refused_with_its_own_install_command() {
-    let fx = Fixture::new();
-    fx.publish_orbit("0.60.0");
-    let out = fx.run(&["tool", "install", "scribe", "--json"]);
-    assert_eq!(out.status.code(), Some(1));
-    let err = json(&out.stderr);
-    assert_eq!(err["code"], "tool_not_manageable");
-    assert!(
-        err["error"]
-            .as_str()
-            .unwrap()
-            .contains("npm install --global @orbit-tools/scribe"),
-        "{err}"
-    );
-    assert!(!present(&fx.root().join("tools")));
+fn a_tool_this_cli_does_not_manage_is_refused_with_its_own_install_command() {
+    for (tool, package) in [
+        ("scribe", "@orbit-tools/scribe"),
+        ("formation", "@orbit-tools/formation"),
+    ] {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        let out = fx.run(&["tool", "install", tool, "--json"]);
+        assert_eq!(out.status.code(), Some(1), "{tool}");
+        let err = json(&out.stderr);
+        assert_eq!(err["code"], "tool_not_manageable", "{tool}: {err}");
+        let message = err["error"].as_str().unwrap().to_owned();
+        assert!(
+            message.contains(&format!("npm install --global {package}")),
+            "{tool}: {err}"
+        );
+        assert!(
+            message.contains("not yet manageable by this CLI"),
+            "{tool}: {err}"
+        );
+        assert!(
+            !message.contains("signed") && !message.contains("checksum list"),
+            "{tool} refusal must not claim the upstream release is unsigned: {err}"
+        );
+        assert!(!present(&fx.root().join("tools")), "{tool}");
+    }
 }
 
 #[test]

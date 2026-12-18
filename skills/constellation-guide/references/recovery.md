@@ -28,7 +28,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 
 | Code | Meaning | Fix |
 |---|---|---|
-| `tool_not_manageable` | The tool's releases are not signed | Use the install command the error names, with the user's yes |
+| `tool_not_manageable` | This CLI does not install the tool yet | Use the install command the error names, with the user's yes |
 | `tool_external` | Another channel installed the tool | Use the owner's command the error names; the CLI leaves it alone |
 | `tool_altered` | A managed binary no longer matches its receipt | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
 | `tool_needed` | Another installed tool needs this one | Uninstall the dependent tool first, or keep this one |

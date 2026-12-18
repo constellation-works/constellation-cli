@@ -12,9 +12,8 @@ pub struct Recipe {
     pub tool: Tool,
     /// The npm package its own install channel publishes.
     pub package: &'static str,
-    /// Whether its releases carry a signed checksum list, so the CLI can
-    /// install it. A tool whose releases are not signed is `not yet
-    /// manageable`.
+    /// Whether this CLI installs it yet. A tool the CLI does not install
+    /// yet is `not yet manageable`, whatever its upstream releases carry.
     pub signed: bool,
     /// The file in its home directory its first-run setup makes; `None`
     /// when the directory itself is the sign.
