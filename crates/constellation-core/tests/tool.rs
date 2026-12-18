@@ -369,6 +369,158 @@ fn upgrade_keeps_the_previous_version_and_install_of_it_relinks_without_a_downlo
 }
 
 #[test]
+fn failed_completion_write_during_upgrade_repairs_on_retry_with_no_writes_in_plan_mode() {
+    let world = World::new();
+    world.publish("0.59.0");
+    install(&world, Some("0.59.0")).unwrap();
+    world.publish("0.60.0");
+
+    // Fail the bash write after the link moved to 0.60.0 and zsh succeeded.
+    world.runtime.state().interrupt_once("completions-bash");
+    let err = run(
+        &world,
+        Command::Upgrade {
+            target: Target::One(Tool::Orbit),
+            confirm: false,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "interrupted_step");
+    let active = world.home.join("tools/orbit/0.60.0/orbit");
+    assert_eq!(linked(&world), Some(format!("link {}", active.display())));
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/zsh/_orbit"))
+            .as_deref(),
+        Some(b"# orbit 0.60.0 zsh completions\n".as_slice())
+    );
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/bash/orbit.bash"))
+            .as_deref(),
+        Some(b"# orbit 0.59.0 bash completions\n".as_slice())
+    );
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("completions/fish/orbit.fish"))
+            .as_deref(),
+        Some(b"# orbit 0.59.0 fish completions\n".as_slice())
+    );
+
+    // Plan modes must write nothing while completions are stale.
+    let before_tree = world.fakes.tree.describe();
+    let before_rows = world.rows();
+    for command in [
+        Command::Upgrade {
+            target: Target::One(Tool::Orbit),
+            confirm: false,
+            dry_run: true,
+        },
+        Command::Upgrade {
+            target: Target::All,
+            confirm: false,
+            dry_run: false,
+        },
+        Command::Upgrade {
+            target: Target::All,
+            confirm: true,
+            dry_run: true,
+        },
+    ] {
+        let Outcome::Upgraded(plan) = run(&world, command.clone()).unwrap() else {
+            panic!()
+        };
+        assert!(!plan.applied, "{command:?}");
+        assert_eq!(plan.items[0].completions, None, "{command:?}");
+        assert_eq!(world.fakes.tree.describe(), before_tree, "{command:?}");
+        assert_eq!(world.rows(), before_rows, "{command:?}");
+    }
+
+    // Repeating the upgrade converges all scripts to the active version.
+    let Outcome::Upgraded(retried) = run(
+        &world,
+        Command::Upgrade {
+            target: Target::One(Tool::Orbit),
+            confirm: false,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(retried.applied);
+    assert_eq!(retried.items[0].action, UpgradeAction::Unchanged);
+    assert_eq!(
+        retried.items[0].completions,
+        Some(CompletionsResult::Installed)
+    );
+    for (rel, shell) in [
+        ("completions/zsh/_orbit", "zsh"),
+        ("completions/bash/orbit.bash", "bash"),
+        ("completions/fish/orbit.fish", "fish"),
+    ] {
+        assert_eq!(
+            world.fakes.tree.file(&world.home.join(rel)).as_deref(),
+            Some(format!("# orbit 0.60.0 {shell} completions\n").as_bytes()),
+            "{rel}"
+        );
+    }
+
+    // Retry via `upgrade --all --confirm` also converges, and never downgrades
+    // when `latest` is older than the active version.
+    world.publish("0.61.0");
+    world.server.lock().unwrap().latest = String::from("0.61.0");
+    world.runtime.state().interrupt_once("completions-bash");
+    run(
+        &world,
+        Command::Upgrade {
+            target: Target::All,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    world.server.lock().unwrap().latest = String::from("0.60.0");
+    let Outcome::Upgraded(all_retried) = run(
+        &world,
+        Command::Upgrade {
+            target: Target::All,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(all_retried.applied);
+    assert_eq!(
+        linked(&world),
+        Some(format!(
+            "link {}",
+            world.home.join("tools/orbit/0.61.0/orbit").display()
+        ))
+    );
+    for (rel, shell) in [
+        ("completions/zsh/_orbit", "zsh"),
+        ("completions/bash/orbit.bash", "bash"),
+        ("completions/fish/orbit.fish", "fish"),
+    ] {
+        assert_eq!(
+            world.fakes.tree.file(&world.home.join(rel)).as_deref(),
+            Some(format!("# orbit 0.61.0 {shell} completions\n").as_bytes()),
+            "{rel}"
+        );
+    }
+}
+
+#[test]
 fn upgrade_all_without_confirm_only_plans() {
     let world = World::new();
     world.publish("0.59.0");

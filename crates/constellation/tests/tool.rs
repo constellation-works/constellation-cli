@@ -277,3 +277,139 @@ fn upgrade_replaces_completions_and_missing_completions_command_skips_and_warns(
     assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "# user zshrc\n");
     assert_eq!(std::fs::read_to_string(&bashrc).unwrap(), "# user bashrc\n");
 }
+
+#[test]
+fn upgrade_repairs_stale_completions_after_write_failure_without_writing_in_plan_mode() {
+    let fx = Fixture::new();
+    fx.publish_orbit("0.59.0");
+    fx.ok(&["tool", "install", "orbit"]);
+    fx.publish_orbit("0.60.0");
+
+    let root = fx.root();
+    let zsh_path = root.join("completions/zsh/_orbit");
+    let bash_path = root.join("completions/bash/orbit.bash");
+    let fish_path = root.join("completions/fish/orbit.fish");
+
+    // Obstruct the bash completion script after 0.59.0 scripts are in place.
+    std::fs::remove_file(&bash_path).unwrap();
+    std::fs::create_dir_all(&bash_path).unwrap();
+
+    let out = fx.run(&["tool", "upgrade", "orbit", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(json(&out.stderr)["code"], "path_occupied");
+    assert_eq!(
+        std::fs::read_link(root.join("bin/orbit")).unwrap(),
+        root.join("tools/orbit/0.60.0/orbit")
+    );
+    assert_eq!(
+        std::fs::read_to_string(&zsh_path).unwrap(),
+        "# orbit 0.60.0 zsh completions\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&fish_path).unwrap(),
+        "# orbit 0.59.0 fish completions\n"
+    );
+
+    // Clear the obstruction and verify plan modes write nothing.
+    std::fs::remove_dir(&bash_path).unwrap();
+    for args in [
+        &["tool", "upgrade", "orbit", "--dry-run", "--json"][..],
+        &["tool", "upgrade", "--all", "--json"][..],
+        &[
+            "tool",
+            "upgrade",
+            "--all",
+            "--confirm",
+            "--dry-run",
+            "--json",
+        ][..],
+    ] {
+        let plan = json(&fx.ok(args).stdout);
+        assert_eq!(plan["applied"], false, "{args:?}");
+        assert!(!present(&bash_path), "{args:?}");
+        assert_eq!(
+            std::fs::read_to_string(&fish_path).unwrap(),
+            "# orbit 0.59.0 fish completions\n",
+            "{args:?}"
+        );
+    }
+
+    // Repeat the upgrade: all scripts match the active version.
+    let retried = json(&fx.ok(&["tool", "upgrade", "orbit", "--json"]).stdout);
+    assert_eq!(retried["applied"], true);
+    assert_eq!(retried["tools"][0]["action"], "unchanged");
+    assert_eq!(retried["tools"][0]["completions"], "installed");
+    for (path, shell) in [
+        (&zsh_path, "zsh"),
+        (&bash_path, "bash"),
+        (&fish_path, "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!("# orbit 0.60.0 {shell} completions\n")
+        );
+    }
+
+    // Verify `upgrade --all --confirm` also repairs after a failure.
+    fx.publish_orbit("0.61.0");
+    std::fs::remove_file(&bash_path).unwrap();
+    std::fs::create_dir_all(&bash_path).unwrap();
+    let failed = fx.run(&["tool", "upgrade", "--all", "--confirm", "--json"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(json(&failed.stderr)["code"], "path_occupied");
+    std::fs::remove_dir(&bash_path).unwrap();
+    assert!(!present(&bash_path));
+    assert_eq!(
+        std::fs::read_to_string(&fish_path).unwrap(),
+        "# orbit 0.60.0 fish completions\n"
+    );
+
+    let all_retried = json(
+        &fx.ok(&["tool", "upgrade", "--all", "--confirm", "--json"])
+            .stdout,
+    );
+    assert_eq!(all_retried["applied"], true);
+    assert_eq!(all_retried["tools"][0]["completions"], "installed");
+    for (path, shell) in [
+        (&zsh_path, "zsh"),
+        (&bash_path, "bash"),
+        (&fish_path, "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!("# orbit 0.61.0 {shell} completions\n")
+        );
+    }
+
+    // Upgrading to a release without `completions` where removing a stale
+    // script fails cleans up the remaining stale script on retry and includes
+    // the active version in the skipped-completions warning.
+    fx.publish_orbit_without_completions("0.62.0");
+    std::fs::remove_file(&bash_path).unwrap();
+    std::fs::create_dir_all(&bash_path).unwrap();
+    let failed = fx.run(&["tool", "upgrade", "orbit", "--json"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(json(&failed.stderr)["code"], "path_occupied");
+    assert!(!present(&zsh_path));
+    assert!(present(&fish_path));
+
+    std::fs::remove_dir(&bash_path).unwrap();
+    let plan = json(
+        &fx.ok(&["tool", "upgrade", "orbit", "--dry-run", "--json"])
+            .stdout,
+    );
+    assert_eq!(plan["applied"], false);
+    assert!(present(&fish_path));
+
+    let out = fx.ok(&["tool", "upgrade", "orbit", "--json"]);
+    let skipped = json(&out.stdout);
+    assert_eq!(skipped["applied"], true);
+    assert_eq!(skipped["tools"][0]["action"], "unchanged");
+    assert_eq!(skipped["tools"][0]["completions"], "skipped");
+    assert!(!present(&fish_path));
+    let stderr = support::text(&out.stderr);
+    assert!(
+        stderr.contains("warning: skipped completions for orbit 0.62.0:"),
+        "{stderr}"
+    );
+}
