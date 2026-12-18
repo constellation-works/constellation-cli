@@ -304,7 +304,10 @@ fn check_source(host: &Host, detail: &Detail) -> Result<SourceCheck, Error> {
         ),
     };
     let matches = fetched.digest == detail.version.digest;
-    let validate_command = format!("orbit plugin validate {} --render", staged.display());
+    let validate_command = format!(
+        "orbit plugin validate {} --render",
+        shell_quote(&staged.display().to_string())
+    );
     Ok(SourceCheck {
         staged,
         digest: fetched.digest,

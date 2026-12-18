@@ -892,6 +892,67 @@ fn shell_words(fx: &Fixture, line: &str) -> Vec<String> {
 }
 
 #[test]
+fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_characters() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    let root = fx.elsewhere("team data/it's/constellation");
+    for ancestor in root.ancestors().take(4).skip(1) {
+        fs::set_permissions(ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&scoped(root_arg, &["init"]));
+    init_orbit(&root.join("orbit"));
+    fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
+
+    let shown = json(
+        &fx.ok(&scoped(
+            root_arg,
+            &["plugin", "show", "acme/release-notes", "--source", "--json"],
+        ))
+        .stdout,
+    );
+    let validate = shown["source_check"]["validate"]
+        .as_str()
+        .expect("the source check prints its validate command");
+    let staged = root.join("staging/acme/release-notes/1.2.0");
+    assert_eq!(
+        shell_words(&fx, validate),
+        [
+            "orbit".to_owned(),
+            "plugin".to_owned(),
+            "validate".to_owned(),
+            staged.display().to_string(),
+            "--render".to_owned(),
+        ],
+        "the printed command must keep the staged path as one shell word"
+    );
+    let human = fx.ok(&scoped(
+        root_arg,
+        &["plugin", "show", "acme/release-notes", "--source"],
+    ));
+    let human = String::from_utf8_lossy(&human.stdout);
+    assert!(
+        human
+            .lines()
+            .any(|line| line.starts_with("SANDBOX") && line.contains(validate)),
+        "the human SANDBOX line must print the same quoted command: {human}"
+    );
+
+    let output = fx
+        .command("/bin/sh")
+        .args(["-c", validate])
+        .env("ORBIT_ROOT", root.join("orbit"))
+        .output_with_deadline()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "the printed command failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
     for explicit in [false, true] {
         let fx = Fixture::new();
