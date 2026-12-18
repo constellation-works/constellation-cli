@@ -15,6 +15,7 @@ mod uninstall;
 mod upgrade;
 
 use constellation_store::contract::{Tool, Version};
+use constellation_store::tree::Entry;
 use constellation_system::Call;
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
@@ -826,4 +827,21 @@ fn mutation_guard(
     } else {
         Ok(None)
     }
+}
+
+/// Where a confirmed uninstall records the version it is removing. It sits
+/// beside the tool directory, so removing the tree never removes it.
+fn uninstall_marker_path(host: &Host, tool: Tool) -> PathBuf {
+    host.machine()
+        .tools_dir()
+        .join(format!(".{}.uninstalling", tool.name()))
+}
+
+/// Remove any prior uninstall marker file once a managed link is published.
+fn clear_uninstall_marker(host: &Host, tool: Tool) -> Result<(), Error> {
+    let marker = uninstall_marker_path(host, tool);
+    if matches!(host.tree().entry(&marker)?, Entry::File { .. }) {
+        host.tree().remove_file(&marker)?;
+    }
+    Ok(())
 }

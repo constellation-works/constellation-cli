@@ -1170,6 +1170,198 @@ fn stale_registry_row_without_a_link_does_not_authorize_removing_a_surviving_tre
 }
 
 #[test]
+fn uninstall_resumes_after_registry_checkpoint_and_tree_removal_failures() {
+    for stale_row in [false, true] {
+        for replacement in [false, true] {
+            let (world, _fail_unlink, fail_tree) = world_with_failing_removals();
+            if stale_row {
+                world.publish("0.59.0");
+                install(&world, Some("0.59.0")).unwrap();
+            }
+            world.publish("0.60.0");
+            world.runtime.state().interrupt_once("registry");
+            if stale_row {
+                let err = run(
+                    &world,
+                    Command::Upgrade {
+                        target: Target::One(Tool::Orbit),
+                        confirm: false,
+                        dry_run: false,
+                    },
+                )
+                .unwrap_err();
+                assert_eq!(err.code(), "interrupted_step");
+                assert!(world.rows().contains("0.59.0"));
+                assert!(!world.rows().contains("0.60.0"));
+            } else {
+                let err = install(&world, None).unwrap_err();
+                assert_eq!(err.code(), "interrupted_step");
+                assert_eq!(world.rows(), "[]");
+            }
+            let published = world.home.join("tools/orbit/0.60.0/orbit");
+            assert_eq!(
+                linked(&world),
+                Some(format!("link {}", published.display()))
+            );
+
+            let data_dir = world.user_home.join(".orbit");
+            world
+                .fakes
+                .tree
+                .put_file(&data_dir.join("config.toml"), b"", false);
+            let unrelated = world.home.join("completions/zsh/_other");
+            world.fakes.tree.put_file(&unrelated, b"other", false);
+
+            fail_tree.store(true, Ordering::Relaxed);
+            let err = confirmed_uninstall(&world).unwrap_err();
+            assert_eq!(err.code(), "io_error");
+            assert_eq!(linked(&world), None);
+            assert_eq!(
+                world
+                    .fakes
+                    .tree
+                    .file(&world.home.join("tools/.orbit.uninstalling"))
+                    .as_deref(),
+                Some(b"0.60.0".as_slice())
+            );
+            assert!(
+                world
+                    .fakes
+                    .tree
+                    .describe()
+                    .keys()
+                    .any(|path| path.starts_with(world.home.join("tools/orbit/0.60.0")))
+            );
+            if stale_row {
+                assert!(
+                    world
+                        .fakes
+                        .tree
+                        .describe()
+                        .keys()
+                        .any(|path| path.starts_with(world.home.join("tools/orbit/0.59.0")))
+                );
+            }
+
+            let external = world.path_dir.join("orbit");
+            if replacement {
+                world.put_program(&external, None, "orbit 0.58.0");
+                world
+                    .fakes
+                    .tree
+                    .put_link(&world.home.join("bin/orbit"), &external);
+            }
+            fail_tree.store(false, Ordering::Relaxed);
+
+            let before_tree = world.fakes.tree.describe();
+            let before_rows = world.rows();
+            let Outcome::Uninstalled(plan) = run(
+                &world,
+                Command::Uninstall {
+                    tool: Tool::Orbit,
+                    confirm: false,
+                    dry_run: true,
+                },
+            )
+            .unwrap() else {
+                panic!()
+            };
+            assert!(plan.dry_run);
+            assert!(plan.removed);
+            assert_eq!(plan.version.as_deref(), Some("0.60.0"));
+            assert_eq!(world.fakes.tree.describe(), before_tree);
+            assert_eq!(world.rows(), before_rows);
+
+            let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+                panic!()
+            };
+            assert!(report.removed);
+            assert_eq!(report.version.as_deref(), Some("0.60.0"));
+            assert_eq!(world.rows(), "[]");
+            assert!(
+                !world
+                    .fakes
+                    .tree
+                    .describe()
+                    .keys()
+                    .any(|path| path.starts_with(world.home.join("tools/orbit"))
+                        || path.starts_with(world.home.join("tools/.orbit.uninstalling")))
+            );
+            for rel in [
+                "completions/zsh/_orbit",
+                "completions/bash/orbit.bash",
+                "completions/fish/orbit.fish",
+            ] {
+                assert!(
+                    world.fakes.tree.file(&world.home.join(rel)).is_none(),
+                    "{rel}"
+                );
+            }
+            assert_eq!(
+                world.fakes.tree.file(&unrelated).as_deref(),
+                Some(b"other".as_slice())
+            );
+            assert_eq!(
+                world
+                    .fakes
+                    .tree
+                    .file(&data_dir.join("config.toml"))
+                    .as_deref(),
+                Some(b"".as_slice())
+            );
+            if replacement {
+                assert_eq!(linked(&world), Some(format!("link {}", external.display())));
+            } else {
+                assert_eq!(linked(&world), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_uninstall_marker_leaves_surviving_tree_and_external_link_alone() {
+    for replacement in [false, true] {
+        for marker_kind in ["empty", "garbage", "prefixed", "symlink"] {
+            let world = World::new();
+            world.publish("0.60.0");
+            install(&world, None).unwrap();
+            let external = world.path_dir.join("orbit");
+            if replacement {
+                world.put_program(&external, None, "orbit 0.58.0");
+                world
+                    .fakes
+                    .tree
+                    .put_link(&world.home.join("bin/orbit"), &external);
+            } else {
+                world
+                    .fakes
+                    .tree
+                    .remove_link(&world.home.join("bin/orbit"))
+                    .unwrap();
+            }
+            let marker = world.home.join("tools/.orbit.uninstalling");
+            match marker_kind {
+                "empty" => world.fakes.tree.put_file(&marker, b"  \n", false),
+                "garbage" => world.fakes.tree.put_file(&marker, b"not-a-version", false),
+                "prefixed" => world.fakes.tree.put_file(&marker, b"v0.60.0", false),
+                _ => world
+                    .fakes
+                    .tree
+                    .put_link(&marker, &world.home.join("tools/orbit/0.60.0/orbit")),
+            }
+            let before_tree = world.fakes.tree.describe();
+            let before_rows = world.rows();
+            let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+                panic!()
+            };
+            assert!(!report.removed, "{marker_kind}");
+            assert_eq!(world.fakes.tree.describe(), before_tree, "{marker_kind}");
+            assert_eq!(world.rows(), before_rows, "{marker_kind}");
+        }
+    }
+}
+
+#[test]
 fn install_skips_and_reports_completions_when_tool_version_lacks_command() {
     let world = World::new();
     world.publish("0.59.0");

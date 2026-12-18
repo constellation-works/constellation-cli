@@ -169,6 +169,7 @@ pub(super) fn put_version(
             .as_ref()
             .and_then(|managed| managed.previous_version.clone());
         if mode == Mode::Apply {
+            super::clear_uninstall_marker(host, tool)?;
             record(ctx, recipe, &report, &binary)?;
             report.completions = Some(install_completions(host, tool, &binary)?);
         }
@@ -196,6 +197,7 @@ pub(super) fn put_version(
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("link")?;
     host.tree().swap_link(&bin_dir.join(tool.name()), &binary)?;
+    super::clear_uninstall_marker(host, tool)?;
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("registry")?;
     record(ctx, recipe, &report, &binary)?;
