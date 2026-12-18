@@ -5,7 +5,7 @@
 
 use constellation_store::contract::{PluginName, Tool, Version};
 use constellation_system::{Call, Reply};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::Error;
@@ -182,87 +182,9 @@ fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result
     Ok(call)
 }
 
-/// The Orbit root a call runs with: the user's own, unless the run is
-/// scoped (STD-01 R28). A scoped run uses an `ORBIT_ROOT` that lies inside
-/// its home, else `<home>/orbit`, and refuses one outside it. A root that is
-/// itself a link is refused however it is spelled (`link`, `link/`, `link/.`),
-/// whether the link leads outside the home or inside it.
-pub(crate) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
-    let machine = host.machine();
-    if !machine.scoped() {
-        return Ok(machine.dir(&ORBIT_ROOT));
-    }
-    let home = machine.home();
-    let root = scoped_root(host);
-    let outside = || Error::OrbitOutsideScope {
-        root: root.clone(),
-        scope: home.to_path_buf(),
-    };
-    if !root.starts_with(home)
-        || root
-            .components()
-            .any(|part| matches!(part, Component::ParentDir))
-    {
-        return Err(outside());
-    }
-    let physical_home = physical_path(host, home)?.ok_or_else(&outside)?;
-    let physical_root = physical_path(host, &root)?.ok_or_else(&outside)?;
-    if !physical_root.starts_with(&physical_home) {
-        return Err(outside());
-    }
-    // Orbit will create its root itself. Do not hand it a final symlink, even
-    // one that leads to a directory inside the home.
-    if matches!(
-        host.tree().entry(&root)?,
-        constellation_store::tree::Entry::Link { .. }
-    ) {
-        return Err(Error::OrbitRootLinked {
-            root: root.clone(),
-            scope: home.to_path_buf(),
-        });
-    }
-    Ok(Some(root))
-}
-
-/// The registry a scoped run gives Orbit, as spelled and unchecked: an
-/// `ORBIT_ROOT` the run was given, else `<home>/orbit`. Lexical spelling
-/// only: trailing separators and `.` are dropped so the link check sees the
-/// same name for every spelling of one directory. For a command shown to
-/// the user; a call to Orbit uses [`orbit_root`], which refuses a root that
-/// leaves the scope.
-pub(crate) fn scoped_root(host: &Host) -> PathBuf {
-    let machine = host.machine();
-    machine
-        .set_dir(&ORBIT_ROOT)
-        .map_or_else(|| machine.home().join("orbit"), Path::to_path_buf)
-        .components()
-        .collect()
-}
-
-/// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
-fn physical_path(host: &Host, path: &Path) -> Result<Option<PathBuf>, Error> {
-    let mut probe = path;
-    loop {
-        if let Some(resolved) = host.tree().canonical(probe)? {
-            let suffix = path
-                .strip_prefix(probe)
-                .map_err(|_| Error::OrbitOutsideScope {
-                    root: path.to_path_buf(),
-                    scope: host.machine().home().to_path_buf(),
-                })?;
-            return Ok(Some(resolved.join(suffix)));
-        }
-        if !matches!(
-            host.tree().entry(probe)?,
-            constellation_store::tree::Entry::Missing
-        ) {
-            return Ok(None);
-        }
-        let Some(parent) = probe.parent() else {
-            return Ok(None);
-        };
-        probe = parent;
-    }
+/// Resolve the shared Orbit root while preserving the plugin error API.
+pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
+    tool::orbit_root(host).map_err(Error::from)
 }
 
 /// Run `call`, refusing a non-zero exit with Orbit's first line of error.

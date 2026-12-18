@@ -18,7 +18,7 @@ use constellation_store::contract::{Tool, Version};
 use constellation_system::Call;
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
@@ -540,6 +540,43 @@ impl From<Error> for cw_base::Error {
     }
 }
 
+/// Refusals and underlying failures while resolving Orbit's scoped root.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum OrbitRootError {
+    /// The selected root is outside the scope.
+    #[error(
+        "ORBIT_ROOT {} is outside the scope {}: a scoped run changes nothing outside it",
+        root.display(),
+        scope.display()
+    )]
+    OutsideScope { root: PathBuf, scope: PathBuf },
+    /// The selected root itself is a link.
+    #[error(
+        "the Orbit root {} is a link, even if it leads inside the scope {}: \
+         set ORBIT_ROOT to a real directory inside the scope, or replace the link with one",
+        root.display(),
+        scope.display()
+    )]
+    RootLinked { root: PathBuf, scope: PathBuf },
+    /// A file or port refused or failed with its own code.
+    #[error(transparent)]
+    Failed(#[from] cw_base::Error),
+}
+
+impl From<OrbitRootError> for cw_base::Error {
+    fn from(err: OrbitRootError) -> Self {
+        match err {
+            err @ OrbitRootError::OutsideScope { .. } => {
+                Self::new(Kind::Refused, "plugin_orbit_outside_scope", err)
+            }
+            err @ OrbitRootError::RootLinked { .. } => {
+                Self::new(Kind::Refused, "plugin_orbit_root_linked", err)
+            }
+            OrbitRootError::Failed(inner) => inner,
+        }
+    }
+}
+
 /// The `tool` app as the kit's chokepoint sees it.
 #[derive(Debug)]
 pub(crate) struct ToolApp;
@@ -627,6 +664,89 @@ pub(crate) fn status_in(
     snapshot: &constellation_store::Snapshot,
 ) -> Result<ToolStatus, Error> {
     probe::probe_in(host, tool, snapshot)
+}
+
+/// The Orbit root a call runs with: the user's own, unless the run is
+/// scoped (STD-01 R28). A scoped run uses an `ORBIT_ROOT` that lies inside
+/// its home, else `<home>/orbit`, and refuses one outside it. A root that is
+/// itself a link is refused however it is spelled (`link`, `link/`, `link/.`),
+/// whether the link leads outside the home or inside it.
+pub(crate) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, OrbitRootError> {
+    let machine = host.machine();
+    if !machine.scoped() {
+        return Ok(machine.dir(&ORBIT_ROOT));
+    }
+    let home = machine.home();
+    let root = scoped_root(host);
+    let outside = || OrbitRootError::OutsideScope {
+        root: root.clone(),
+        scope: home.to_path_buf(),
+    };
+    if !root.starts_with(home)
+        || root
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err(outside());
+    }
+    let physical_home = physical_path(host, home)?.ok_or_else(&outside)?;
+    let physical_root = physical_path(host, &root)?.ok_or_else(&outside)?;
+    if !physical_root.starts_with(&physical_home) {
+        return Err(outside());
+    }
+    // Orbit will create its root itself. Do not hand it a final symlink, even
+    // one that leads to a directory inside the home.
+    if matches!(
+        host.tree().entry(&root)?,
+        constellation_store::tree::Entry::Link { .. }
+    ) {
+        return Err(OrbitRootError::RootLinked {
+            root: root.clone(),
+            scope: home.to_path_buf(),
+        });
+    }
+    Ok(Some(root))
+}
+
+/// The registry a scoped run gives Orbit, as spelled and unchecked: an
+/// `ORBIT_ROOT` the run was given, else `<home>/orbit`. Lexical spelling
+/// only: trailing separators and `.` are dropped so the link check sees the
+/// same name for every spelling of one directory. For a command shown to
+/// the user; a call to Orbit uses [`orbit_root`], which refuses a root that
+/// leaves the scope.
+pub(crate) fn scoped_root(host: &Host) -> PathBuf {
+    let machine = host.machine();
+    machine
+        .set_dir(&ORBIT_ROOT)
+        .map_or_else(|| machine.home().join("orbit"), Path::to_path_buf)
+        .components()
+        .collect()
+}
+
+/// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
+fn physical_path(host: &Host, path: &Path) -> Result<Option<PathBuf>, OrbitRootError> {
+    let mut probe = path;
+    loop {
+        if let Some(resolved) = host.tree().canonical(probe)? {
+            let suffix = path
+                .strip_prefix(probe)
+                .map_err(|_| OrbitRootError::OutsideScope {
+                    root: path.to_path_buf(),
+                    scope: host.machine().home().to_path_buf(),
+                })?;
+            return Ok(Some(resolved.join(suffix)));
+        }
+        if !matches!(
+            host.tree().entry(probe)?,
+            constellation_store::tree::Entry::Missing
+        ) {
+            return Ok(None);
+        }
+        let Some(parent) = probe.parent() else {
+            return Ok(None);
+        };
+        probe = parent;
+    }
 }
 
 /// Probe Orbit with a scope-checked registry directory.

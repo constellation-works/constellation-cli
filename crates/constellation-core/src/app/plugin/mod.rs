@@ -13,7 +13,7 @@
 mod find;
 mod install;
 mod list;
-pub(crate) mod orbit;
+mod orbit;
 pub mod rule;
 mod uninstall;
 
@@ -546,6 +546,20 @@ impl Error {
             Self::OrbitFailed { .. } => Kind::Io,
             Self::Failed(err) => err.kind(),
             Self::Catalog(err) => err.kind(),
+        }
+    }
+}
+
+impl From<crate::app::tool::OrbitRootError> for Error {
+    fn from(err: crate::app::tool::OrbitRootError) -> Self {
+        match err {
+            crate::app::tool::OrbitRootError::OutsideScope { root, scope } => {
+                Self::OrbitOutsideScope { root, scope }
+            }
+            crate::app::tool::OrbitRootError::RootLinked { root, scope } => {
+                Self::OrbitRootLinked { root, scope }
+            }
+            crate::app::tool::OrbitRootError::Failed(err) => Self::Failed(err),
         }
     }
 }
