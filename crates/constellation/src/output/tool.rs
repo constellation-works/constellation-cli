@@ -239,8 +239,8 @@ pub(crate) struct UpgradeItemPayload {
     pub(crate) from: Option<String>,
     /// The version after, when it changes.
     pub(crate) to: Option<String>,
-    /// `upgraded`, `would upgrade`, `unchanged`, `skipped: external` or
-    /// `skipped: absent`.
+    /// `upgraded`, `would upgrade`, `unchanged`, `would reconcile completions`,
+    /// `skipped: external` or `skipped: absent`.
     pub(crate) action: &'static str,
     /// The owner's own command, for an external install.
     pub(crate) command: Option<String>,
@@ -261,6 +261,7 @@ impl From<&UpgradeItem> for UpgradeItemPayload {
             constellation_core::app::tool::UpgradeAction::Unchanged
             | constellation_core::app::tool::UpgradeAction::Upgraded
             | constellation_core::app::tool::UpgradeAction::WouldUpgrade
+            | constellation_core::app::tool::UpgradeAction::WouldReconcileCompletions
             | constellation_core::app::tool::UpgradeAction::SkippedAbsent => None,
         };
         let (completions, completions_detail) = completions_fields(item.completions.as_ref());

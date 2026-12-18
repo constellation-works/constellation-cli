@@ -67,12 +67,16 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
     let latest = install::latest(host, &recipe)?;
     if latest <= managed.version {
         let report = install::put_version(ctx, &recipe, target, &status, &managed.version, mode)?;
-        let mut unchanged = item(
-            tool,
-            Some(managed.version.to_string()),
-            None,
-            UpgradeAction::Unchanged,
-        );
+        let action = if mode == Mode::Plan {
+            if install::completions_stale(host, tool, &managed.path)? {
+                UpgradeAction::WouldReconcileCompletions
+            } else {
+                UpgradeAction::Unchanged
+            }
+        } else {
+            UpgradeAction::Unchanged
+        };
+        let mut unchanged = item(tool, Some(managed.version.to_string()), None, action);
         unchanged.completions = report.completions;
         return Ok(unchanged);
     }

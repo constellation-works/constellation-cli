@@ -239,6 +239,45 @@ pub(super) fn install_completions(
     Ok(CompletionsResult::Installed)
 }
 
+/// Whether confirming would change `tool`'s completion scripts at `binary`'s
+/// version: the scripts are missing, differ from what `binary` prints, or
+/// would be removed because this version has no `completions` command.
+/// Read-only: it runs `binary` and reads the scripts, and writes nothing.
+pub(super) fn completions_stale(host: &Host, tool: Tool, binary: &Path) -> Result<bool, Error> {
+    let mut scripts = Vec::with_capacity(Shell::ALL.len());
+    for shell in Shell::ALL {
+        match run_completions(host, tool, binary, shell) {
+            Ok(bytes) => scripts.push((shell, bytes)),
+            Err(_) => {
+                let dir = host.machine().completions_dir();
+                for shell in Shell::ALL {
+                    let path = shell.script_path(&dir, tool.name());
+                    if !matches!(host.tree().entry(&path)?, Entry::Missing) {
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
+        }
+    }
+    let dir = host.machine().completions_dir();
+    for (shell, expected) in &scripts {
+        let path = shell.script_path(&dir, tool.name());
+        match host.tree().entry(&path)? {
+            Entry::Missing => return Ok(true),
+            Entry::File { .. } => {
+                const SCRIPT_LIMIT: u64 = 1024 * 1024;
+                let actual = host.tree().read_file(&path, SCRIPT_LIMIT)?;
+                if actual.as_ref() != Some(expected) {
+                    return Ok(true);
+                }
+            }
+            Entry::Dir | Entry::Link { .. } | Entry::Other => return Ok(true),
+        }
+    }
+    Ok(false)
+}
+
 /// Remove `tool`'s completion scripts from `<home>/completions/`, if any.
 pub(super) fn remove_completions(host: &Host, tool: Tool) -> Result<(), Error> {
     let dir = host.machine().completions_dir();

@@ -326,11 +326,53 @@ fn upgrade_repairs_stale_completions_after_write_failure_without_writing_in_plan
     ] {
         let plan = json(&fx.ok(args).stdout);
         assert_eq!(plan["applied"], false, "{args:?}");
+        assert_eq!(
+            plan["tools"][0]["action"], "would reconcile completions",
+            "{args:?}"
+        );
         assert!(!present(&bash_path), "{args:?}");
         assert_eq!(
             std::fs::read_to_string(&fish_path).unwrap(),
             "# orbit 0.59.0 fish completions\n",
             "{args:?}"
+        );
+    }
+
+    // The bulk preview names completion reconciliation instead of claiming
+    // nothing would change, and leaves the scripts alone.
+    let notice = support::text(&fx.ok(&["tool", "upgrade", "--all"]).stderr);
+    assert!(notice.contains("reconcile completions"), "{notice}");
+    assert!(!notice.contains("nothing would change"), "{notice}");
+    assert!(!present(&bash_path));
+    assert_eq!(
+        std::fs::read_to_string(&fish_path).unwrap(),
+        "# orbit 0.59.0 fish completions\n"
+    );
+    assert_eq!(
+        std::fs::read_link(root.join("bin/orbit")).unwrap(),
+        root.join("tools/orbit/0.60.0/orbit")
+    );
+
+    // Confirming the bulk operation repairs the scripts at the same version.
+    let repaired = json(
+        &fx.ok(&["tool", "upgrade", "--all", "--confirm", "--json"])
+            .stdout,
+    );
+    assert_eq!(repaired["applied"], true);
+    assert_eq!(repaired["tools"][0]["action"], "unchanged");
+    assert_eq!(repaired["tools"][0]["completions"], "installed");
+    assert_eq!(
+        std::fs::read_link(root.join("bin/orbit")).unwrap(),
+        root.join("tools/orbit/0.60.0/orbit")
+    );
+    for (path, shell) in [
+        (&zsh_path, "zsh"),
+        (&bash_path, "bash"),
+        (&fish_path, "fish"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!("# orbit 0.60.0 {shell} completions\n")
         );
     }
 
