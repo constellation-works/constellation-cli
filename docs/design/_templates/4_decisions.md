@@ -23,8 +23,9 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## <short title, noun phrase>
 
-**Recorded:** YYYY-MM · <public reference>
+**Recorded:** YYYY-MM · <task ID and verb phrase describing the work>
 **Code anchors:** `crates/<crate>/src/<file>.rs::<symbol>`
+**Principles:** <CP-n or CP-a over CP-b, with the reason>
 
 ### Context
 
@@ -41,7 +42,8 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## <short title, noun phrase>
 
-**Recorded:** YYYY-MM · <public reference>
+**Recorded:** YYYY-MM · <task ID and verb phrase describing the work>
+**Principles:** <CP-n or CP-a over CP-b, with the reason>
 
 ### Context
 
@@ -58,6 +60,7 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## Task References
 
-- <public reference> — <verb phrase: what the task did>
+- <task ID> — <verb phrase describing what the task did>
 
-> List public issues or pull requests cited above.
+> List the task IDs cited above in plain text with a verb phrase describing
+> what each task did.

@@ -38,10 +38,11 @@ related_artifacts: []
 
 | Concern | File | Task |
 |---------|------|------|
-| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <public reference> |
+| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <task ID and verb phrase describing the work> |
 
 ## Task References
 
-- <public reference> — <verb phrase: what the task did>
+- <task ID> — <verb phrase describing what the task did>
 
-> List public issues or pull requests cited above.
+> List the task IDs cited above in plain text with a verb phrase describing
+> what each task did.
