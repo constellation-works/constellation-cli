@@ -30,7 +30,9 @@ Only the release owner should push the corresponding `vX.Y.Z` tag on that commit
 
 On a public tag push, [release.yml](.github/workflows/release.yml) reruns CI, builds native
 macOS and glibc Linux executables for arm64 and x64 and drives each through the packed npm wrapper.
-It verifies tag ancestry, versions and four SHA-256 sidecars before creating the GitHub release.
+It verifies tag ancestry, versions and four SHA-256 sidecars, then publishes the tagged version's
+[CHANGELOG.md](CHANGELOG.md) section as the release notes. The section must exist, be non-empty
+and stay under 125,000 characters; the release check fails before tagging otherwise.
 The sidecars detect corruption. They share the release's trust boundary and provide no independent signature.
 Do not move tags or replace published binaries. Correct a bad release with a new version.
 

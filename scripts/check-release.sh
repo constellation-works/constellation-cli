@@ -3,6 +3,10 @@
 set -euo pipefail
 version=$(node -p 'require("./npm/package.json").version')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+# The release notes are the version's CHANGELOG.md section. Check them before
+# anything tag-shaped so a missing, empty or over-long section fails here,
+# before a tag exists, and not only at publish time.
+python3 scripts/extract-release-note.py "$version" > /dev/null
 [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
 [[ $(git rev-parse HEAD) == "$(git rev-parse "refs/tags/v$version^{commit}")" ]]
 git merge-base --is-ancestor HEAD origin/agent-main
