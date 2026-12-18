@@ -17,6 +17,9 @@
 //! - [`port`]: the traits the apps reach the machine through, and their real
 //!   implementations over the store's file tree and the system crate;
 //! - [`next`]: one step of `status`'s `next` list and its order;
+//! - `remote`: the Git address rules the apps check an address with (the
+//!   `git+` prefix, the allowed schemes, credential stripping); crate-private,
+//!   and the `catalog` app's `rule` re-exports them;
 //! - `fake` (feature `test-support`): fakes of every port, for tests here
 //!   and in the surfaces.
 //!
@@ -58,6 +61,7 @@ pub mod fake;
 pub mod host;
 pub mod next;
 pub mod port;
+mod remote;
 
 pub use composition::{Runtime, State, start};
 pub use constellation_store::RejectedRecord;

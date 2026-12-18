@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-core library as it is: the apps, their flows and rules, the host and its ports, composition and the environment capture."
 created_date: 2026-11-25
-updated_date: 2026-12-12
+updated_date: 2026-12-18
 ---
 
 # constellation-core
@@ -44,6 +44,7 @@ Why it is shaped this way is in the feature design docs listed on the
   this crate's tests and other crates' (`test-support`).
 - [next.rs](../../crates/constellation-core/src/next.rs): `Next`, `Rank`,
   `ordered` and `shell_quote`, which every command a step prints passes its values through.
+- [remote.rs](../../crates/constellation-core/src/remote.rs): `git_url`, `check_url`, `has_credentials` and `strip_credentials`, the Git address rules the apps share, pure and crate-private.
 - [composition.rs](../../crates/constellation-core/src/composition.rs): `start`,
   the `Runtime`, and the home-directory resolution.
 - [environment.rs](../../crates/constellation-core/src/environment.rs):
@@ -69,7 +70,7 @@ and touches no terminal; the full list is the table in
 
 ```
 lib.rs               Exports the apps, host, ports and runtime; imports composition, environment and host.
-app/                 Defines one app per subject; imports composition, host and next.
+app/                 Defines one app per subject; imports composition, host, next and remote.
   home/
     mod.rs           Command::Init, Outcome, Error, exec; HomeApp (init audited unless a dry run)
     init.rs          init: directories, registry, config, the guide skill and its links; each step reported
@@ -90,7 +91,7 @@ app/                 Defines one app per subject; imports composition, host and 
     remove.rs        remove a third-party catalog not in use, and its fetched data
     data.rs          a catalog read from Git objects at one commit: entries accepted and rejected
     source.rs        a plugin's pinned source fetched into staging/, its plugin root and tree digest
-    rule/            the official catalog's address, the addresses allowed, entry checks
+    rule/            the official catalog's address, the addresses allowed (the rules are remote.rs's, re-exported), entry checks
   plugin/
     mod.rs           Command, Outcome, the reports, Error, exec; PluginApp; inspect() for status
     find.rs          search and show (and show --source) from the fetched catalogs
@@ -129,6 +130,7 @@ port/                Declares what the apps need from outside the registry; impo
   local.rs           the real ports, over the store's tree and constellation-system
 fake/                Provides fakes of every port for tests; imports host and port.
 next.rs              Defines one step of the `next` list and its order; imports no sibling modules.
+remote.rs            Defines the Git address and credential rules; imports no sibling modules.
 environment.rs       Captures the process environment once using the application name; imports host.
 composition.rs       Builds the runtime from the captured environment and application name; imports host.
 ```

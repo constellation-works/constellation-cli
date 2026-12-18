@@ -61,7 +61,7 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
             source_text: request.source.clone(),
         })?;
     if let Source::Git { url, .. } = &source
-        && crate::app::catalog::rule::has_credentials(url)
+        && crate::remote::has_credentials(url)
     {
         return Err(Error::SourceInvalid);
     }

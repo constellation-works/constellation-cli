@@ -266,11 +266,11 @@ pub(super) fn check_credentials(found: &Manifest) -> Result<(), Error> {
     if found.nodes.iter().any(|node| {
         node.remote
             .as_deref()
-            .is_some_and(crate::app::catalog::rule::has_credentials)
+            .is_some_and(crate::remote::has_credentials)
     }) || found
         .templates
         .iter()
-        .any(|template| crate::app::catalog::rule::has_credentials(&template.source))
+        .any(|template| crate::remote::has_credentials(&template.source))
     {
         return Err(Error::RemoteCredentials);
     }

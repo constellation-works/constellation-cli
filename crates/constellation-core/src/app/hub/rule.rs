@@ -5,9 +5,9 @@
 use constellation_store::contract::{Dependency, ManifestNode, Membership, Tool, WorkspaceId};
 use std::path::{Component, Path, PathBuf};
 
-use crate::app::catalog::rule::check_url;
 use crate::app::template::{is_commit, subdir_ok};
 use crate::next::shell_quote;
+use crate::remote::check_url;
 
 /// The line that opens `INDEX.md`'s generated block.
 pub(super) const INDEX_BEGIN: &str = "<!-- constellation:nodes:begin -->";

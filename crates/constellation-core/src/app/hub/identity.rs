@@ -138,7 +138,7 @@ fn entry_for(
     let Some(remote) = host.repository().origin_url(place).ok().flatten() else {
         return Ok(None);
     };
-    let remote = crate::app::catalog::rule::strip_credentials(&remote);
+    let remote = crate::remote::strip_credentials(&remote);
     Ok(eligible
         .into_iter()
         .find(|node| node.remote.as_deref() == Some(remote.as_str()))
