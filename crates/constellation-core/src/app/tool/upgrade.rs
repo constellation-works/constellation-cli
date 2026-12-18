@@ -66,12 +66,15 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
     install::refuse_unowned(&recipe, &status)?;
     let latest = install::latest(host, &recipe)?;
     if latest <= managed.version {
-        return Ok(item(
+        let report = install::put_version(ctx, &recipe, target, &status, &managed.version, mode)?;
+        let mut unchanged = item(
             tool,
             Some(managed.version.to_string()),
             None,
             UpgradeAction::Unchanged,
-        ));
+        );
+        unchanged.completions = report.completions;
+        return Ok(unchanged);
     }
     let report = install::put_version(ctx, &recipe, target, &status, &latest, mode)?;
     let action = if mode == Mode::Apply {

@@ -292,6 +292,7 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
                     let version = item
                         .to
                         .as_deref()
+                        .or(item.from.as_deref())
                         .map_or_else(String::new, |ver| format!(" {ver}"));
                     warnings.push(format!(
                         "skipped completions for {}{version}: {reason}",

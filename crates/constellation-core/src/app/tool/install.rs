@@ -228,6 +228,12 @@ pub(super) fn install_completions(
         if let Some(parent) = path.parent() {
             host.tree().ensure_dir(parent)?;
         }
+        #[cfg(feature = "test-support")]
+        host.checkpoint(match shell {
+            Shell::Zsh => "completions-zsh",
+            Shell::Bash => "completions-bash",
+            Shell::Fish => "completions-fish",
+        })?;
         host.tree().write_file(&path, &bytes)?;
     }
     Ok(CompletionsResult::Installed)
