@@ -2006,6 +2006,60 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     assert!(retry.contains("hub init workshop"), "{retry}");
 }
 
+/// An unscoped retry retains its external Orbit registry without adding a scope.
+#[test]
+fn a_copied_unscoped_retry_reapplies_only_orbit_root() {
+    let world = World::new();
+    fs::write(world.orbit.join("separate-registries"), "").unwrap();
+    fs::write(world.orbit.join("fail-init"), "").unwrap();
+    let config = world.fx.elsewhere("external-orbit/config.toml");
+    fs::write(&config, "").unwrap();
+    let registry = config.parent().unwrap();
+    let failed = world
+        .fx
+        .cmd(&["--json", "hub", "init", "workshop"])
+        .env_remove("CONSTELLATION_ROOT")
+        .env("ORBIT_ROOT", registry)
+        .current_dir(&world.work)
+        .output_with_deadline()
+        .unwrap();
+    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap();
+    let retry = message.rsplit('`').nth(1).unwrap();
+    assert!(
+        retry.starts_with("constellation hub init workshop"),
+        "{retry}"
+    );
+    assert!(!retry.contains("--root"), "{retry}");
+    fs::remove_file(world.orbit.join("fail-init")).unwrap();
+    let command = retry.replacen("constellation", &format!("{} --json", support::BIN), 1);
+    let run = |scoped: bool| {
+        let mut shell = world.fx.command("sh");
+        shell
+            .args(["-c", &command])
+            .env("ORBIT_ROOT", registry)
+            .current_dir(&world.work);
+        if scoped {
+            shell.env("CONSTELLATION_ROOT", world.fx.home().join(".constellation"));
+        } else {
+            shell.env_remove("CONSTELLATION_ROOT");
+        }
+        shell.output_with_deadline().unwrap()
+    };
+    let refused = run(true);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("plugin_orbit_outside_scope"));
+    let done = run(false);
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let tsv = fs::read_to_string(registry.join("workspaces.tsv")).unwrap();
+    assert!(tsv.starts_with("workshop\t"), "{tsv}");
+}
+
 /// The printed Constellation retry of a failed scoped setup, which carries
 /// no `CONSTELLATION_ROOT` or `ORBIT_ROOT`: a copied command has to bring
 /// both selectors itself (`recovery.md`, `orbit_failed`).
