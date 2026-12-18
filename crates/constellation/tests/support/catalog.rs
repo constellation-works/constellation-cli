@@ -85,6 +85,11 @@ case "$1 $2" in
       exit 1
     fi
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
+  validate)
+    [ "$#" -eq 4 ] && [ "$4" = '--render' ] && [ -d "$3/.orbit-plugin" ] || {
+      echo 'error: validate expects one staged directory and --render' >&2
+      exit 2
+    } ;;
   add)
     name=$(sed -n 's/^  name: *//p' "$3/.orbit-plugin/plugin.yaml" | head -n 1)
     version=$(sed -n 's/^  version: *//p' "$3/.orbit-plugin/plugin.yaml" | head -n 1)
