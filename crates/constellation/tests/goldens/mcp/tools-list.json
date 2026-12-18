@@ -40,6 +40,36 @@
   },
   {
     "annotations": {
+      "readOnlyHint": true
+    },
+    "description": "Print shell completions",
+    "inputSchema": {
+      "$defs": {
+        "CompletionShell": {
+          "enum": [
+            "bash",
+            "zsh",
+            "fish"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "shell": {
+          "$ref": "#/$defs/CompletionShell"
+        }
+      },
+      "required": [
+        "shell"
+      ],
+      "type": "object"
+    },
+    "name": "completions"
+  },
+  {
+    "annotations": {
       "readOnlyHint": false
     },
     "description": "Make a new Hub from a template, or finish one that stopped part-way",

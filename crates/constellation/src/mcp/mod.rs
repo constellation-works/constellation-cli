@@ -25,14 +25,14 @@
 //! started with applies to every call; an `init` call links the guide
 //! skill only where its scope allows, as on the command line.
 
-use clap::CommandFactory;
 use constellation_core::{APP, Error, Origin, Runtime, State};
 use cw_mcp::schemars::JsonSchema;
 use cw_mcp::{Access, Server, ServerInfo, Tool};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::cli::{Cli, root_command};
+use crate::cli::root_command;
 use crate::command::{
     self, CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
     CatalogRemoveArgs, Command, HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs,
@@ -44,6 +44,33 @@ use crate::command::{
 };
 use crate::error::{self, TOOL_PANICKED};
 use crate::output::{Payload, completion_scripts};
+
+/// Input for the built-in completion generator.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "cw_mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct CompletionArgs {
+    shell: CompletionShell,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "cw_mcp::schemars")]
+#[serde(rename_all = "lowercase")]
+enum CompletionShell {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+impl CompletionShell {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Bash => "bash",
+            Self::Zsh => "zsh",
+            Self::Fish => "fish",
+        }
+    }
+}
 
 /// Serve every tool on standard input and output until the input closes.
 pub(crate) fn serve(runtime: Runtime) -> Result<(), Error> {
@@ -66,6 +93,20 @@ fn tools() -> Vec<Tool<State>> {
     vec![
         tool::<InitArgs>(&["init"], Access::Mutating, Command::Init),
         tool::<StatusArgs>(&["status"], Access::ReadOnly, Command::Status),
+        Tool::new::<CompletionArgs>(
+            "completions",
+            summary(&["completions"]),
+            Access::ReadOnly,
+            |_, _, args| {
+                let script = completion_scripts(&root_command())
+                    .into_iter()
+                    .find(|script| script.shell.name() == args.shell.name())
+                    .ok_or_else(|| {
+                        error::usage_error("completion script could not be generated")
+                    })?;
+                Ok(serde_json::json!({"script": String::from_utf8_lossy(&script.script)}))
+            },
+        ),
         tool::<HubInitArgs>(&["hub", "init"], Access::Mutating, |args| {
             Command::Hub(HubCommand::Init(Box::new(args)))
         }),
@@ -182,7 +223,7 @@ where
 
 /// The command's one-line summary, from its clap declaration (STD-01 R25).
 fn summary(path: &[&str]) -> String {
-    let mut cmd = Cli::command();
+    let mut cmd = root_command();
     for name in path {
         match cmd.find_subcommand(name) {
             Some(sub) => cmd = sub.clone(),
