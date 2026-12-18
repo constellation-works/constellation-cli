@@ -225,12 +225,19 @@ fn is_tracing_line(line: &str) -> bool {
     let Some(first) = words.next() else {
         return false;
     };
-    let level = if matches!(first, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
-        first
-    } else {
-        words.next().unwrap_or("")
+    if is_tracing_level(first) {
+        return true;
+    }
+    let Some(level) = words.next() else {
+        return false;
     };
-    matches!(level, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR")
+    time::OffsetDateTime::parse(first, &time::format_description::well_known::Rfc3339).is_ok()
+        && is_tracing_level(level)
+}
+
+/// Whether `word` is one of the levels printed by tracing.
+fn is_tracing_level(word: &str) -> bool {
+    matches!(word, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR")
 }
 
 /// The crate's error for a child that did not start.
