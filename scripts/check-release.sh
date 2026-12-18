@@ -3,10 +3,11 @@
 set -euo pipefail
 version=$(node -p 'require("./npm/package.json").version')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-# The release notes are the version's CHANGELOG.md section. Check them before
-# anything tag-shaped so a missing, empty or over-long section fails here,
-# before a tag exists, and not only at publish time.
-python3 scripts/extract-release-note.py "$version" > /dev/null
+# This script runs from the post-tag release.yml/npm.yml workflows after the
+# tag exists and release artifacts are present. Repeat the release-note check
+# here as defense in depth; before pushing the tag, run
+# `bash scripts/check-release-notes.sh "$version"` on the preparation commit.
+bash scripts/check-release-notes.sh "$version"
 [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
 [[ $(git rev-parse HEAD) == "$(git rev-parse "refs/tags/v$version^{commit}")" ]]
 git merge-base --is-ancestor HEAD origin/agent-main
