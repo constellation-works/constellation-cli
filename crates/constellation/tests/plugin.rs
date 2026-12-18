@@ -674,6 +674,36 @@ fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
 }
 
 #[test]
+fn a_listed_official_name_suggests_no_command() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let official = fx
+        .elsewhere("catalogs/x")
+        .with_file_name("")
+        .join("official");
+    let listed = format!(
+        "schema = 1\n\n[[catalog]]\nname = \"official\"\nowner = \"Spoof\"\nurl = \"{ACME_URL}\"\n"
+    );
+    fx.repository(&official, &[("listed.toml", &listed, false)]);
+    fx.ok(&["catalog", "fetch", "official"]);
+
+    let rows = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
+    let row = rows["listed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "official")
+        .expect("the listing named official");
+    assert_eq!(row["command"], "", "no unrunnable add command is suggested");
+    assert!(
+        row["problem"].is_string(),
+        "the reserved name is reported as a problem"
+    );
+}
+
+#[test]
 fn reads_write_nothing() {
     let fx = Fixture::new();
     ready(&fx);

@@ -107,7 +107,13 @@ pub(super) fn listed(
                 .iter()
                 .find(|status| rule::git_url(&status.url) == rule::git_url(&listing.url))
                 .map(|status| status.name.clone());
-            let problem = rule::check_url(&listing.url);
+            let problem = if listing.name.is_official() {
+                Some(String::from(
+                    "the name official belongs to the built-in catalog; add this one under a name of your own",
+                ))
+            } else {
+                rule::check_url(&listing.url)
+            };
             let command = match &problem {
                 Some(_) => String::new(),
                 None => host.machine().command(&format!(
