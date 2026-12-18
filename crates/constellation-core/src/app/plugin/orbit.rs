@@ -273,12 +273,21 @@ fn run(host: &Host, call: &Call) -> Result<Reply, Error> {
     } else {
         Err(Error::OrbitFailed {
             command: call.display(),
-            detail: match reply.first_error_line() {
+            detail: stdout_error(&reply).unwrap_or_else(|| match reply.first_error_line() {
                 "" => format!("it exited {}", exit(reply.code)),
                 line => line.to_owned(),
-            },
+            }),
         })
     }
+}
+
+/// The message from an Orbit JSON error response, when present.
+fn stdout_error(reply: &Reply) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(&reply.stdout)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 fn exit(code: Option<i32>) -> String {

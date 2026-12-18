@@ -74,6 +74,16 @@ case "$1 $2" in
     [ -f "${ORBIT_ROOT:-$HOME/.orbit}/config.toml" ] || { echo "uninitialized Orbit root" >&2; exit 1; }
     case "$2" in
   list)
+    if [ -f "$state/fail-plugin-list-stderr" ]; then
+      echo '2026-12-18T00:00:00.000000Z  WARN orbit.core.actor: test warning' >&2
+      echo 'error: Orbit plugin list failed' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-plugin-list-json" ]; then
+      echo '{"error":"Orbit rejected plugin list"}'
+      echo '2026-12-18T00:00:00.000000Z  WARN orbit.core.actor: test warning' >&2
+      exit 1
+    fi
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
   add)
     name=$(sed -n 's/^  name: *//p' "$3/.orbit-plugin/plugin.yaml" | head -n 1)
