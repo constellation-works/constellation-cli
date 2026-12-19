@@ -177,9 +177,8 @@ pub(super) fn fetch_and_record(
     let store = rule::catalog_store(home, name);
     #[cfg(feature = "test-support")]
     host.catalog_fetch_checkpoint();
-    let official = origin == CatalogOrigin::Official;
     let fetched = fetch_into(host, name, &store, url)
-        .and_then(|revision| Ok((data::read(host, &store, &revision, official)?, revision)));
+        .and_then(|revision| Ok((data::read(host, &store, &revision, origin)?, revision)));
     let (contents, revision) = match fetched {
         Ok(fetched) => fetched,
         Err(err) => {

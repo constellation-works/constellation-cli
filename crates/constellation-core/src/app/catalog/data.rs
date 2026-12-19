@@ -4,7 +4,7 @@
 use constellation_store::catalog::{
     self as files, CATALOG_FILE, ENTRY_EXTENSION, LISTED_FILE, PLUGINS_DIR,
 };
-use constellation_store::contract::{CatalogFile, ListedFile, PluginEntry};
+use constellation_store::contract::{CatalogFile, CatalogOrigin, ListedFile, PluginEntry};
 use constellation_system::StoredKind;
 use std::path::Path;
 
@@ -50,8 +50,8 @@ pub(super) struct EntryFile {
     pub(super) entry: Result<PluginEntry, String>,
 }
 
-/// The catalog at `revision` in the object store `store`. `official` reads
-/// the listed directory too.
+/// The catalog at `revision` in the object store `store`. The official
+/// origin reads the listed directory too.
 ///
 /// # Errors
 ///
@@ -61,7 +61,7 @@ pub(crate) fn read(
     host: &Host,
     store: &Path,
     revision: &str,
-    official: bool,
+    origin: CatalogOrigin,
 ) -> Result<Contents, Error> {
     let (file, entries) = read_files(host, store, revision)?;
     let mut plugins = Vec::new();
@@ -75,25 +75,26 @@ pub(crate) fn read(
             }),
         }
     }
-    let listed = if official {
-        match host
-            .repository()
-            .file(store, revision, LISTED_FILE, FILE_LIMIT)?
-        {
-            Some(bytes) => match files::parse_listed(&bytes) {
-                Ok(listed) => Some(listed),
-                Err(reason) => {
-                    rejected.push(RejectedEntry {
-                        file: String::from(LISTED_FILE),
-                        reason: reason.0,
-                    });
-                    None
-                }
-            },
-            None => None,
+    let listed = match origin {
+        CatalogOrigin::Official => {
+            match host
+                .repository()
+                .file(store, revision, LISTED_FILE, FILE_LIMIT)?
+            {
+                Some(bytes) => match files::parse_listed(&bytes) {
+                    Ok(listed) => Some(listed),
+                    Err(reason) => {
+                        rejected.push(RejectedEntry {
+                            file: String::from(LISTED_FILE),
+                            reason: reason.0,
+                        });
+                        None
+                    }
+                },
+                None => None,
+            }
         }
-    } else {
-        None
+        CatalogOrigin::ThirdParty => None,
     };
     plugins.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(Contents {
