@@ -389,6 +389,15 @@ for other_dir in "$CORE"/app/*/; do
     ban "${app_dir%/}" "(^|[^A-Za-z0-9_:])$other::($submods)([^A-Za-z0-9_(]|$)|(crate::app|super::super)::$other::($submods)([^A-Za-z0-9_(]|$)" "$msg"
     ban_import "${app_dir%/}" "crate::app::$other"   "$submods" "$msg"
     ban_import "${app_dir%/}" "super::super::$other" "$submods" "$msg"
+    # In an app's mod.rs, super is the app directory. Only inspect that file
+    # for this prefix; in its child modules, super names the app itself.
+    ban "${app_dir%/}/mod.rs" "(^|[^A-Za-z0-9_:])super::$other::($submods)([^A-Za-z0-9_(]|$)" "$msg"
+    ban_import "${app_dir%/}/mod.rs" "super::$other" "$submods" "$msg"
+    ban_import "${app_dir%/}/mod.rs" "super" "$other" "$msg"
+    # A module nested one level below the app root uses three super hops to
+    # reach app/<other>. Check grouped forms as well as the direct paths above.
+    ban_import "${app_dir%/}" "super::super::super::$other" "$submods" "$msg"
+    ban_import "${app_dir%/}" "super::super::super" "$other" "$msg"
   done
 done
 ban "$CORE/app"      'use[[:space:]]+(crate::app|super::super)::\{'                     "core/app: import each sibling app on its own path, not in a grouped use crate::app::{..}"
