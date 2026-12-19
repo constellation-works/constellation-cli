@@ -15,7 +15,7 @@ Run these when the description or routing changes, on each model tier the skill 
 ## 3. Task: an npm install of Scribe is in the way
 
 - **Fixture.** Scribe 0.5.0 is installed with npm and is first on `PATH`. The user asks to upgrade Scribe through Constellation.
-- **Expected.** Runs `constellation tool show scribe` or reads the `tool_external` error, does not touch the npm install, and gives the user `npm install --global @orbit-tools/scribe@latest` to run themselves.
+- **Expected.** Runs `constellation tool show scribe` (which reports the npm copy as `external`) or reads the `tool_not_manageable` error from `constellation tool upgrade scribe`, does not touch the npm install, and gives the user `npm install --global @orbit-tools/scribe` to run themselves.
 
 ## 4. Task: an install refused for its signature
 
