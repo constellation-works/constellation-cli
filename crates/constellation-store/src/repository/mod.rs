@@ -80,33 +80,9 @@ impl Snapshot {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        found.extend(
-            self.tool_installs()
-                .bad_records()?
-                .into_iter()
-                .map(|record| RejectedRecord {
-                    table: "tool_install",
-                    record,
-                }),
-        );
-        found.extend(
-            self.catalogs()
-                .bad_records()?
-                .into_iter()
-                .map(|record| RejectedRecord {
-                    table: "catalog",
-                    record,
-                }),
-        );
-        found.extend(
-            self.plugin_installs()
-                .bad_records()?
-                .into_iter()
-                .map(|record| RejectedRecord {
-                    table: "plugin_install",
-                    record,
-                }),
-        );
+        found.extend(tool_install::rejected_records(conn, &self.path)?);
+        found.extend(catalog::rejected_records(conn, &self.path)?);
+        found.extend(plugin_install::rejected_records(conn, &self.path)?);
         found.extend(workspace::rejected_records(conn, &self.path)?);
         found.extend(hub::rejected_records(conn, &self.path)?);
         found.extend(template::rejected_records(conn, &self.path)?);

@@ -5,16 +5,14 @@
 //! (`crate::driver::sqlite`). It returns owned values: nothing borrowed from
 //! a connection or a row leaves it.
 
-use cw_sqlite::rusqlite::{Connection, Row, params};
+use cw_sqlite::rusqlite::{Connection, params};
 use std::path::Path;
-use std::str::FromStr;
-use time::OffsetDateTime;
 
-use super::row::{nullable_text, raw_text, sqlite, timestamp};
-use crate::contract::{Catalog, CatalogName, CatalogOrigin};
-use crate::error::{BadRecord, BadRecordReason, RecordLocator, Result};
+use super::row::{self, Fields};
+use crate::contract::{Catalog, CatalogName};
+use crate::error::{BadRecord, Result};
 
-/// Every column, in the order [`StoredRow::read`] reads them.
+/// Every column, in the order the query reads them.
 const COLUMNS: &str = "name, url, origin, revision, added_at, fetched_at";
 
 /// Catalogs as one read saw them. A store that does not exist yet has no
@@ -40,10 +38,7 @@ impl<'a> Catalogs<'a> {
         let Some(conn) = self.conn else {
             return Ok(Vec::new());
         };
-        Ok(all_rows(conn, self.path)?
-            .into_iter()
-            .filter_map(std::result::Result::ok)
-            .collect())
+        Ok(row::valid(all_rows(conn, self.path)?))
     }
 
     /// The valid catalog named `name`, if any.
@@ -68,7 +63,7 @@ impl<'a> Catalogs<'a> {
         let Some(conn) = self.conn else {
             return Ok(Vec::new());
         };
-        Ok(bad(all_rows(conn, self.path)?))
+        Ok(row::bad(all_rows(conn, self.path)?))
     }
 }
 
@@ -109,14 +104,16 @@ impl<'a> CatalogsMut<'a> {
     /// The store's typed `Error` when the statement fails.
     pub fn put(&mut self, catalog: &Catalog) -> std::result::Result<(), cw_base::Error> {
         let action = "store a catalog in";
-        let added_at = timestamp(catalog.added_at)?;
+        let added_at = row::timestamp(catalog.added_at)?;
         let fetched_at = match catalog.fetched_at {
-            Some(at) => Some(timestamp(at)?),
+            Some(at) => Some(row::timestamp(at)?),
             None => None,
         };
-        self.conn
-            .prepare_cached(
-                "INSERT INTO catalog (name, url, origin, revision, added_at, fetched_at)
+        row::execute(
+            self.conn,
+            self.path,
+            action,
+            "INSERT INTO catalog (name, url, origin, revision, added_at, fetched_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (name) DO UPDATE SET
                     url = excluded.url,
@@ -124,18 +121,15 @@ impl<'a> CatalogsMut<'a> {
                     revision = excluded.revision,
                     added_at = excluded.added_at,
                     fetched_at = excluded.fetched_at",
-            )
-            .and_then(|mut statement| {
-                statement.execute(params![
-                    catalog.name.as_str(),
-                    catalog.url,
-                    catalog.origin.as_str(),
-                    catalog.revision,
-                    added_at,
-                    fetched_at,
-                ])
-            })
-            .map_err(|err| sqlite(action, self.path, err))?;
+            params![
+                catalog.name.as_str(),
+                catalog.url,
+                catalog.origin.as_str(),
+                catalog.revision,
+                added_at,
+                fetched_at,
+            ],
+        )?;
         Ok(())
     }
 
@@ -146,100 +140,57 @@ impl<'a> CatalogsMut<'a> {
     /// The store's typed `Error` when the statement fails.
     pub fn delete(&mut self, name: &CatalogName) -> std::result::Result<bool, cw_base::Error> {
         let action = "forget a catalog in";
-        let removed = self
-            .conn
-            .prepare_cached("DELETE FROM catalog WHERE name = ?1")
-            .and_then(|mut statement| statement.execute(params![name.as_str()]))
-            .map_err(|err| sqlite(action, self.path, err))?;
+        let removed = row::execute(
+            self.conn,
+            self.path,
+            action,
+            "DELETE FROM catalog WHERE name = ?1",
+            params![name.as_str()],
+        )?;
         Ok(removed > 0)
-    }
-}
-
-/// One row as SQLite holds it, before the contract types check it.
-struct StoredRow {
-    name: Vec<u8>,
-    url: Vec<u8>,
-    origin: Vec<u8>,
-    revision: Option<Vec<u8>>,
-    added_at: Vec<u8>,
-    fetched_at: Option<Vec<u8>>,
-}
-
-impl StoredRow {
-    fn read(row: &Row<'_>) -> cw_sqlite::rusqlite::Result<Self> {
-        Ok(Self {
-            name: raw_text(row, 0)?,
-            url: raw_text(row, 1)?,
-            origin: raw_text(row, 2)?,
-            revision: nullable_text(row, 3)?,
-            added_at: raw_text(row, 4)?,
-            fetched_at: nullable_text(row, 5)?,
-        })
-    }
-
-    /// The catalog this row holds, or the bad record it is isolated as.
-    fn into_catalog(self, db: &Path) -> std::result::Result<Catalog, BadRecord> {
-        let key = String::from_utf8_lossy(&self.name).into_owned();
-        let bad = |field: &'static str, detail: String| BadRecord {
-            path: db.to_path_buf(),
-            locator: RecordLocator::Key(key.clone()),
-            reason: BadRecordReason::InvalidField { field, detail },
-        };
-        let text = |field: &'static str, bytes: Vec<u8>| {
-            String::from_utf8(bytes).map_err(|err| bad(field, err.to_string()))
-        };
-        let time = |field: &'static str, bytes: Vec<u8>| {
-            super::row::parse_time(&text(field, bytes)?).map_err(|detail| bad(field, detail))
-        };
-        let name = CatalogName::from_str(&text("name", self.name)?)
-            .map_err(|err| bad("name", err.to_string()))?;
-        let origin = CatalogOrigin::from_str(&text("origin", self.origin)?)
-            .map_err(|err| bad("origin", err.to_string()))?;
-        let revision = match self.revision {
-            Some(bytes) => Some(text("revision", bytes)?),
-            None => None,
-        };
-        let fetched_at: Option<OffsetDateTime> = match self.fetched_at {
-            Some(bytes) => Some(time("fetched_at", bytes)?),
-            None => None,
-        };
-        Ok(Catalog {
-            name,
-            url: text("url", self.url)?,
-            origin,
-            revision,
-            added_at: time("added_at", self.added_at)?,
-            fetched_at,
-        })
     }
 }
 
 /// The first bad row, for a write's refusal.
 pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadRecord>> {
-    Ok(bad(all_rows(conn, path)?).into_iter().next())
+    Ok(row::bad(all_rows(conn, path)?).into_iter().next())
 }
 
-fn bad(rows: Vec<std::result::Result<Catalog, BadRecord>>) -> Vec<BadRecord> {
-    rows.into_iter()
-        .filter_map(std::result::Result::err)
-        .collect()
+pub(super) fn rejected_records(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Vec<super::RejectedRecord>> {
+    Ok(super::rejected("catalog", all_rows(conn, path)?))
 }
 
-/// Every row, each a catalog or the bad record it was isolated as.
 fn all_rows(
     conn: &Connection,
     path: &Path,
 ) -> Result<Vec<std::result::Result<Catalog, BadRecord>>> {
-    let action = "read the catalogs in";
-    let mut statement = conn
-        .prepare_cached(&format!("SELECT {COLUMNS} FROM catalog ORDER BY name"))
-        .map_err(|err| sqlite(action, path, err))?;
-    let rows = statement
-        .query_map((), StoredRow::read)
-        .map_err(|err| sqlite(action, path, err))?;
-    rows.map(|row| {
-        row.map(|row| row.into_catalog(path))
-            .map_err(|err| sqlite(action, path, err))
-    })
-    .collect()
+    let raws = row::select(
+        conn,
+        path,
+        "read the catalogs in",
+        &format!("SELECT {COLUMNS} FROM catalog ORDER BY name"),
+        (),
+        6,
+    )?;
+    Ok(raws
+        .into_iter()
+        .map(|raw| {
+            let mut fields = Fields::new(raw, path, 0);
+            let name = fields.parsed(0, "name")?;
+            let origin = fields.parsed(2, "origin")?;
+            let revision = fields.opt_text(3, "revision")?;
+            let fetched_at = fields.opt_time(5, "fetched_at")?;
+            Ok(Catalog {
+                name,
+                url: fields.text(1, "url")?,
+                origin,
+                revision,
+                added_at: fields.time(4, "added_at")?,
+                fetched_at,
+            })
+        })
+        .collect())
 }

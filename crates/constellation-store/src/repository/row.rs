@@ -12,10 +12,15 @@ use time::{OffsetDateTime, UtcOffset};
 
 use crate::error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
 
+struct Cell {
+    bytes: Vec<u8>,
+    non_text: Option<&'static str>,
+}
+
 /// One stored row's columns, as raw text, before the contract types check
 /// them.
 pub(crate) struct Raw {
-    cells: Vec<Option<Vec<u8>>>,
+    cells: Vec<Option<Cell>>,
 }
 
 impl Raw {
@@ -23,12 +28,17 @@ impl Raw {
     pub(crate) fn read(row: &Row<'_>, count: usize) -> cw_sqlite::rusqlite::Result<Self> {
         let mut cells = Vec::with_capacity(count);
         for index in 0..count {
-            cells.push(match row.get_ref(index)? {
-                ValueRef::Null => None,
-                ValueRef::Text(bytes) | ValueRef::Blob(bytes) => Some(bytes.to_vec()),
-                ValueRef::Integer(value) => Some(value.to_string().into_bytes()),
-                ValueRef::Real(value) => Some(value.to_string().into_bytes()),
-            });
+            let (bytes, non_text) = match row.get_ref(index)? {
+                ValueRef::Null => {
+                    cells.push(None);
+                    continue;
+                }
+                ValueRef::Text(bytes) => (bytes.to_vec(), None),
+                ValueRef::Blob(bytes) => (bytes.to_vec(), Some("blob")),
+                ValueRef::Integer(value) => (value.to_string().into_bytes(), Some("integer")),
+                ValueRef::Real(value) => (value.to_string().into_bytes(), Some("real")),
+            };
+            cells.push(Some(Cell { bytes, non_text }));
         }
         Ok(Self { cells })
     }
@@ -50,18 +60,33 @@ impl<'a> Fields<'a> {
 
     /// Construct a locator from every column of a composite key.
     pub(crate) fn with_key(raw: Raw, db: &'a Path, indexes: &[usize]) -> Self {
+        Self::with_key_joined(raw, db, indexes, ", ")
+    }
+
+    /// Construct a locator with a chosen separator between key columns.
+    pub(crate) fn with_key_joined(
+        raw: Raw,
+        db: &'a Path,
+        indexes: &[usize],
+        separator: &str,
+    ) -> Self {
         let key = indexes
             .iter()
             .map(|index| {
                 raw.cells
                     .get(*index)
                     .and_then(Option::as_ref)
-                    .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                    .map(|cell| String::from_utf8_lossy(&cell.bytes).into_owned())
                     .unwrap_or_default()
             })
             .collect::<Vec<_>>()
-            .join(", ");
+            .join(separator);
         Self { raw, db, key }
+    }
+
+    /// Whether the column is null, without consuming it.
+    pub(crate) fn is_null(&self, index: usize) -> bool {
+        self.raw.cells.get(index).is_none_or(Option::is_none)
     }
 
     /// The refusal of `field` for `detail`.
@@ -84,7 +109,14 @@ impl<'a> Fields<'a> {
     ) -> std::result::Result<Option<String>, BadRecord> {
         match self.raw.cells.get_mut(index).and_then(Option::take) {
             None => Ok(None),
-            Some(bytes) => String::from_utf8(bytes)
+            Some(Cell {
+                non_text: Some(kind),
+                ..
+            }) => Err(self.bad(field, format!("expected text, found {kind}"))),
+            Some(Cell {
+                bytes,
+                non_text: None,
+            }) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|err| self.bad(field, err.to_string())),
         }
@@ -143,32 +175,19 @@ impl<'a> Fields<'a> {
         let text = self.text(index, field)?;
         OffsetDateTime::parse(&text, &Rfc3339).map_err(|err| self.bad(field, err.to_string()))
     }
-}
 
-/// The text in column `index`, as bytes.
-pub(super) fn raw_text(row: &Row<'_>, index: usize) -> cw_sqlite::rusqlite::Result<Vec<u8>> {
-    match row.get_ref(index)? {
-        ValueRef::Text(bytes) => Ok(bytes.to_vec()),
-        other @ (ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) | ValueRef::Blob(_)) => {
-            Err(cw_sqlite::rusqlite::Error::InvalidColumnType(
-                index,
-                String::from("text"),
-                other.data_type(),
-            ))
-        }
-    }
-}
-
-/// The text in column `index`, as bytes, or `None` for a null.
-pub(super) fn nullable_text(
-    row: &Row<'_>,
-    index: usize,
-) -> cw_sqlite::rusqlite::Result<Option<Vec<u8>>> {
-    match row.get_ref(index)? {
-        ValueRef::Null => Ok(None),
-        ValueRef::Integer(_) | ValueRef::Real(_) | ValueRef::Text(_) | ValueRef::Blob(_) => {
-            raw_text(row, index).map(Some)
-        }
+    /// Column `index` as an optional RFC 3339 time.
+    pub(crate) fn opt_time(
+        &mut self,
+        index: usize,
+        field: &'static str,
+    ) -> std::result::Result<Option<OffsetDateTime>, BadRecord> {
+        self.opt_text(index, field)?
+            .map(|text| {
+                OffsetDateTime::parse(&text, &Rfc3339)
+                    .map_err(|err| self.bad(field, err.to_string()))
+            })
+            .transpose()
     }
 }
 
@@ -209,11 +228,6 @@ pub(crate) fn timestamp(time: OffsetDateTime) -> Result<String> {
     time.to_offset(UtcOffset::UTC)
         .format(&Rfc3339)
         .map_err(|source| Error::Timestamp { source })
-}
-
-/// A time the registry wrote.
-pub(super) fn parse_time(text: &str) -> Result<OffsetDateTime, String> {
-    OffsetDateTime::parse(text, &Rfc3339).map_err(|err| err.to_string())
 }
 
 /// The valid records of `rows`.

@@ -5,17 +5,14 @@
 //! (`crate::driver::sqlite`). It returns owned values: nothing borrowed from
 //! a connection or a row leaves it.
 
-use cw_sqlite::rusqlite::types::ValueRef;
-use cw_sqlite::rusqlite::{Connection, Row, params};
+use cw_sqlite::rusqlite::{Connection, params};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
-use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, UtcOffset};
 
-use crate::contract::{Digest, Tool, ToolInstall, Version};
-use crate::error::{BadRecord, BadRecordReason, Error, RecordLocator, Result};
+use super::row::{self, Fields};
+use crate::contract::{Tool, ToolInstall};
+use crate::error::{BadRecord, Result};
 
-/// Every column, in the order [`StoredRow::read`] reads them.
+/// Every column, in the order the query reads them.
 const COLUMNS: &str = "tool, version, path, digest, source_url, verified_by, previous_version, \
                        installed_at";
 
@@ -42,10 +39,7 @@ impl<'a> ToolInstalls<'a> {
         let Some(conn) = self.conn else {
             return Ok(Vec::new());
         };
-        Ok(all_rows(conn, self.path)?
-            .into_iter()
-            .filter_map(std::result::Result::ok)
-            .collect())
+        Ok(row::valid(all_rows(conn, self.path)?))
     }
 
     /// The valid install of `tool`, if any.
@@ -67,7 +61,7 @@ impl<'a> ToolInstalls<'a> {
         let Some(conn) = self.conn else {
             return Ok(Vec::new());
         };
-        Ok(bad(all_rows(conn, self.path)?))
+        Ok(row::bad(all_rows(conn, self.path)?))
     }
 }
 
@@ -108,130 +102,73 @@ impl<'a> ToolInstallsMut<'a> {
     /// The store's typed `Error` when the statement fails.
     pub fn delete(&mut self, tool: Tool) -> std::result::Result<bool, cw_base::Error> {
         let action = "forget a tool install in";
-        let removed = self
-            .conn
-            .prepare_cached("DELETE FROM tool_install WHERE tool = ?1")
-            .and_then(|mut statement| statement.execute(params![tool.name()]))
-            .map_err(|err| sqlite(action, self.path, err))?;
+        let removed = row::execute(
+            self.conn,
+            self.path,
+            action,
+            "DELETE FROM tool_install WHERE tool = ?1",
+            params![tool.name()],
+        )?;
         Ok(removed > 0)
-    }
-}
-
-/// One row as SQLite holds it, before the contract types check it. Text is
-/// read as raw bytes, so a malformed row becomes a [`BadRecord`] rather
-/// than failing the query (STD-02 R32).
-struct StoredRow {
-    tool: Vec<u8>,
-    version: Vec<u8>,
-    path: Vec<u8>,
-    digest: Vec<u8>,
-    source_url: Vec<u8>,
-    verified_by: Vec<u8>,
-    previous_version: Option<Vec<u8>>,
-    installed_at: Vec<u8>,
-}
-
-impl StoredRow {
-    fn read(row: &Row<'_>) -> cw_sqlite::rusqlite::Result<Self> {
-        Ok(Self {
-            tool: raw_text(row, 0)?,
-            version: raw_text(row, 1)?,
-            path: raw_text(row, 2)?,
-            digest: raw_text(row, 3)?,
-            source_url: raw_text(row, 4)?,
-            verified_by: raw_text(row, 5)?,
-            previous_version: match row.get_ref(6)? {
-                ValueRef::Null => None,
-                ValueRef::Integer(_)
-                | ValueRef::Real(_)
-                | ValueRef::Text(_)
-                | ValueRef::Blob(_) => Some(raw_text(row, 6)?),
-            },
-            installed_at: raw_text(row, 7)?,
-        })
-    }
-
-    /// The install this row holds, or the bad record it is isolated as.
-    fn into_install(self, db: &Path) -> std::result::Result<ToolInstall, BadRecord> {
-        let key = String::from_utf8_lossy(&self.tool).into_owned();
-        let bad = |field: &'static str, detail: String| BadRecord {
-            path: db.to_path_buf(),
-            locator: RecordLocator::Key(key.clone()),
-            reason: BadRecordReason::InvalidField { field, detail },
-        };
-        let text = |field: &'static str, bytes: Vec<u8>| {
-            String::from_utf8(bytes).map_err(|err| bad(field, err.to_string()))
-        };
-        let tool = Tool::from_str(&text("tool", self.tool)?)
-            .map_err(|err| bad("tool", err.to_string()))?;
-        let version = Version::from_str(&text("version", self.version)?)
-            .map_err(|err| bad("version", err.to_string()))?;
-        let digest = Digest::from_str(&text("digest", self.digest)?)
-            .map_err(|err| bad("digest", err.to_string()))?;
-        let previous_version = match self.previous_version {
-            Some(bytes) => Some(
-                Version::from_str(&text("previous_version", bytes)?)
-                    .map_err(|err| bad("previous_version", err.to_string()))?,
-            ),
-            None => None,
-        };
-        let installed_at =
-            OffsetDateTime::parse(&text("installed_at", self.installed_at)?, &Rfc3339)
-                .map_err(|err| bad("installed_at", err.to_string()))?;
-        Ok(ToolInstall {
-            tool,
-            version,
-            path: PathBuf::from(text("path", self.path)?),
-            digest,
-            source_url: text("source_url", self.source_url)?,
-            verified_by: text("verified_by", self.verified_by)?,
-            previous_version,
-            installed_at,
-        })
     }
 }
 
 /// The first bad row, for a write's refusal.
 pub(crate) fn first_bad(conn: &Connection, path: &Path) -> Result<Option<BadRecord>> {
-    Ok(bad(all_rows(conn, path)?).into_iter().next())
+    Ok(row::bad(all_rows(conn, path)?).into_iter().next())
 }
 
-fn bad(rows: Vec<std::result::Result<ToolInstall, BadRecord>>) -> Vec<BadRecord> {
-    rows.into_iter()
-        .filter_map(std::result::Result::err)
-        .collect()
+pub(super) fn rejected_records(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Vec<super::RejectedRecord>> {
+    Ok(super::rejected("tool_install", all_rows(conn, path)?))
 }
 
-/// Every row, each an install or the bad record it was isolated as.
 fn all_rows(
     conn: &Connection,
     path: &Path,
 ) -> Result<Vec<std::result::Result<ToolInstall, BadRecord>>> {
-    let action = "read the tool installs in";
-    let mut statement = conn
-        .prepare_cached(&format!("SELECT {COLUMNS} FROM tool_install ORDER BY tool"))
-        .map_err(|err| sqlite(action, path, err))?;
-    let rows = statement
-        .query_map((), StoredRow::read)
-        .map_err(|err| sqlite(action, path, err))?;
-    let mut installs: Vec<_> = rows
-        .map(|row| {
-            row.map(|row| row.into_install(path))
-                .map_err(|err| sqlite(action, path, err))
+    let raws = row::select(
+        conn,
+        path,
+        "read the tool installs in",
+        &format!("SELECT {COLUMNS} FROM tool_install ORDER BY tool"),
+        (),
+        8,
+    )?;
+    let mut installs: Vec<_> = raws
+        .into_iter()
+        .map(|raw| {
+            let mut fields = Fields::new(raw, path, 0);
+            let tool = fields.parsed(0, "tool")?;
+            let version = fields.parsed(1, "version")?;
+            let digest = fields.parsed(3, "digest")?;
+            let previous_version = fields.opt_parsed(6, "previous_version")?;
+            let installed_at = fields.time(7, "installed_at")?;
+            Ok(ToolInstall {
+                tool,
+                version,
+                path: PathBuf::from(fields.text(2, "path")?),
+                digest,
+                source_url: fields.text(4, "source_url")?,
+                verified_by: fields.text(5, "verified_by")?,
+                previous_version,
+                installed_at,
+            })
         })
-        .collect::<Result<_>>()?;
+        .collect();
     installs.sort_by_key(|install| install.as_ref().map(|install| install.tool).ok());
     Ok(installs)
 }
 
 fn put(conn: &Connection, path: &Path, install: &ToolInstall) -> Result<()> {
-    let installed_at = install
-        .installed_at
-        .to_offset(UtcOffset::UTC)
-        .format(&Rfc3339)
-        .map_err(|source| Error::Timestamp { source })?;
+    let installed_at = row::timestamp(install.installed_at)?;
     let action = "store a tool install in";
-    conn.prepare_cached(
+    row::execute(
+        conn,
+        path,
+        action,
         "INSERT INTO tool_install (
             tool, version, path, digest, source_url, verified_by, previous_version, installed_at
          )
@@ -244,9 +181,7 @@ fn put(conn: &Connection, path: &Path, install: &ToolInstall) -> Result<()> {
             verified_by = excluded.verified_by,
             previous_version = excluded.previous_version,
             installed_at = excluded.installed_at",
-    )
-    .and_then(|mut statement| {
-        statement.execute(params![
+        params![
             install.tool.name(),
             install.version.to_string(),
             install.path.to_string_lossy(),
@@ -255,25 +190,7 @@ fn put(conn: &Connection, path: &Path, install: &ToolInstall) -> Result<()> {
             install.verified_by,
             install.previous_version.as_ref().map(ToString::to_string),
             installed_at,
-        ])
-    })
-    .map_err(|err| sqlite(action, path, err))?;
+        ],
+    )?;
     Ok(())
-}
-
-fn sqlite(action: &'static str, path: &Path, err: cw_sqlite::rusqlite::Error) -> Error {
-    Error::Sqlite(cw_sqlite::Error::sqlite(action, path, err))
-}
-
-fn raw_text(row: &Row<'_>, index: usize) -> cw_sqlite::rusqlite::Result<Vec<u8>> {
-    match row.get_ref(index)? {
-        ValueRef::Text(bytes) => Ok(bytes.to_vec()),
-        other @ (ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) | ValueRef::Blob(_)) => {
-            Err(cw_sqlite::rusqlite::Error::InvalidColumnType(
-                index,
-                String::from("text"),
-                other.data_type(),
-            ))
-        }
-    }
 }
