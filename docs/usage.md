@@ -76,7 +76,10 @@ uses that marker with the matching registry row to finish removing the tree
 and row, while leaving any replacement external link alone. A stale row by
 itself does not authorize deleting a surviving tree. If both the link and tree
 are already gone but the row remains, retrying uninstall removes the leftover
-completion scripts and row while preserving a replacement external link.
+completion scripts and row while preserving a replacement external link. If the
+final removal of the marker itself fails, a confirmed retry clears it. An
+install clears a leftover marker before it writes a version's tree, so the
+marker never authorizes removing a later install's tree.
 
 `tool install` and `tool upgrade` share this publication path. Before switching
 to a new version, the CLI downloads the release archive, its checksum list and
