@@ -85,7 +85,7 @@ app/                 Defines one app per subject; imports composition, host, nex
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
     install.rs       resolve, download, verify, unpack, run once, receipt, link, record
     upgrade.rs       one tool or --all, a plan unless confirmed
-    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, retry uses marker plus matching row, then clears marker; never a tool's own data
+    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, a valid marker alone authorizes the retry even when the row is missing or names another version (a row alone never does), then clears marker; a successful install or upgrade clears a leftover marker; never a tool's own data
     rule/            recipes (compiled in), owners of external programs, version parsing
   catalog/
     mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status
