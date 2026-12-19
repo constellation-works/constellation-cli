@@ -494,7 +494,7 @@ fn check(
             let resolved = template::resolve(host, &wanted, role.kind())?;
             if template_entry(host, Some(&resolved))?
                 .as_ref()
-                .is_some_and(|entry| crate::app::catalog::rule::has_credentials(&entry.source))
+                .is_some_and(|entry| crate::remote::has_credentials(&entry.source))
             {
                 return Err(Error::RemoteCredentials);
             }
@@ -592,7 +592,7 @@ fn check(
     if request
         .remote
         .as_deref()
-        .is_some_and(crate::app::catalog::rule::has_credentials)
+        .is_some_and(crate::remote::has_credentials)
     {
         return Err(Error::RemoteCredentials);
     }
@@ -601,7 +601,7 @@ fn check(
             .origin_url(&path)
             .ok()
             .flatten()
-            .map(|url| crate::app::catalog::rule::strip_credentials(&url))
+            .map(|url| crate::remote::strip_credentials(&url))
     };
     let remote = request
         .remote
@@ -611,7 +611,7 @@ fn check(
         .or_else(|| (how == How::Register).then(git_remote).flatten());
     if remote
         .as_deref()
-        .is_some_and(crate::app::catalog::rule::has_credentials)
+        .is_some_and(crate::remote::has_credentials)
     {
         return Err(Error::RemoteCredentials);
     }

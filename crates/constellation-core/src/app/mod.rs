@@ -1,4 +1,4 @@
-//! Defines one app per subject; imports composition, host and next.
+//! Defines one app per subject; imports composition, host, next and remote.
 //!
 //! The apps: one per subject a user names on the command line.
 //!

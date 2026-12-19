@@ -38,7 +38,7 @@ pub(crate) fn update(
     if request
         .remote
         .as_deref()
-        .is_some_and(crate::app::catalog::rule::has_credentials)
+        .is_some_and(crate::remote::has_credentials)
     {
         return Err(Error::RemoteCredentials);
     }
@@ -128,7 +128,7 @@ pub(crate) fn update(
         "remote",
         &mut next_row.remote,
         request.remote.as_ref(),
-        crate::app::catalog::rule::strip_credentials,
+        crate::remote::strip_credentials,
     );
     if let Some(branch) = &request.branch
         && branch != &row.branch
