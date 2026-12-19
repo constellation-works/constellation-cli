@@ -88,7 +88,57 @@ fn check(temp: &TempRoot) -> (Option<i32>, String) {
 
 /// Write `alpha_source` as the `alpha` app's flow and run the script.
 fn run_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
+    fs::write(
+        apps(temp.path()).join("alpha/mod.rs"),
+        "//! App.\nmod run;\nfn exec() { cw_app::exec::<App>(); }\n",
+    )
+    .unwrap();
+    let nested = apps(temp.path()).join("alpha/sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("mod.rs"),
+        "use super::super::super::beta::Item;\n",
+    )
+    .unwrap();
     fs::write(apps(temp.path()).join("alpha/run.rs"), alpha_source).unwrap();
+    check(temp)
+}
+
+/// Write `alpha_source` into the alpha app's `mod.rs` and run the script.
+fn run_mod_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
+    fs::write(
+        apps(temp.path()).join("alpha/run.rs"),
+        "use crate::app::beta::Item;\n",
+    )
+    .unwrap();
+    let nested = apps(temp.path()).join("alpha/sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("mod.rs"),
+        "use super::super::super::beta::Item;\n",
+    )
+    .unwrap();
+    let source =
+        format!("//! App.\nmod run;\nfn exec() {{ cw_app::exec::<App>(); }}\n{alpha_source}");
+    fs::write(apps(temp.path()).join("alpha/mod.rs"), source).unwrap();
+    check(temp)
+}
+
+/// Write `alpha_source` into a nested alpha module and run the script.
+fn run_nested_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
+    fs::write(
+        apps(temp.path()).join("alpha/mod.rs"),
+        "//! App.\nmod run;\nfn exec() { cw_app::exec::<App>(); }\n",
+    )
+    .unwrap();
+    fs::write(
+        apps(temp.path()).join("alpha/run.rs"),
+        "use crate::app::beta::Item;\n",
+    )
+    .unwrap();
+    let nested = apps(temp.path()).join("alpha/sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("mod.rs"), alpha_source).unwrap();
     check(temp)
 }
 
@@ -124,6 +174,36 @@ fn apps_call_siblings_only_through_mod_rs() {
         assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
     }
 
+    // The app root can use the sibling's re-exports through `super`, but may
+    // not reach into its submodules or hide the sibling path in a group.
+    let (code, stderr) = run_with(&temp, "use crate::app::beta::Item;\n");
+    assert_eq!(code, Some(0), "{stderr}");
+    for source in ["use super::beta::Item;\n", "use super::beta::{Item};\n"] {
+        let (code, stderr) = run_mod_with(&temp, source);
+        assert_eq!(code, Some(0), "accepts {source}: {stderr}");
+    }
+
+    for source in [
+        "use super::beta::rule::Item;\n",
+        "use super::beta::{self, rule};\n",
+        "use super::{beta};\n",
+    ] {
+        let (code, stderr) = run_mod_with(&temp, source);
+        assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    }
+
+    // In a nested module, three `super` hops name the app directory.
+    for source in [
+        "use super::super::super::beta::rule::Item;\n",
+        "use super::super::super::beta::{self, rule};\n",
+        "use super::super::super::{beta};\n",
+    ] {
+        let (code, stderr) = run_nested_with(&temp, source);
+        assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    }
+
     // An app-level group would hide the sibling's path from the checks.
     let (code, stderr) = run_with(&temp, "use crate::app::{beta};\n");
     assert_eq!(code, Some(1), "{stderr}");
@@ -133,9 +213,13 @@ fn apps_call_siblings_only_through_mod_rs() {
     );
 
     // Test code is not scanned.
+    let (code, stderr) = run_nested_with(&temp, "use super::super::super::beta::Item;\n");
+    assert_eq!(code, Some(0), "{stderr}");
     let tests = apps(temp.path()).join("alpha/tests");
     fs::create_dir_all(&tests).unwrap();
     fs::write(tests.join("run.rs"), "use crate::app::beta::rule::Item;\n").unwrap();
+    let (code, stderr) = run_mod_with(&temp, "use super::beta::Item;\n");
+    assert_eq!(code, Some(0), "{stderr}");
     let (code, stderr) = run_with(&temp, "use crate::app::beta::Item;\n");
     assert_eq!(code, Some(0), "{stderr}");
 }
