@@ -837,7 +837,12 @@ fn uninstall_marker_path(host: &Host, tool: Tool) -> PathBuf {
         .join(format!(".{}.uninstalling", tool.name()))
 }
 
-/// Remove any prior uninstall marker file once a managed link is published.
+/// Remove any leftover uninstall marker file.
+///
+/// Called before unpacking a version's tree (so a marker from a finished
+/// uninstall never reaches a tree the install is about to write), and again
+/// after the managed link is published and on the already-current path,
+/// before recording, pruning, or writing completions.
 fn clear_uninstall_marker(host: &Host, tool: Tool) -> Result<(), Error> {
     let marker = uninstall_marker_path(host, tool);
     if matches!(host.tree().entry(&marker)?, Entry::File { .. }) {
