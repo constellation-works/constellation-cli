@@ -353,7 +353,11 @@ fn fetch(
     };
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("unpack")?;
-    let unpacked = host.tree().unpack(&bytes, dir);
+    // An uninstall marker authorizes removing the whole tool directory, which
+    // this unpack is about to write into. Clear it first, so a marker left by
+    // a finished uninstall never reaches a tree this install created.
+    let unpacked = super::clear_uninstall_marker(host, tool)
+        .and_then(|()| host.tree().unpack(&bytes, dir).map_err(Error::from));
     host.tree().remove_tree(&incoming)?;
     unpacked?;
 

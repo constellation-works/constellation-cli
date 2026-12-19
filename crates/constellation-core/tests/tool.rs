@@ -40,8 +40,12 @@ const GRANDCHILD_PID: &str = "grandchild.pid";
 /// A way to make one step of an install fail.
 type Failure = Box<dyn Fn(&World)>;
 
-/// `FakeTree` wrapper that fails `remove_link` on `target` and `remove_tree`
-/// on `tree` while armed.
+/// The world and, in order, the armed failures of the managed link, the
+/// tool's tree and the uninstall marker.
+type FailingWorld = (World, Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicBool>);
+
+/// `FakeTree` wrapper that fails `remove_link` on `target`, `remove_tree`
+/// on `tree` and `remove_file` on `marker` while armed.
 #[derive(Debug)]
 struct FailingLinkTree {
     inner: Arc<FakeTree>,
@@ -49,6 +53,8 @@ struct FailingLinkTree {
     fail_unlink: Arc<AtomicBool>,
     tree: PathBuf,
     fail_tree: Arc<AtomicBool>,
+    marker: PathBuf,
+    fail_marker: Arc<AtomicBool>,
 }
 
 impl FileTree for FailingLinkTree {
@@ -161,6 +167,13 @@ impl FileTree for FailingLinkTree {
     }
 
     fn remove_file(&self, path: &Path) -> Result<Change, cw_base::Error> {
+        if self.fail_marker.load(Ordering::Relaxed) && path == self.marker {
+            return Err(failure(
+                cw_base::Kind::Io,
+                "io_error",
+                format!("cannot remove {}: permission denied", path.display()),
+            ));
+        }
         self.inner.remove_file(path)
     }
 
@@ -221,14 +234,15 @@ fn linked(world: &World) -> Option<String> {
 }
 
 fn world_with_failing_unlink() -> (World, Arc<AtomicBool>) {
-    let (world, fail_unlink, _fail_tree) = world_with_failing_removals();
+    let (world, fail_unlink, _fail_tree, _fail_marker) = world_with_failing_removals();
     (world, fail_unlink)
 }
 
-fn world_with_failing_removals() -> (World, Arc<AtomicBool>, Arc<AtomicBool>) {
+fn world_with_failing_removals() -> FailingWorld {
     let mut world = World::new();
     let fail_unlink = Arc::new(AtomicBool::new(false));
     let fail_tree = Arc::new(AtomicBool::new(false));
+    let fail_marker = Arc::new(AtomicBool::new(false));
     let mut ports = world.fakes.ports();
     ports.tree = Arc::new(FailingLinkTree {
         inner: Arc::clone(&world.fakes.tree),
@@ -236,6 +250,8 @@ fn world_with_failing_removals() -> (World, Arc<AtomicBool>, Arc<AtomicBool>) {
         fail_unlink: Arc::clone(&fail_unlink),
         tree: world.home.join("tools/orbit"),
         fail_tree: Arc::clone(&fail_tree),
+        marker: world.home.join("tools/.orbit.uninstalling"),
+        fail_marker: Arc::clone(&fail_marker),
     });
     let host = Host::new(
         Store::open(&world.home),
@@ -243,7 +259,7 @@ fn world_with_failing_removals() -> (World, Arc<AtomicBool>, Arc<AtomicBool>) {
         ports,
     );
     world.runtime = constellation_core::Runtime::new(&world.home, host);
-    (world, fail_unlink, fail_tree)
+    (world, fail_unlink, fail_tree, fail_marker)
 }
 
 #[test]
@@ -1071,7 +1087,7 @@ fn confirmed_uninstall(world: &World) -> Result<Outcome, Error> {
 #[test]
 fn uninstall_resumes_after_tree_removal_fails_once_the_link_is_gone() {
     for replacement in [false, true] {
-        let (world, _fail_unlink, fail_tree) = world_with_failing_removals();
+        let (world, _fail_unlink, fail_tree, _fail_marker) = world_with_failing_removals();
         world.publish("0.60.0");
         install(&world, None).unwrap();
         let data_dir = world.user_home.join(".orbit");
@@ -1173,7 +1189,7 @@ fn stale_registry_row_without_a_link_does_not_authorize_removing_a_surviving_tre
 fn uninstall_resumes_after_registry_checkpoint_and_tree_removal_failures() {
     for stale_row in [false, true] {
         for replacement in [false, true] {
-            let (world, _fail_unlink, fail_tree) = world_with_failing_removals();
+            let (world, _fail_unlink, fail_tree, _fail_marker) = world_with_failing_removals();
             if stale_row {
                 world.publish("0.59.0");
                 install(&world, Some("0.59.0")).unwrap();
@@ -1359,6 +1375,105 @@ fn invalid_uninstall_marker_leaves_surviving_tree_and_external_link_alone() {
             assert_eq!(world.rows(), before_rows, "{marker_kind}");
         }
     }
+}
+
+#[test]
+fn uninstall_retry_retires_a_marker_whose_removal_failed_after_the_binary_and_row_were_gone() {
+    let (world, _fail_unlink, _fail_tree, fail_marker) = world_with_failing_removals();
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    let data_dir = world.user_home.join(".orbit");
+    world
+        .fakes
+        .tree
+        .put_file(&data_dir.join("config.toml"), b"", false);
+    let unrelated = world.home.join("completions/zsh/_other");
+    world.fakes.tree.put_file(&unrelated, b"other", false);
+    let marker = world.home.join("tools/.orbit.uninstalling");
+
+    fail_marker.store(true, Ordering::Relaxed);
+    let err = confirmed_uninstall(&world).unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    // The link, tree and row are gone; only the marker remains.
+    assert_eq!(linked(&world), None);
+    assert_eq!(world.rows(), "[]");
+    assert!(
+        !world
+            .fakes
+            .tree
+            .describe()
+            .keys()
+            .any(|path| path.starts_with(world.home.join("tools/orbit")))
+    );
+    assert_eq!(
+        world.fakes.tree.file(&marker).as_deref(),
+        Some(b"0.60.0".as_slice())
+    );
+
+    // A replacement external link appears before the retry.
+    let external = world.path_dir.join("orbit");
+    world.put_program(&external, None, "orbit 0.58.0");
+    world
+        .fakes
+        .tree
+        .put_link(&world.home.join("bin/orbit"), &external);
+
+    fail_marker.store(false, Ordering::Relaxed);
+    let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+        panic!()
+    };
+    assert!(report.removed);
+    assert_eq!(
+        report.version.as_ref().map(ToString::to_string).as_deref(),
+        Some("0.60.0")
+    );
+    assert!(world.fakes.tree.file(&marker).is_none());
+    assert_eq!(linked(&world), Some(format!("link {}", external.display())));
+    assert_eq!(world.rows(), "[]");
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .file(&data_dir.join("config.toml"))
+            .as_deref(),
+        Some(b"".as_slice())
+    );
+    assert_eq!(
+        world.fakes.tree.file(&unrelated).as_deref(),
+        Some(b"other".as_slice())
+    );
+}
+
+#[test]
+fn a_marker_left_by_a_finished_uninstall_does_not_authorize_removing_a_later_install() {
+    let (world, _fail_unlink, _fail_tree, fail_marker) = world_with_failing_removals();
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    fail_marker.store(true, Ordering::Relaxed);
+    assert_eq!(confirmed_uninstall(&world).unwrap_err().code(), "io_error");
+    fail_marker.store(false, Ordering::Relaxed);
+
+    // A later install writes its tree, then stops before the link switch.
+    world.publish("0.61.0");
+    world.runtime.state().interrupt_once("link");
+    let err = install(&world, Some("0.61.0")).unwrap_err();
+    assert_eq!(err.code(), "interrupted_step");
+    assert!(
+        world
+            .fakes
+            .tree
+            .file(&world.home.join("tools/orbit/0.61.0/orbit"))
+            .is_some()
+    );
+    let before_tree = world.fakes.tree.describe();
+    let before_rows = world.rows();
+
+    let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+        panic!()
+    };
+    assert!(!report.removed);
+    assert_eq!(world.fakes.tree.describe(), before_tree);
+    assert_eq!(world.rows(), before_rows);
 }
 
 #[test]
