@@ -32,10 +32,14 @@ Why it is shaped this way is in the feature design docs listed on the
 
 ## Main modules
 
-- [app/](../../crates/constellation-core/src/app/): one directory per app;
-  `home` (`init` and the home directory's state), `tool` (the four tools),
-  `catalog` (the plugin catalogs), `plugin` (finding, inspecting and
-  installing plugins) and `status`, which merges each app's part and steps.
+- [app/](../../crates/constellation-core/src/app/): one directory per app,
+  from the lowest: `home` (`init` and the home directory's state), `tool`
+  (the four tools, over `home`), `catalog` (the plugin catalogs), `plugin`
+  (finding, inspecting and installing plugins, over `catalog` and `tool`),
+  `template` (the trees `init` copies), `hub` (Hubs and the workspace engine
+  nodes share, over `home`, `template` and `tool`), `node` (workspaces in a
+  Hub, over `hub`) and `status`, which merges the parts and steps of `home`,
+  `tool`, `plugin` and `hub`.
 - [host.rs](../../crates/constellation-core/src/host.rs): `Host`, `Machine`,
   `Ports` and the machine's environment variables (`MACHINE_VARS`).
 - [port/](../../crates/constellation-core/src/port/): the port traits and
@@ -159,8 +163,11 @@ composition.rs       Builds the runtime from the captured environment and applic
 - A flow loads from one `store.read()`, decides with the app's pure `rule`,
   and commits in one `store.write(|tx| …)`, re-checking inside the closure
   anything that must be atomic with the write.
-- An app may call another only through what its `mod.rs` exports. There is
-  no common, shared or util app: code two apps need goes to the lower app.
+- An app may call another only through what its `mod.rs` exports, never
+  through one of its submodules; `scripts/check-dependency-direction.sh`
+  fails on a path or a grouped import that names another app's submodule.
+  There is no common, shared or util app: code two apps need goes to the lower
+  app.
 - Errors: each unit keeps a typed enum for its own matching (the app's
   `Error`, composition's, the store's) and translates it into
   `cw_base::Error` in one `From` impl beside the enum, naming its `Kind` and

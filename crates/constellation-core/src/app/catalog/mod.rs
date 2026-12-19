@@ -8,7 +8,7 @@
 //! [`exec`] forwards to the kit's chokepoint like every app's. The flows
 //! are `add.rs`, `fetch.rs`, `remove.rs` and `list.rs`; `data.rs` reads a
 //! fetched catalog and `source.rs` a plugin's pinned source, which the
-//! `plugin` app uses too. The pure rules are `rule/`.
+//! `plugin` app uses through this module's re-exports. The pure rules are `rule/`.
 
 mod add;
 pub(crate) mod data;
@@ -31,6 +31,7 @@ use crate::host::Host;
 use crate::next::{Next, Rank};
 
 pub use data::{Contents, RejectedEntry};
+pub(crate) use source::{fetch as fetch_source, staging_dir};
 
 /// What the `catalog` app can be asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]

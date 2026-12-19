@@ -15,7 +15,7 @@ use std::path::Path;
 use super::find::{self, Resolved};
 use super::orbit::{self, HeldPlugin, Orbit};
 use super::{Change, ChangeReport, ChangeResult, Detail, Error, NamespaceState, rule};
-use crate::app::catalog::source;
+use crate::app::catalog;
 use crate::composition::Ctx;
 use crate::host::Host;
 
@@ -291,7 +291,7 @@ fn stage(host: &Host, detail: &Detail, staged: &Path) -> Result<Vec<TreeFile>, E
     let objects = rule::objects_dir(staged);
     host.tree().remove_tree(staged)?;
     host.tree().remove_tree(&objects)?;
-    let fetched = source::fetch(host, &objects, &version.source, &version.revision);
+    let fetched = catalog::fetch_source(host, &objects, &version.source, &version.revision);
     host.tree().remove_tree(&objects)?;
     let fetched = fetched?;
     #[cfg(feature = "test-support")]
