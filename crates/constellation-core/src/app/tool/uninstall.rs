@@ -1,29 +1,44 @@
 //! `tool uninstall`: take off a tool this CLI installed. It never deletes
 //! the tool's data directory and never touches an external install.
 
-use constellation_store::contract::Tool;
+use constellation_store::contract::{Tool, Version};
 use constellation_store::tree::Entry;
+use std::path::Path;
 
 use super::install::Mode;
 use super::{Error, ToolState, UninstallReport, rule};
 use crate::composition::Ctx;
+use crate::host::Host;
 
 /// Largest marker file read back; a version string is far smaller.
 const MARKER_LIMIT: u64 = 256;
 
-/// Where a confirmed uninstall records the version it is removing. It sits
-/// beside the tool directory, so removing the tree never removes it.
-fn marker_path(host: &crate::host::Host, tool: Tool) -> std::path::PathBuf {
-    host.machine()
-        .tools_dir()
-        .join(format!(".{}.uninstalling", tool.name()))
+/// Read a valid uninstall version from the marker file, if present. Only a
+/// regular file whose trimmed contents parse as a canonical `Version`
+/// authorizes resuming an interrupted uninstall.
+fn read_marker(host: &Host, marker: &Path) -> Result<Option<Version>, Error> {
+    if !matches!(host.tree().entry(marker)?, Entry::File { .. }) {
+        return Ok(None);
+    }
+    let Some(bytes) = host.tree().read_file(marker, MARKER_LIMIT)? else {
+        return Ok(None);
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Ok(None);
+    };
+    let trimmed = text.trim();
+    let Ok(version) = trimmed.parse::<Version>() else {
+        return Ok(None);
+    };
+    Ok((version.to_string() == trimmed).then_some(version))
 }
 
 /// Remove completions, then the managed link, then the tool's directory and
 /// row, so a failed completion or link removal leaves the installed binary
 /// runnable and retryable. A marker written before the unlink proves a
 /// confirmed uninstall started, so a retry after the link is gone but the
-/// tree survived can finish; a registry row alone never authorizes that.
+/// tree survived can finish even when the registry row is missing or still
+/// names a prior version; a registry row alone never authorizes that.
 pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UninstallReport, Error> {
     let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
@@ -43,10 +58,19 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
         Some(_) | None => None,
     };
     let tool_dir = host.machine().tools_dir().join(tool.name());
+    let marker = super::uninstall_marker_path(host, tool);
+    let marked = if status.managed.is_none() {
+        read_marker(host, &marker)?
+    } else {
+        None
+    };
     // Older uninstalls could remove both link and tree before failing to
     // remove completions. A matching row identifies that leftover cleanup;
     // never use the row alone as authority to delete a surviving tree.
-    let pending = if status.managed.is_none() && host.tree().entry(&tool_dir)? == Entry::Missing {
+    let pending = if status.managed.is_none()
+        && marked.is_none()
+        && host.tree().entry(&tool_dir)? == Entry::Missing
+    {
         snapshot
             .tool_installs()
             .get(tool)?
@@ -54,26 +78,13 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
     } else {
         None
     };
-    let marker = marker_path(host, tool);
-    let marked = host
-        .tree()
-        .read_file(&marker, MARKER_LIMIT)?
-        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned());
-    let resumed = if status.managed.is_none() && pending.is_none() && marked.is_some() {
-        snapshot.tool_installs().get(tool)?.filter(|row| {
-            marked.as_deref() == Some(row.version.to_string().as_str())
-                && row.path == tool_dir.join(row.version.to_string()).join(tool.name())
-        })
-    } else {
-        None
-    };
     drop(snapshot);
-    let resuming = resumed.is_some();
-    let pending = pending.or(resumed);
+    let resuming = marked.is_some();
     let version = status
         .managed
         .as_ref()
         .map(|managed| managed.version.to_string())
+        .or_else(|| marked.as_ref().map(ToString::to_string))
         .or_else(|| pending.as_ref().map(|row| row.version.to_string()));
     let Some(version) = version else {
         if let Some((external, owner)) = super::probe::first_external(&status) {
@@ -111,7 +122,7 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
         }
         host.store()
             .write(|tx| tx.tool_installs().delete(tool).map(|_removed| ()))?;
-        host.tree().remove_file(&marker)?;
+        super::clear_uninstall_marker(host, tool)?;
     }
     Ok(UninstallReport {
         tool,
