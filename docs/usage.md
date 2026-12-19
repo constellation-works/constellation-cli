@@ -2,7 +2,7 @@
 type: guide
 summary: "How to run constellation: setting up the home directory, status, the four tools, plugin catalogs and plugins, output modes, environment variables and exit status."
 created_date: 2026-11-22
-updated_date: 2026-12-14
+updated_date: 2026-12-19
 ---
 
 # Using constellation
@@ -78,9 +78,12 @@ replacement external link alone. A registry row by itself does not authorize
 deleting a surviving tree. If both the link and tree
 are already gone but the row remains, retrying uninstall removes the leftover
 completion scripts and row while preserving a replacement external link. If the
-final removal of the marker itself fails, a confirmed retry clears it. A
-successful install or upgrade clears a leftover marker, so the
-marker never authorizes removing a later install's tree.
+final removal of the marker itself fails, a confirmed retry clears it. An
+install or upgrade clears a leftover marker before unpacking a version's tree
+(and before recording, pruning, or writing completions on the already-current
+or kept-receipt paths), so the marker never authorizes removing a later
+install's tree. A failure before unpack, such as download or signature
+verification, leaves the marker in place.
 
 `tool install` and `tool upgrade` share this publication path. Before switching
 to a new version, the CLI downloads the release archive, its checksum list and
