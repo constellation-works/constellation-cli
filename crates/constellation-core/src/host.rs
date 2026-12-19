@@ -427,6 +427,7 @@ impl Machine {
     }
 
     /// A machine for a test: no variables but these.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn new(home: &Path, user_home: Option<&Path>, search_path: Vec<PathBuf>) -> Self {
         Self {
@@ -442,6 +443,7 @@ impl Machine {
     }
 
     /// The same machine, started in `dir`.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_cwd(mut self, dir: &Path) -> Self {
         self.cwd = Some(dir.to_path_buf());
@@ -449,6 +451,7 @@ impl Machine {
     }
 
     /// The same machine with `var` set to `dir`.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_dir(mut self, var: &EnvVar, dir: &Path) -> Self {
         self.dirs.insert(var_key(var), dir.to_path_buf());
@@ -456,17 +459,11 @@ impl Machine {
     }
 
     /// The same machine, scoped as `--root <home>` makes it.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_root_flag(mut self) -> Self {
         self.root_flag = Some(self.home.clone());
         self.scoped = true;
-        self
-    }
-
-    /// The same machine with another release target, or none.
-    #[must_use]
-    pub fn with_target(mut self, target: Option<&'static str>) -> Self {
-        self.target = target;
         self
     }
 
