@@ -9,7 +9,7 @@ use super::orbit::{self, HeldPlugin, Orbit};
 use super::{
     Detail, Error, NamespaceState, SearchReport, SearchRow, SourceCheck, Unsearched, rule,
 };
-use crate::app::catalog::{self, CatalogState, CatalogStatus, source};
+use crate::app::catalog::{self, CatalogState, CatalogStatus};
 use crate::host::Host;
 use crate::next::shell_quote;
 
@@ -274,7 +274,7 @@ fn check_source(host: &Host, detail: &Detail) -> Result<SourceCheck, Error> {
     let objects = rule::objects_dir(&staged);
     host.tree().remove_tree(&staged)?;
     host.tree().remove_tree(&objects)?;
-    let fetched = source::fetch(
+    let fetched = catalog::fetch_source(
         host,
         &objects,
         &detail.version.source,

@@ -10,7 +10,7 @@ mod permission;
 use constellation_store::contract::{PluginRef, Version};
 use std::path::{Path, PathBuf};
 
-use crate::app::catalog::source::staging_dir;
+use crate::app::catalog::staging_dir;
 
 pub use compat::{Compatibility, choose, compatibility, platform};
 pub use manifest::{Difference, compare};

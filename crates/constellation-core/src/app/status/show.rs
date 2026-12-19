@@ -1,7 +1,10 @@
 //! `status`: each subject's part and the steps it suggests, from reads only.
 
 use super::{Error, Outcome, Report};
-use crate::app::{home, hub, plugin, tool};
+use crate::app::home;
+use crate::app::hub;
+use crate::app::plugin;
+use crate::app::tool;
 use crate::composition::Ctx;
 use crate::next;
 

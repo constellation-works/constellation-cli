@@ -10,11 +10,15 @@
 //! one store write. There is no `app/common`, `app/shared` or `app/util`:
 //! code two apps need goes to the lower app.
 //!
-//! From lowest: `home` (the home directory), `tool` (the four tools),
-//! `template` (the trees `init` copies), `hub` (Hubs, and the workspace
-//! engine nodes share: identity, manifests, the Orbit binding and the setup
-//! steps), `node` (workspaces in a Hub), and `status`, which asks each of
-//! the others for its part.
+//! From lowest: `home` (the home directory), `tool` (the four tools, over
+//! `home`), `catalog` (the plugin catalogs), `plugin` (finding and installing
+//! plugins, over `catalog` and `tool`), `template` (the trees `init` copies),
+//! `hub` (Hubs, and the workspace engine nodes share: identity, manifests,
+//! the Orbit binding and the setup steps, over `home`, `template` and `tool`),
+//! `node` (workspaces in a Hub, over `hub`), and `status`, which asks `home`,
+//! `tool`, `plugin` and `hub` for their parts. An app reaches a lower one
+//! only through what the lower app's `mod.rs` exports, never through one of
+//! its submodules; `scripts/check-dependency-direction.sh` enforces it.
 
 pub mod catalog;
 pub mod home;

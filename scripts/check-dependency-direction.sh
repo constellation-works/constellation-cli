@@ -358,6 +358,41 @@ for rules in "$CORE"/app/*/rule.rs "$CORE"/app/*/rule; do
   ban_import "$rules" 'crate' 'composition'                               "${rules#"$CORE"/}: rules are pure functions over record shapes"
 done
 
+# An app calls a sibling app only through what the sibling's mod.rs exports
+# (docs/architecture/constellation-core.md): it never names a submodule of
+# another app, whether by a full path (`crate::app::<other>::<submod>::..`,
+# `super::super::<other>::<submod>::..`), through a name the other app was
+# imported under (`<other>::<submod>::..`), or in a grouped import
+# (`use crate::app::<other>::{self, <submod>};`). A submodule is a `<name>.rs`
+# or `<name>/` beside the other app's mod.rs; a call such as `home::inspect(..)`
+# names the function the mod.rs re-exports, not the submodule. A grouped `use crate::app::{..}`
+# would hide the path from these checks, so each sibling app is imported on
+# its own path.
+for other_dir in "$CORE"/app/*/; do
+  [[ -d "$other_dir" ]] || continue
+  other=$(basename "$other_dir")
+  submods=""
+  for entry in "$other_dir"*; do
+    name=$(basename "$entry")
+    case "$name" in mod.rs|tests|tests.rs) continue ;; esac
+    if [[ -d "$entry" ]]; then
+      submods+="${submods:+|}$name"
+    elif [[ "$name" == *.rs ]]; then
+      submods+="${submods:+|}${name%.rs}"
+    fi
+  done
+  [[ -n "$submods" ]] || continue
+  for app_dir in "$CORE"/app/*/; do
+    app=$(basename "$app_dir")
+    [[ "$app" == "$other" ]] && continue
+    msg="core/app/$app: reaches into a submodule of the $other app; call through the exports of app/$other/mod.rs"
+    ban "${app_dir%/}" "(^|[^A-Za-z0-9_:])$other::($submods)([^A-Za-z0-9_(]|$)|(crate::app|super::super)::$other::($submods)([^A-Za-z0-9_(]|$)" "$msg"
+    ban_import "${app_dir%/}" "crate::app::$other"   "$submods" "$msg"
+    ban_import "${app_dir%/}" "super::super::$other" "$submods" "$msg"
+  done
+done
+ban "$CORE/app"      'use[[:space:]]+(crate::app|super::super)::\{'                     "core/app: import each sibling app on its own path, not in a grouped use crate::app::{..}"
+
 # Binary: argument declarations, the mapping to an app, rendering (R2). It
 # names only the core, and its handlers open no store and read no environment.
 ban "crates/constellation" 'constellation_store|cw_(base|fs|sqlite|app)\b|rusqlite\b' "the binary names only constellation-core"
