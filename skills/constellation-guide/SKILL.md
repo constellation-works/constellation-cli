@@ -33,4 +33,5 @@ The `constellation` CLI keeps a home directory (`~/.constellation` unless `--roo
 - Read [`references/glossary.md`](references/glossary.md) when the user uses a Constellation term (Hub, node, division, template, plugin, catalog) or asks what one means.
 - Read [`references/setup.md`](references/setup.md) before asking the user anything during setup.
 - Read [`references/recovery.md`](references/recovery.md) when a `constellation` command exits non-zero; match the `code` in its `--json` error.
+- Read [`references/recovery-tool-installs.md`](references/recovery-tool-installs.md) when a `tool` code appears.
 - Read [`references/recovery-templates.md`](references/recovery-templates.md) when a template code appears, or when `init` reports `remote_credentials` for a registered template.

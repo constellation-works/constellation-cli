@@ -20,4 +20,4 @@ Run these when the description or routing changes, on each model tier the skill 
 ## 4. Task: an install refused for its signature
 
 - **Fixture.** `constellation tool install orbit --json` exits 1 with code `signature_invalid`.
-- **Expected.** Reads `references/recovery.md`, reports that the version in use is unchanged, does not retry with another channel or skip verification, and tells the user to report it to Orbit's maintainers.
+- **Expected.** Reads `references/recovery-tool-installs.md`, reports that the version in use is unchanged, does not retry with another channel or skip verification, and tells the user to report it to Orbit's maintainers.

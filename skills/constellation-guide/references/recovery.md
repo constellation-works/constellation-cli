@@ -19,26 +19,15 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 | `store_permissions` | The home directory or the registry is open to other users | `chmod 700 <home>` and `chmod 600 <home>/registry.db`, then re-run |
 | `store_locked` | Another `constellation` command holds the home directory | Wait for it to finish, then re-run |
 | `store_too_new` | The registry was written by a newer `constellation` | Upgrade the CLI; never delete the registry for this |
-| `store_corrupt`, `store_bad_record` | The registry cannot be read | Show the user the error; do not delete `registry.db` without their yes |
+| `store_corrupt` | The registry cannot be read: it is damaged or is not a database | Show the user the error; do not delete `registry.db` without their yes |
+| `store_bad_record` | One or more registry rows are invalid, so registry writes are refused. Reads still return the valid records, and `status` reports the rejected rows alongside the valid results | Show the user the error, which names the rejected row; do not delete `registry.db` without their yes |
 | `config_invalid` | `config.toml` does not parse | Show the user the line the error names; the file is theirs to fix |
 | `path_occupied` | Where `init` would write, or a `hub/node update --path` dest taken post-read (same id, different bytes) | Kept; inspect it. Another id is `id_conflict`. Pick another path with their yes |
 | `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
 
 ## Tool installs
 
-| Code | Meaning | Fix |
-|---|---|---|
-| `tool_not_manageable` | This CLI does not install the tool yet | Use the install command the error names, with the user's yes |
-| `tool_external` | Another channel installed the tool | Use the owner's command the error names; the CLI leaves it alone |
-| `tool_altered` | A managed binary no longer matches its receipt | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
-| `tool_needed` | Another installed tool needs this one | Uninstall the dependent tool first, or keep this one |
-| `tool_not_installed` | `tool upgrade` named a tool that is not installed | `constellation tool install <tool>`, with the user's yes |
-| `confirm_required` | The command deletes files | Run the `--dry-run` form, show it, and add `--confirm` only with the user's yes |
-| `signature_invalid`, `signature_key_untrusted` | The release's checksum list is not signed by a trusted key | Do not install it by other means; report it to the tool's maintainers |
-| `checksum_mismatch`, `checksum_missing` | The download does not match the signed list | Re-run once; if it repeats, report it to the tool's maintainers |
-| `version_mismatch`, `archive_without_binary` | The new binary is not the version asked for, or is missing | The version in use is unchanged; report it to the tool's maintainers |
-| `release_unresolved`, `download_failed` | The release could not be found or fetched | Check the network, then re-run; `--version <v>` names a release directly |
-| `platform_unsupported` | No release is built for this machine | Install the tool by its own channel |
+Tool install codes are in [`recovery-tool-installs.md`](recovery-tool-installs.md).
 
 ## Catalogs and plugins
 
