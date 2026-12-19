@@ -43,7 +43,7 @@ err() { echo "dependency-direction: $*" >&2; fail=1; }
 
 # Decide emptiness from Cargo (not a path glob): a workspace with no packages
 # yet has no crate or module edge to check.
-for tool in cargo jq; do
+for tool in cargo jq python3; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "dependency-direction: cannot run: $tool is not installed" >&2
     exit 2
@@ -360,47 +360,417 @@ done
 
 # An app calls a sibling app only through what the sibling's mod.rs exports
 # (docs/architecture/constellation-core.md): it never names a submodule of
-# another app, whether by a full path (`crate::app::<other>::<submod>::..`,
-# `super::super::<other>::<submod>::..`), through a name the other app was
-# imported under (`<other>::<submod>::..`), or in a grouped import
+# another app, whether by a full path (`crate::app::<other>::<submod>::..`),
+# a relative `super::` path resolved against the enclosing file and any inline
+# `mod <name> { ... }` blocks, through a name the other app was imported under
+# (`<other>::<submod>::..`), or in a grouped import
 # (`use crate::app::<other>::{self, <submod>};`). A submodule is a `<name>.rs`
 # or `<name>/` beside the other app's mod.rs; a call such as `home::inspect(..)`
-# names the function the mod.rs re-exports, not the submodule. A grouped `use crate::app::{..}`
+# names the function the mod.rs re-exports, not the submodule. A grouped
+# `use crate::app::{..}` (or a `super::...::{<other>}` resolving to `app`)
 # would hide the path from these checks, so each sibling app is imported on
 # its own path.
-for other_dir in "$CORE"/app/*/; do
-  [[ -d "$other_dir" ]] || continue
-  other=$(basename "$other_dir")
-  submods=""
-  for entry in "$other_dir"*; do
-    name=$(basename "$entry")
-    case "$name" in mod.rs|tests|tests.rs) continue ;; esac
-    if [[ -d "$entry" ]]; then
-      submods+="${submods:+|}$name"
-    elif [[ "$name" == *.rs ]]; then
-      submods+="${submods:+|}${name%.rs}"
-    fi
-  done
-  [[ -n "$submods" ]] || continue
-  for app_dir in "$CORE"/app/*/; do
-    app=$(basename "$app_dir")
-    [[ "$app" == "$other" ]] && continue
-    msg="core/app/$app: reaches into a submodule of the $other app; call through the exports of app/$other/mod.rs"
-    ban "${app_dir%/}" "(^|[^A-Za-z0-9_:])$other::($submods)([^A-Za-z0-9_(]|$)|(crate::app|super::super)::$other::($submods)([^A-Za-z0-9_(]|$)" "$msg"
-    ban_import "${app_dir%/}" "crate::app::$other"   "$submods" "$msg"
-    ban_import "${app_dir%/}" "super::super::$other" "$submods" "$msg"
-    # In an app's mod.rs, super is the app directory. Only inspect that file
-    # for this prefix; in its child modules, super names the app itself.
-    ban "${app_dir%/}/mod.rs" "(^|[^A-Za-z0-9_:])super::$other::($submods)([^A-Za-z0-9_(]|$)" "$msg"
-    ban_import "${app_dir%/}/mod.rs" "super::$other" "$submods" "$msg"
-    ban_import "${app_dir%/}/mod.rs" "super" "$other" "$msg"
-    # A module nested one level below the app root uses three super hops to
-    # reach app/<other>. Check grouped forms as well as the direct paths above.
-    ban_import "${app_dir%/}" "super::super::super::$other" "$submods" "$msg"
-    ban_import "${app_dir%/}" "super::super::super" "$other" "$msg"
-  done
-done
-ban "$CORE/app"      'use[[:space:]]+(crate::app|super::super)::\{'                     "core/app: import each sibling app on its own path, not in a grouped use crate::app::{..}"
+check_cross_app_imports() {
+  local app_root="$CORE/app"
+  [[ -d "$app_root" ]] || return 0
+  if ! python3 -I - "$app_root" <<'PY'
+import os, re, sys
+
+app_root = sys.argv[1]
+
+all_apps = set()
+submods = {}
+for entry in sorted(os.listdir(app_root)):
+    full = os.path.join(app_root, entry)
+    if not os.path.isdir(full):
+        continue
+    all_apps.add(entry)
+    mods = set()
+    for child in sorted(os.listdir(full)):
+        if child in ("mod.rs", "tests", "tests.rs"):
+            continue
+        cpath = os.path.join(full, child)
+        if os.path.isdir(cpath):
+            mods.add(child)
+        elif child.endswith(".rs"):
+            mods.add(child[:-3])
+    if mods:
+        submods[entry] = mods
+
+def char_literal_end(text, index):
+    quote = "'"
+    if text[index] != quote or index + 1 >= len(text):
+        return None
+    cursor = index + 1
+    if text[cursor] == "\\":
+        cursor += 1
+        if cursor >= len(text):
+            return None
+        if text[cursor] == "u" and cursor + 1 < len(text) and text[cursor + 1] == "{":
+            closing = text.find("}", cursor + 2)
+            if closing == -1:
+                return None
+            cursor = closing + 1
+        elif text[cursor] == "x":
+            cursor += 3
+        else:
+            cursor += 1
+    else:
+        cursor += 1
+    if cursor < len(text) and text[cursor] == quote:
+        return cursor + 1
+    return None
+
+def strip_comments_and_strings(text):
+    out = []
+    index = 0
+    length = len(text)
+    while index < length:
+        ch = text[index]
+        nxt = text[index + 1] if index + 1 < length else ""
+        if ch == "/" and nxt == "/":
+            index += 2
+            while index < length and text[index] != "\n":
+                index += 1
+            out.append(" ")
+            continue
+        if ch == "/" and nxt == "*":
+            depth = 1
+            index += 2
+            while index < length and depth > 0:
+                if index + 1 < length and text[index] == "/" and text[index + 1] == "*":
+                    depth += 1
+                    index += 2
+                elif index + 1 < length and text[index] == "*" and text[index + 1] == "/":
+                    depth -= 1
+                    index += 2
+                else:
+                    if text[index] == "\n":
+                        out.append("\n")
+                    index += 1
+            out.append(" ")
+            continue
+        # Raw strings: r"...", r#"..."#, br"...", cr"..."
+        if ch in ("r", "b", "c") and index + 1 < length:
+            prev_ok = index == 0 or not (text[index - 1].isalnum() or text[index - 1] == "_")
+            if prev_ok:
+                scan = index + 1
+                is_raw = ch == "r"
+                if ch in ("b", "c") and scan < length and text[scan] == "r":
+                    is_raw = True
+                    scan += 1
+                if is_raw:
+                    hashes = 0
+                    while scan < length and text[scan] == "#":
+                        hashes += 1
+                        scan += 1
+                    if scan < length and text[scan] == '"':
+                        scan += 1
+                        end_marker = '"' + ("#" * hashes)
+                        pos = text.find(end_marker, scan)
+                        if pos == -1:
+                            segment = text[scan:]
+                            index = length
+                        else:
+                            segment = text[scan:pos]
+                            index = pos + len(end_marker)
+                        out.append(" ")
+                        out.append("\n" * segment.count("\n"))
+                        out.append(" ")
+                        continue
+        if ch == '"':
+            index += 1
+            newlines = 0
+            while index < length:
+                if text[index] == "\\":
+                    if index + 1 < length and text[index + 1] == "\n":
+                        newlines += 1
+                    index += 2
+                    continue
+                if text[index] == "\n":
+                    newlines += 1
+                if text[index] == '"':
+                    index += 1
+                    break
+                index += 1
+            out.append(" ")
+            out.append("\n" * newlines)
+            out.append(" ")
+            continue
+        if ch == "'":
+            end = char_literal_end(text, index)
+            if end is not None:
+                out.append(" ")
+                index = end
+                continue
+        out.append(ch)
+        index += 1
+    return "".join(out)
+
+TOKEN_RE = re.compile(r"::|#!\[|\[|\]|r#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|[{}(),;*#.]|\n")
+IDENT_RE = re.compile(r"^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$")
+
+def is_ident(tok):
+    return bool(IDENT_RE.match(tok))
+
+def norm_ident(tok):
+    return tok[2:] if tok.startswith("r#") else tok
+
+def tokenize(stripped):
+    """Return [(tok, line), ...] with #[...] and #![...] attributes skipped."""
+    raw = []
+    line = 1
+    for m in TOKEN_RE.finditer(stripped):
+        tok = m.group(0)
+        if tok == "\n":
+            line += 1
+        else:
+            raw.append((tok, line))
+    tokens = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        tok = raw[i][0]
+        if tok == "#![" or (tok == "#" and i + 1 < n and raw[i + 1][0] == "["):
+            i += 1 if tok == "#![" else 2
+            depth = 1
+            while i < n and depth > 0:
+                if raw[i][0] == "[":
+                    depth += 1
+                elif raw[i][0] == "]":
+                    depth -= 1
+                i += 1
+            continue
+        tokens.append(raw[i])
+        i += 1
+    return tokens
+
+def file_mod_path(rel_path):
+    parts = rel_path.split(os.sep)
+    if parts[-1] == "mod.rs":
+        parts = parts[:-1]
+    else:
+        parts[-1] = parts[-1][:-3]
+    return ("app",) + tuple(parts)
+
+def resolve_path(current_mod, segs, leading_colon=False):
+    if leading_colon or not segs:
+        return None
+    head = segs[0]
+    if head == "crate":
+        return tuple(segs[1:])
+    if head == "self":
+        return tuple(current_mod) + tuple(segs[1:])
+    if head == "super":
+        ups = 0
+        while ups < len(segs) and segs[ups] == "super":
+            ups += 1
+        if ups > len(current_mod):
+            return None
+        return tuple(current_mod[:-ups]) + tuple(segs[ups:])
+    return None
+
+errors = []
+reported_msgs = []
+reported_msg_set = set()
+
+def report(file_path, line_no, raw_lines, msg):
+    text = raw_lines[line_no - 1] if 1 <= line_no <= len(raw_lines) else ""
+    errors.append(f"{file_path}:{line_no}:{text}")
+    if msg not in reported_msg_set:
+        reported_msg_set.add(msg)
+        reported_msgs.append(msg)
+
+def boundary_msg(app, other):
+    return f"core/app/{app}: reaches into a submodule of the {other} app; call through the exports of app/{other}/mod.rs"
+
+GROUP_APP_MSG = "core/app: import each sibling app on its own path, not in a grouped use crate::app::{..}"
+
+unqualified_patterns = {}
+for app in sorted(all_apps):
+    pats = []
+    for other, mods in sorted(submods.items()):
+        if other == app:
+            continue
+        joined = "|".join(sorted(re.escape(m) for m in mods))
+        pats.append((other, re.compile(rf"(^|[^A-Za-z0-9_:])(?:{re.escape(other)})::(?:{joined})([^A-Za-z0-9_(]|$)")))
+    unqualified_patterns[app] = pats
+
+def check_file(app, rel_path, file_path):
+    with open(file_path, encoding="utf-8") as fh:
+        source = fh.read()
+    raw_lines = source.splitlines()
+    stripped = strip_comments_and_strings(source)
+
+    # Unqualified `<other>::<submod>` references (e.g. after `use crate::app::<other>;`).
+    for line_no, stripped_line in enumerate(stripped.splitlines(), 1):
+        for other, pat in unqualified_patterns[app]:
+            if pat.search(stripped_line):
+                report(file_path, line_no, raw_lines, boundary_msg(app, other))
+
+    tokens = tokenize(stripped)
+    n = len(tokens)
+    base_mod = file_mod_path(rel_path)
+    mod_path = list(base_mod)
+    brace_stack = []
+
+    def check_resolved_use(segs, line_no, leading_colon):
+        resolved = resolve_path(mod_path, segs, leading_colon)
+        if not resolved or len(resolved) < 3 or resolved[0] != "app":
+            return
+        other = resolved[1]
+        if other != app and other in submods and resolved[2] in submods[other]:
+            report(file_path, line_no, raw_lines, boundary_msg(app, other))
+
+    def check_app_group_member(prefix_segs, branch_head, branch_line, leading_colon):
+        if leading_colon:
+            return
+        if prefix_segs and prefix_segs[0] == "crate":
+            report(file_path, branch_line, raw_lines, GROUP_APP_MSG)
+            return
+        if not is_ident(branch_head):
+            return
+        name = norm_ident(branch_head)
+        if name == app or name not in all_apps:
+            return
+        if name in submods:
+            report(file_path, branch_line, raw_lines, boundary_msg(app, name))
+        else:
+            report(file_path, branch_line, raw_lines, GROUP_APP_MSG)
+
+    def parse_use_tree(prefix_segs, pos, leading_colon):
+        segs = list(prefix_segs)
+        last_line = tokens[pos][1] if pos < n else 1
+        while pos < n:
+            tok, line_no = tokens[pos]
+            last_line = line_no
+            if tok == "{":
+                resolved_prefix = resolve_path(mod_path, segs, leading_colon)
+                is_app_group = resolved_prefix == ("app",)
+                pos += 1
+                while pos < n and tokens[pos][0] != "}":
+                    branch_head, branch_line = tokens[pos]
+                    if is_app_group and branch_head not in ("self", "{", "}", ",", ";", "*", "::"):
+                        check_app_group_member(segs, branch_head, branch_line, leading_colon)
+                    pos = parse_use_tree(segs, pos, leading_colon)
+                    if pos < n and tokens[pos][0] == ",":
+                        pos += 1
+                if pos < n and tokens[pos][0] == "}":
+                    pos += 1
+                return pos
+            if tok == "::":
+                pos += 1
+                continue
+            if tok == "*":
+                if segs:
+                    check_resolved_use(segs, line_no, leading_colon)
+                return pos + 1
+            if tok == "as":
+                pos += 1
+                if pos < n and is_ident(tokens[pos][0]):
+                    pos += 1
+                if segs:
+                    check_resolved_use(segs, line_no, leading_colon)
+                return pos
+            if tok in (",", "}", ";"):
+                if segs:
+                    check_resolved_use(segs, line_no, leading_colon)
+                return pos
+            if tok == "self" and segs:
+                pos += 1
+                if pos < n and tokens[pos][0] == "as":
+                    pos += 1
+                    if pos < n and is_ident(tokens[pos][0]):
+                        pos += 1
+                check_resolved_use(segs, line_no, leading_colon)
+                return pos
+            if not is_ident(tok):
+                if segs:
+                    check_resolved_use(segs, line_no, leading_colon)
+                return pos
+            segs.append(norm_ident(tok))
+            pos += 1
+            if pos < n and tokens[pos][0] != "::":
+                if tokens[pos][0] == "as":
+                    pos += 1
+                    if pos < n and is_ident(tokens[pos][0]):
+                        pos += 1
+                check_resolved_use(segs, line_no, leading_colon)
+                return pos
+        if segs:
+            check_resolved_use(segs, last_line, leading_colon)
+        return pos
+
+    i = 0
+    while i < n:
+        tok, line_no = tokens[i]
+        prev = tokens[i - 1][0] if i > 0 else ""
+        if tok == "{":
+            if i >= 2 and tokens[i - 2][0] == "mod" and is_ident(tokens[i - 1][0]):
+                mod_name = norm_ident(tokens[i - 1][0])
+                brace_stack.append(mod_name)
+                mod_path.append(mod_name)
+            else:
+                brace_stack.append(None)
+            i += 1
+            continue
+        if tok == "}":
+            if brace_stack:
+                popped = brace_stack.pop()
+                if popped is not None:
+                    mod_path.pop()
+            i += 1
+            continue
+        if tok == "use" and prev != "::" and prev != ".":
+            pos = i + 1
+            leading_colon = False
+            if pos < n and tokens[pos][0] == "::":
+                leading_colon = True
+                pos += 1
+            i = parse_use_tree([], pos, leading_colon)
+            if i < n and tokens[i][0] == ";":
+                i += 1
+            continue
+        if tok in ("crate", "self", "super") and prev != "::" and prev != ".":
+            if i + 2 < n and tokens[i + 1][0] == "::" and is_ident(tokens[i + 2][0]):
+                segs = [tok]
+                j = i + 1
+                while j + 1 < n and tokens[j][0] == "::" and is_ident(tokens[j + 1][0]):
+                    segs.append(norm_ident(tokens[j + 1][0]))
+                    j += 2
+                next_tok = tokens[j][0] if j < n else ""
+                resolved = resolve_path(mod_path, segs, False)
+                if resolved and len(resolved) >= 3 and resolved[0] == "app":
+                    other = resolved[1]
+                    if other != app and other in submods and resolved[2] in submods[other]:
+                        if not (len(resolved) == 3 and next_tok == "("):
+                            report(file_path, line_no, raw_lines, boundary_msg(app, other))
+                i = j
+                continue
+        i += 1
+
+for app in sorted(all_apps):
+    app_dir = os.path.join(app_root, app)
+    for dirpath, dirnames, filenames in os.walk(app_dir):
+        dirnames[:] = [d for d in sorted(dirnames) if d != "tests"]
+        for fname in sorted(filenames):
+            if not fname.endswith(".rs"):
+                continue
+            file_path = os.path.join(dirpath, fname)
+            rel_path = os.path.relpath(file_path, app_root)
+            check_file(app, rel_path, file_path)
+
+for line in errors:
+    print(line, file=sys.stderr)
+for msg in reported_msgs:
+    print(f"dependency-direction: {msg}", file=sys.stderr)
+sys.exit(1 if reported_msgs else 0)
+PY
+  then
+    fail=1
+  fi
+}
+check_cross_app_imports
 
 # Binary: argument declarations, the mapping to an app, rendering (R2). It
 # names only the core, and its handlers open no store and read no environment.

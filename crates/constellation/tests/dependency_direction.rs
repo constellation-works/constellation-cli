@@ -90,13 +90,18 @@ fn check(temp: &TempRoot) -> (Option<i32>, String) {
 fn run_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
     fs::write(
         apps(temp.path()).join("alpha/mod.rs"),
-        "//! App.\nmod run;\nfn exec() { cw_app::exec::<App>(); }\n",
+        "//! App.\nmod run;\nmod sub;\nfn exec() { cw_app::exec::<App>(); }\n",
     )
     .unwrap();
     let nested = apps(temp.path()).join("alpha/sub");
     fs::create_dir_all(&nested).unwrap();
     fs::write(
         nested.join("mod.rs"),
+        "mod inner;\nuse super::super::beta::Item;\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("inner.rs"),
         "use super::super::super::beta::Item;\n",
     )
     .unwrap();
@@ -115,20 +120,26 @@ fn run_mod_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
     fs::create_dir_all(&nested).unwrap();
     fs::write(
         nested.join("mod.rs"),
+        "mod inner;\nuse super::super::beta::Item;\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("inner.rs"),
         "use super::super::super::beta::Item;\n",
     )
     .unwrap();
-    let source =
-        format!("//! App.\nmod run;\nfn exec() {{ cw_app::exec::<App>(); }}\n{alpha_source}");
+    let source = format!(
+        "//! App.\nmod run;\nmod sub;\nfn exec() {{ cw_app::exec::<App>(); }}\n{alpha_source}"
+    );
     fs::write(apps(temp.path()).join("alpha/mod.rs"), source).unwrap();
     check(temp)
 }
 
-/// Write `alpha_source` into a nested alpha module and run the script.
-fn run_nested_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
+/// Write `alpha_source` into `alpha/sub/mod.rs` (depth 2 below `app`) and run the script.
+fn run_sub_mod_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
     fs::write(
         apps(temp.path()).join("alpha/mod.rs"),
-        "//! App.\nmod run;\nfn exec() { cw_app::exec::<App>(); }\n",
+        "//! App.\nmod run;\nmod sub;\nfn exec() { cw_app::exec::<App>(); }\n",
     )
     .unwrap();
     fs::write(
@@ -138,7 +149,64 @@ fn run_nested_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String)
     .unwrap();
     let nested = apps(temp.path()).join("alpha/sub");
     fs::create_dir_all(&nested).unwrap();
-    fs::write(nested.join("mod.rs"), alpha_source).unwrap();
+    fs::write(nested.join("mod.rs"), format!("mod inner;\n{alpha_source}")).unwrap();
+    fs::write(
+        nested.join("inner.rs"),
+        "use super::super::super::beta::Item;\n",
+    )
+    .unwrap();
+    check(temp)
+}
+
+/// Write `alpha_source` into `alpha/sub/inner.rs` (depth 3 below `app`) and run the script.
+fn run_nested_with(temp: &TempRoot, alpha_source: &str) -> (Option<i32>, String) {
+    fs::write(
+        apps(temp.path()).join("alpha/mod.rs"),
+        "//! App.\nmod run;\nmod sub;\nfn exec() { cw_app::exec::<App>(); }\n",
+    )
+    .unwrap();
+    fs::write(
+        apps(temp.path()).join("alpha/run.rs"),
+        "use crate::app::beta::Item;\n",
+    )
+    .unwrap();
+    let nested = apps(temp.path()).join("alpha/sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("mod.rs"),
+        "mod inner;\nuse super::super::beta::Item;\n",
+    )
+    .unwrap();
+    fs::write(nested.join("inner.rs"), alpha_source).unwrap();
+    check(temp)
+}
+
+/// Write a local `alpha/beta/rule.rs`, put `mod_source` into `alpha/mod.rs`,
+/// and put `deep_source` into `alpha/level/deep/inner.rs` (depth 4 below `app`).
+fn run_local_beta_with(
+    temp: &TempRoot,
+    mod_source: &str,
+    deep_source: &str,
+) -> (Option<i32>, String) {
+    let alpha = apps(temp.path()).join("alpha");
+    let local_beta = alpha.join("beta");
+    let deep = alpha.join("level/deep");
+    fs::create_dir_all(&local_beta).unwrap();
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(
+        local_beta.join("mod.rs"),
+        "pub mod rule;\npub use rule::Item;\n",
+    )
+    .unwrap();
+    fs::write(local_beta.join("rule.rs"), "pub struct Item;\n").unwrap();
+    fs::write(alpha.join("level/mod.rs"), "pub mod deep;\n").unwrap();
+    fs::write(deep.join("mod.rs"), "pub mod inner;\n").unwrap();
+    fs::write(deep.join("inner.rs"), deep_source).unwrap();
+    let source = format!(
+        "//! App.\npub mod beta;\npub mod level;\nmod run;\nfn exec() {{ cw_app::exec::<App>(); }}\n{mod_source}"
+    );
+    fs::write(alpha.join("mod.rs"), source).unwrap();
+    fs::write(alpha.join("run.rs"), "use crate::app::beta::Item;\n").unwrap();
     check(temp)
 }
 
@@ -193,7 +261,30 @@ fn apps_call_siblings_only_through_mod_rs() {
         assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
     }
 
-    // In a nested module, three `super` hops name the app directory.
+    // Calling a re-exported function that shares a submodule name is allowed.
+    let (code, stderr) = run_with(&temp, "fn f() { let _ = crate::app::beta::rule(); }\n");
+    assert_eq!(code, Some(0), "{stderr}");
+
+    // In `alpha/sub/mod.rs`, two `super` hops name the app directory, while
+    // three hops reach above `app`.
+    for source in [
+        "use super::super::beta::Item;\n",
+        "use super::beta::rule::Item;\n",
+    ] {
+        let (code, stderr) = run_sub_mod_with(&temp, source);
+        assert_eq!(code, Some(0), "accepts {source}: {stderr}");
+    }
+    for source in [
+        "use super::super::beta::rule::Item;\n",
+        "use super::super::beta::{self, rule};\n",
+        "use super::super::{beta};\n",
+    ] {
+        let (code, stderr) = run_sub_mod_with(&temp, source);
+        assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    }
+
+    // In `alpha/sub/inner.rs`, three `super` hops name the app directory.
     for source in [
         "use super::super::super::beta::rule::Item;\n",
         "use super::super::super::beta::{self, rule};\n",
@@ -211,6 +302,9 @@ fn apps_call_siblings_only_through_mod_rs() {
         stderr.contains("import each sibling app on its own path"),
         "{stderr}"
     );
+    let (code, stderr) = run_with(&temp, "use super::super::{beta};\n");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains(BOUNDARY), "{stderr}");
 
     // Test code is not scanned.
     let (code, stderr) = run_nested_with(&temp, "use super::super::super::beta::Item;\n");
@@ -222,4 +316,59 @@ fn apps_call_siblings_only_through_mod_rs() {
     assert_eq!(code, Some(0), "{stderr}");
     let (code, stderr) = run_with(&temp, "use crate::app::beta::Item;\n");
     assert_eq!(code, Some(0), "{stderr}");
+
+    // Same-app `super` paths are accepted even when a local module shares a
+    // sibling app's name, while paths that actually reach the sibling app are
+    // still rejected unless they use its re-exports.
+    let (code, stderr) = run_local_beta_with(
+        &temp,
+        "pub mod child {\n    pub use super::beta::rule::Item;\n    pub use super::{beta};\n}\n",
+        "pub use super::super::super::beta::{rule};\npub use super::super::super::beta::rule::Item;\npub use super::super::{beta};\n",
+    );
+    assert_eq!(code, Some(0), "accepts same-app super paths: {stderr}");
+
+    // Sibling re-exports remain allowed from both the inline child and the deeper module.
+    let (code, stderr) = run_local_beta_with(
+        &temp,
+        "pub mod child {\n    pub use super::super::beta::Item;\n}\npub use super::beta::Item;\n",
+        "pub use super::super::super::super::beta::Item;\n",
+    );
+    assert_eq!(code, Some(0), "accepts sibling re-exports: {stderr}");
+
+    // Genuine cross-app submodule paths inside an inline child are still rejected.
+    for mod_source in [
+        "pub mod child {\n    pub use super::super::beta::rule::Item;\n}\n",
+        "pub mod child {\n    pub use super::super::beta::{self, rule};\n}\n",
+        "pub mod child {\n    pub use super::super::{beta};\n}\n",
+        "pub mod child {\n    pub use super::beta::rule::Item;\n}\npub use super::beta::rule::Item;\n",
+        "pub mod outer {\n    pub mod inner {\n        pub use super::super::super::beta::rule::Item;\n    }\n}\n",
+    ] {
+        let (code, stderr) = run_local_beta_with(&temp, mod_source, "");
+        assert_eq!(code, Some(1), "rejects {mod_source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {mod_source}: {stderr}");
+    }
+
+    // Deeper nested inline module staying within `alpha` is allowed.
+    let (code, stderr) = run_local_beta_with(
+        &temp,
+        "pub mod outer {\n    pub mod inner {\n        pub use super::super::beta::rule::Item;\n    }\n}\n",
+        "",
+    );
+    assert_eq!(
+        code,
+        Some(0),
+        "accepts nested inline same-app path: {stderr}"
+    );
+
+    // Genuine cross-app submodule paths from `alpha/level/deep/inner.rs`
+    // (4 hops) are still rejected.
+    for deep_source in [
+        "pub use super::super::super::super::beta::rule::Item;\n",
+        "pub use super::super::super::super::beta::{self, rule};\n",
+        "pub use super::super::super::super::{beta};\n",
+    ] {
+        let (code, stderr) = run_local_beta_with(&temp, "", deep_source);
+        assert_eq!(code, Some(1), "rejects {deep_source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {deep_source}: {stderr}");
+    }
 }
