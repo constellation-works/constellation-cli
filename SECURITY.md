@@ -2,7 +2,7 @@
 type: policy
 summary: How to report a security problem in constellation privately, what the report may cover, and the limits the tool knowingly has.
 created_date: 2026-11-25
-updated_date: 2026-12-14
+updated_date: 2026-12-20
 ---
 
 # Security
@@ -11,17 +11,18 @@ updated_date: 2026-12-14
 
 Report a vulnerability privately through GitHub's private vulnerability
 reporting on this repository: the **Security** tab, then **Report a
-vulnerability**. Do not open a public issue or pull request for it. Say
-what you ran, what happened and what you expected; a report is answered
-there, and the fix and any advisory are published once a release carries
-it.
+vulnerability**. It is not enabled on this repository today, so no such
+button appears yet; do not open a public issue or pull request for it.
+Once it is enabled, say what you ran, what happened and what you expected;
+a report is answered there, and the fix and any advisory are published
+once a release carries it.
 
 ## Scope
 
 In scope: the code in this repository and what it builds.
 That is the `constellation` binary and its crates, the files it keeps in its
-data directory (the database, its lock and the audit log), and the MCP
-server it runs on stdin and stdout (`constellation mcp`).
+data directory, and the MCP server it runs on stdin and stdout
+(`constellation mcp`).
 
 Out of scope, and reported where they live:
 
