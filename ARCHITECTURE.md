@@ -2,7 +2,7 @@
 type: architecture
 summary: The crates, their allowed and forbidden edges, the shared layering rules, dependency table, and links to component architecture.
 created_date: 2026-09-26
-updated_date: 2026-12-12
+updated_date: 2026-12-20
 ---
 
 # Architecture
@@ -30,7 +30,7 @@ constellation  ->  constellation-core  ->  constellation-store
 `cw-base`, `cw-fs`, `cw-sqlite`, `cw-supervise`, `cw-git`, `cw-app`, `cw-cli` and `cw-mcp` are the cw-kit, with `cw-testkit` (test isolation, a
 dev-dependency only), all from
 [constellation-works/satellites](https://github.com/constellation-works/satellites),
-pinned together at version 0.1.0 from crates.io in the root `Cargo.toml`.
+pinned together from crates.io in the root `Cargo.toml` at version 0.1.0, except `cw-cli` at 0.1.1.
 
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
 |-------|------|------|-------------------------------|--------|
@@ -55,7 +55,7 @@ crate table above. Submodule imports are also subject to the module rules below.
 
 Not part of this workspace: crates from
 [constellation-works/satellites](https://github.com/constellation-works/satellites)
-at the pinned commit. Each crate's README there is its contract.
+at the pinned crates.io versions. Each crate's README there is its contract.
 
 - `cw-base`: `Error` wraps a unit's typed error whole, with a `Kind` and the
   project's stable code. Its `Display` and source chain are the typed
