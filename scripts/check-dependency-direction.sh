@@ -507,7 +507,7 @@ def strip_comments_and_strings(text):
         index += 1
     return "".join(out)
 
-TOKEN_RE = re.compile(r"::|#!\[|\[|\]|r#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|[{}(),;*#.]|\n")
+TOKEN_RE = re.compile(r"::|#!\[|\[|\]|r#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|[{}(),;*#.<>]|\n")
 IDENT_RE = re.compile(r"^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$")
 
 def is_ident(tok):
@@ -593,8 +593,29 @@ for app in sorted(all_apps):
         if other == app:
             continue
         joined = "|".join(sorted(re.escape(m) for m in mods))
-        pats.append((other, re.compile(rf"(^|[^A-Za-z0-9_:])(?:{re.escape(other)})::(?:{joined})([^A-Za-z0-9_(]|$)")))
+        pats.append((other, re.compile(rf"(^|[^A-Za-z0-9_:])(?:{re.escape(other)})::(?:{joined})(?=$|[^A-Za-z0-9_(])")))
     unqualified_patterns[app] = pats
+
+def is_turbofish_call(rest):
+    rest = rest.lstrip()
+    if not rest.startswith("::<"):
+        return False
+    depth = 0
+    for idx, ch in enumerate(rest):
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+            if depth == 0:
+                return rest[idx + 1:].lstrip().startswith("(")
+    return False
+
+def unqualified_hit(line, pat):
+    for match in pat.finditer(line):
+        if is_turbofish_call(line[match.end():]):
+            continue
+        return True
+    return False
 
 def check_file(app, rel_path, file_path):
     with open(file_path, encoding="utf-8") as fh:
@@ -605,7 +626,7 @@ def check_file(app, rel_path, file_path):
     # Unqualified `<other>::<submod>` references (e.g. after `use crate::app::<other>;`).
     for line_no, stripped_line in enumerate(stripped.splitlines(), 1):
         for other, pat in unqualified_patterns[app]:
-            if pat.search(stripped_line):
+            if unqualified_hit(stripped_line, pat):
                 report(file_path, line_no, raw_lines, boundary_msg(app, other))
 
     tokens = tokenize(stripped)
@@ -621,6 +642,26 @@ def check_file(app, rel_path, file_path):
         other = resolved[1]
         if other != app and other in submods and resolved[2] in submods[other]:
             report(file_path, line_no, raw_lines, boundary_msg(app, other))
+
+    def is_call_after_path(pos):
+        # The token at `pos` follows the collected path segments: a direct
+        # call `path(...)`, or a turbofish call `path::<...>(...)`.
+        if pos >= n:
+            return False
+        if tokens[pos][0] == "(":
+            return True
+        if tokens[pos][0] == "::" and pos + 1 < n and tokens[pos + 1][0] == "<":
+            depth = 0
+            idx = pos + 1
+            while idx < n:
+                if tokens[idx][0] == "<":
+                    depth += 1
+                elif tokens[idx][0] == ">":
+                    depth -= 1
+                    if depth == 0:
+                        return idx + 1 < n and tokens[idx + 1][0] == "("
+                idx += 1
+        return False
 
     def check_app_group_member(prefix_segs, branch_head, branch_line, leading_colon):
         if leading_colon:
@@ -738,12 +779,11 @@ def check_file(app, rel_path, file_path):
                 while j + 1 < n and tokens[j][0] == "::" and is_ident(tokens[j + 1][0]):
                     segs.append(norm_ident(tokens[j + 1][0]))
                     j += 2
-                next_tok = tokens[j][0] if j < n else ""
                 resolved = resolve_path(mod_path, segs, False)
                 if resolved and len(resolved) >= 3 and resolved[0] == "app":
                     other = resolved[1]
                     if other != app and other in submods and resolved[2] in submods[other]:
-                        if not (len(resolved) == 3 and next_tok == "("):
+                        if not (len(resolved) == 3 and is_call_after_path(j)):
                             report(file_path, line_no, raw_lines, boundary_msg(app, other))
                 i = j
                 continue

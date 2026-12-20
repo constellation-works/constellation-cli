@@ -265,6 +265,74 @@ fn apps_call_siblings_only_through_mod_rs() {
     let (code, stderr) = run_with(&temp, "fn f() { let _ = crate::app::beta::rule(); }\n");
     assert_eq!(code, Some(0), "{stderr}");
 
+    // A cross-app submodule path as a turbofish type argument is still a
+    // submodule path, in first and later argument positions and through a
+    // qualified method.
+    for source in [
+        "fn f() { let _ = parse::<crate::app::beta::rule::Item>(); }\n",
+        "fn f() { let _ = parse::<crate::app::beta::rule::Item, u8>(); }\n",
+        "fn f() { let _ = parse::<u8, crate::app::beta::rule::Item>(); }\n",
+        "fn f() { let _ = parse::<Vec<crate::app::beta::rule::Item>>(); }\n",
+        "fn f() { let _ = S::method::<crate::app::beta::rule::Item>(); }\n",
+        "use crate::app::beta;\nfn f() { let _ = parse::<beta::rule::Item>(); }\n",
+        // A turbofish argument to an allowed re-export call is still checked.
+        "fn f() { let _ = crate::app::beta::rule::<crate::app::beta::rule::Item>(); }\n",
+        "use crate::app::beta;\nfn f() { let _ = beta::rule::<beta::rule::Item>(); }\n",
+    ] {
+        let (code, stderr) = run_with(&temp, source);
+        assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    }
+
+    // Sibling re-exports as turbofish type arguments, and calling a
+    // re-exported function with turbofish arguments, remain allowed.
+    for source in [
+        "fn f() { let _ = parse::<crate::app::beta::Item>(); }\n",
+        "fn f() { let _ = parse::<crate::app::beta::Item, u8>(); }\n",
+        "fn f() { let _ = crate::app::beta::rule::<String>(); }\n",
+        "fn f() { let _ = crate::app::beta::rule::<Vec<String>>(); }\n",
+        "use crate::app::beta;\nfn f() { let _ = beta::rule::<String>(); }\n",
+    ] {
+        let (code, stderr) = run_with(&temp, source);
+        assert_eq!(code, Some(0), "accepts {source}: {stderr}");
+    }
+
+    // The same turbofish forms through `super`, resolved against the file's
+    // module depth.
+    for source in [
+        "fn f() { let _ = parse::<super::beta::rule::Item>(); }\n",
+        "fn f() { let _ = parse::<crate::app::beta::rule::Item>(); }\n",
+    ] {
+        let (code, stderr) = run_mod_with(&temp, source);
+        assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+        assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    }
+    for source in [
+        "fn f() { let _ = parse::<super::beta::Item>(); }\n",
+        "fn f() { let _ = super::beta::rule::<String>(); }\n",
+    ] {
+        let (code, stderr) = run_mod_with(&temp, source);
+        assert_eq!(code, Some(0), "accepts {source}: {stderr}");
+    }
+    let source = "fn f() { let _ = parse::<super::super::beta::rule::Item>(); }\n";
+    let (code, stderr) = run_sub_mod_with(&temp, source);
+    assert_eq!(code, Some(1), "rejects {source}: {stderr}");
+    assert!(stderr.contains(BOUNDARY), "rejects {source}: {stderr}");
+    let (code, stderr) = run_sub_mod_with(
+        &temp,
+        "fn f() { let _ = parse::<super::beta::rule::Item>(); }\n",
+    );
+    assert_eq!(code, Some(0), "accepts same-app turbofish path: {stderr}");
+    let (code, stderr) = run_nested_with(
+        &temp,
+        "fn f() { let _ = parse::<super::super::super::beta::rule::Item>(); }\n",
+    );
+    assert_eq!(code, Some(1), "rejects nested turbofish path: {stderr}");
+    assert!(
+        stderr.contains(BOUNDARY),
+        "rejects nested turbofish path: {stderr}"
+    );
+
     // In `alpha/sub/mod.rs`, two `super` hops name the app directory, while
     // three hops reach above `app`.
     for source in [
