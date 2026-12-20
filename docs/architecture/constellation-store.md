@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-store library as it is: the home directory's registry and its schema steps, one repository per record, the record shapes, the file tree, digests, config and receipts."
 created_date: 2026-11-25
-updated_date: 2026-12-12
+updated_date: 2026-12-20
 ---
 
 # constellation-store
@@ -61,8 +61,9 @@ this way is in the feature design docs listed on the
 
 The kit's `cw-base`, `cw-fs` (bounded reads and atomic writes) and
 `cw-sqlite` (the database, and `rusqlite` only through its re-export);
-`sha2`, `flate2`, `tar` and `toml` for digests, archives and the two TOML
-and JSON files. It holds no rule of
+`sha2`, `flate2` and `tar` for digests and archives, `toml` and
+`serde_json` for the TOML and JSON files, and `yaml_serde` for a plugin's
+manifest. It holds no rule of
 any app; the full list is the table in
 [ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
 
