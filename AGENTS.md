@@ -16,6 +16,7 @@ Read and follow the [detailed agent rules](docs/agent-rules.md), including
 architecture boundaries, testing, documentation, branching and handoff.
 Work only on authorized scope; a PR request never authorizes merging.
 Do not edit `CHANGELOG.md` during tasks.
+Never commit secrets: not in code, docs, records, commit messages or filenames.
 
 Before review, run `make ci-fast`, `make ci-lint` and `make goldens`.
 After an intended help or output change, run `make goldens UPDATE=1` and
