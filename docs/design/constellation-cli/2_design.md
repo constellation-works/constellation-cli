@@ -149,7 +149,7 @@ link = true                           # link the guide into each provider's skil
 
 **The guide skill.** The skill source lives in the CLI's repository and is compiled into the binary. `init` writes it to `skills/constellation-guide/` and links that directory into each detected provider's user skills folder, such as `~/.claude/skills/constellation-guide`. A link target that exists and is not this CLI's link is left alone and reported. Under `--root` or `CONSTELLATION_ROOT` no link is made unless `--skill-dir <dir>` names where, because a scoped run must not write outside its scope (STD-01 §R28).
 
-The skill has five parts, each within the size limits of [STD-11](../../standards/STD-11-agent-context/STD-11.md).
+The skill has six parts, each within the size limits of [STD-11](../../standards/STD-11-agent-context/STD-11.md).
 
 | File | What the agent gets from it |
 |---|---|
@@ -157,6 +157,7 @@ The skill has five parts, each within the size limits of [STD-11](../../standard
 | `references/glossary.md` | Hub, node, parent Hub, root Hub, division, tool, template, plugin, catalog |
 | `references/setup.md` | The questions to ask the user and the command each answer feeds |
 | `references/recovery.md` | What each error code means and the command that fixes it |
+| `references/recovery-tool-installs.md` | The tool install error codes and the command that fixes each |
 | `references/recovery-templates.md` | The template error codes, and the route for a registered template whose source holds credentials |
 
 ## Identity

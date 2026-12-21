@@ -40,7 +40,7 @@ Tests run flows against `constellation_core::fake` (the `test-support` feature) 
 
 ## Error codes
 
-Each unit keeps a typed `Error` with a `code()` in `snake_case` (`tool_external`, `checksum_mismatch`) and a `kind()`, translated once into `cw_base::Error`. A message names the path, the version and the command that fixes it, so most codes need no hint. A hint the message cannot carry goes in `HINTS` in `crates/constellation/src/error.rs`. The guide's `references/recovery.md` lists every code an agent meets, except the template codes in `references/recovery-templates.md`; a new code adds a row to the file that names its subject.
+Each unit keeps a typed `Error` with a `code()` in `snake_case` (`tool_external`, `checksum_mismatch`) and a `kind()`, translated once into `cw_base::Error`. A message names the path, the version and the command that fixes it, so most codes need no hint. A hint the message cannot carry goes in `HINTS` in `crates/constellation/src/error.rs`. The guide's `references/recovery.md` lists every code an agent meets, except the tool install codes in `references/recovery-tool-installs.md` and the template codes in `references/recovery-templates.md`; a new code adds a row to the file that names its subject.
 
 ## Extending `status`
 
