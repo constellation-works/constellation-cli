@@ -51,7 +51,7 @@ related_artifacts: []
 
 ## Task References
 
-- <public issue or PR reference> — <verb phrase describing the work>
+- <task ID> — <verb phrase describing the work>
 
-> Use a public issue or pull request reference followed by a verb phrase.
-> Private tracker IDs are internal; replace placeholders before publication.
+> Use task IDs in plain text, followed by a verb phrase. Replace placeholders
+> before accepting the doc.
