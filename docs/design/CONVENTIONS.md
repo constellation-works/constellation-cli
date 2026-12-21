@@ -5,7 +5,7 @@ status: Accepted
 type: design
 summary: How a feature's design docs under docs/design/ are laid out, what their frontmatter carries, and what earns a decision entry.
 created_date: 2026-09-26
-updated_date: 2026-12-17
+updated_date: 2026-12-21
 ---
 
 # Design Doc Conventions
@@ -18,8 +18,8 @@ template follows, and from STD-06.
 
 Every designed feature keeps its own folder and scaffolds `1_overview.md`,
 `2_design.md` and `4_decisions.md` from the start; `3_vision.md` is optional
-(STD-06 R2). Those four are the only top-level files: a mechanism contract
-goes under `specs/` and lookup material under `references/`. A new
+(STD-06 R2). Those four are the only permitted top-level files: a mechanism
+contract goes under `specs/` and lookup material under `references/`. A new
 `4_decisions.md` may stay empty until a decision meets the criteria below.
 
 ```
@@ -51,12 +51,11 @@ the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
 matches the filename; `created_date` stays as first written and
 `updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
 and `next` step. Run `make feature-board` after changing either field.
-Each numbered document ends with a **Task References** list. Cite completed
-work with a public issue or pull request reference (for example, `#123`),
-followed by a verb phrase describing the work. Private tracker IDs, including
-IDs in the `ORB-<number>` form, are internal and must not appear in published
-design docs. While a public reference is unavailable, keep the template
-placeholder in a draft and replace it before accepting the doc.
+Each numbered document ends with a **Task References** list. Cite task IDs in
+plain text, followed by a verb phrase describing the work (STD-06 R13). Keep
+live progress in the tracker rather than copying counts into design docs.
+While a task ID is unavailable, keep the template placeholder in a draft and
+replace it before accepting the doc.
 
 ## 3. What earns a decision entry
 
@@ -87,7 +86,6 @@ moved while the decision stands.
 
 ## 4. Links and ids
 
-Link to repository files with relative paths. In published design docs, cite
-work with public issue or pull request references and a phrase describing the
-change; do not include private tracker IDs. Use placeholders in examples and
-help text.
+Link to repository files with relative paths. Cite completed work with
+plain-text task IDs and verb phrases, and keep live task progress in the
+tracker (STD-06 R13). Use placeholders in examples.

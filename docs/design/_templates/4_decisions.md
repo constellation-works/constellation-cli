@@ -23,7 +23,7 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## <short title, noun phrase>
 
-**Recorded:** YYYY-MM · <public issue or PR reference> — <verb phrase describing the work>
+**Recorded:** YYYY-MM · <task ID> — <verb phrase describing the work>
 **Code anchors:** `crates/<crate>/src/<file>.rs::<symbol>`
 **Principles:** <CP-n or CP-a over CP-b, with the reason>
 
@@ -42,7 +42,7 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## <short title, noun phrase>
 
-**Recorded:** YYYY-MM · <public issue or PR reference> — <verb phrase describing the work>
+**Recorded:** YYYY-MM · <task ID> — <verb phrase describing the work>
 **Principles:** <CP-n or CP-a over CP-b, with the reason>
 
 ### Context
@@ -60,7 +60,7 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 ## Task References
 
-- <public issue or PR reference> — <verb phrase describing the work>
+- <task ID> — <verb phrase describing the work>
 
-> Use a public issue or pull request reference followed by a verb phrase.
-> Private tracker IDs are internal; replace placeholders before publication.
+> Use task IDs in plain text, followed by a verb phrase. Replace placeholders
+> before accepting the doc.
