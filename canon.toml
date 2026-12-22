@@ -37,3 +37,7 @@ decision = "docs/design/kit/4_decisions.md#owner-only-checks-are-no-ops-without-
 [[adopt.deviation]]
 rule = "STD-05@1 §R9"
 decision = "docs/design/kit/4_decisions.md#owner-only-checks-are-no-ops-without-unix-modes"
+
+[[adopt.deviation]]
+rule = "STD-06@7 §R13"
+decision = "docs/design/kit/4_decisions.md#design-docs-cite-public-references-not-private-tracker-ids"

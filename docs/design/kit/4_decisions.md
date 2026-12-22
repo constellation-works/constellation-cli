@@ -2,7 +2,7 @@
 title: Kit — Decisions
 owner: claude
 created_date: 2026-11-27
-updated_date: 2026-12-14
+updated_date: 2026-12-21
 last_validated: 2026-11-27
 status: Accepted
 feature: kit
@@ -255,6 +255,47 @@ the kit does not take.
 - Unix, where CI runs the template, meets both rules in full.
 - Cost: on Windows a store is as private as its parent directory's access
   list makes it, and nothing refuses a store another user can read.
+
+## Design docs cite public references, not private tracker IDs
+
+**Recorded:** 2026-12
+**Code anchors:** `scripts/check-private-task-ids.sh`; `docs/design/CONVENTIONS.md`; `docs/design/_templates/`
+**Principles:** CP-1 over convenience, because a private tracker ID in a
+published design doc is a leak; CP-8, because the exception has had to be
+restored after being removed, so the correction belongs in a recorded rule.
+
+### Context
+
+STD-06@7 §R13 asks docs to cite task ids as plain text with a verb phrase,
+in a Task References list ending each numbered doc.
+`scripts/check-private-task-ids.sh` rejects every private tracker ID in the
+`ORB-<number>` form in a tracked file outside `docs/standards/`; it runs in
+`make structure`, `make ci-fast` and CI. Guidance that tells authors to cite
+task IDs therefore produces a design doc that fails CI as soon as a template
+placeholder is filled with a real ID, exactly as the templates used to
+instruct. A later documentation validation run already re-applied §R13
+literally and removed this exception once; without a recorded deviation,
+nothing tells the next run that the private-ID gate wins here.
+
+### Decision
+
+Deviation from STD-06@7 §R13 for task-ID citation only: design docs cite
+completed work with a public issue or pull request reference (for example,
+`#123`), followed by a verb phrase describing the work, and must not include
+private tracker IDs. The rest of §R13 stands: live progress is read from the
+tracker and never copied into design docs. While a public reference is
+unavailable, the template placeholder stays in a draft and is replaced
+before the doc is accepted. `canon.toml` lists this deviation under
+`[[adopt.deviation]]`, citing STD-06@7 §R13, so a documentation validation
+run does not re-apply the plain-text task-ID rule here.
+
+### Consequences
+
+- A template filled as instructed passes `scripts/check-private-task-ids.sh`,
+  and the gate itself is unchanged: it still rejects private tracker IDs.
+- Cost: a citation in a published design doc cannot be traced to the
+  private tracker from the doc alone; provenance lives in the tracker and in
+  the public issue or pull request it cites.
 
 ## Standard rules this template does not exercise
 

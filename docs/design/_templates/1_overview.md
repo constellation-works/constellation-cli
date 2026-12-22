@@ -34,15 +34,16 @@ related_artifacts: []
 
 ## 3. At a Glance
 
-<!-- Map each concern to the file that owns it and the task that introduced it. -->
+<!-- Map each concern to the file that owns it and the public reference that
+     introduced it. -->
 
-| Concern | File | Task |
-|---------|------|------|
-| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <task ID> — <verb phrase describing the work> |
+| Concern | File | Reference |
+|---------|------|-----------|
+| <concern> | <a relative link to its code, such as `../../../crates/<crate>/src/<module>/`> | <public issue or PR reference> — <verb phrase describing the work> |
 
 ## Task References
 
-- <task ID> — <verb phrase describing the work>
+- <public issue or PR reference> — <verb phrase describing the work>
 
-> Use task IDs in plain text, followed by a verb phrase. Replace placeholders
-> before accepting the doc.
+> Use a public issue or pull request reference followed by a verb phrase.
+> Private tracker IDs are internal; replace placeholders before publication.
