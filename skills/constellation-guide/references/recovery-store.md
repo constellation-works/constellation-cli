@@ -25,11 +25,11 @@ Codes from the home directory, the registry and the store's files.
 | `store_symlink` | A home or registry path is a symbolic link, which is never followed | Replace the link with the file or directory it points to, with the user's yes |
 | `store_foreign_owner` | The home or registry belongs to another user | Show the user the error, which names the owner and this process's user |
 | `store_not_regular` | Where a regular file is required, something else is there | Show the user what the error says is there; remove or replace it with their yes |
-| `store_too_large` | A file read under a size limit (`config.toml`, a template snapshot record, or another capped read) is larger than that limit | Show the user the error, which names the file and the limit |
+| `store_too_large` | A capped private read (`config.toml`, a template snapshot record, or another private store file) is larger than its size limit | Show the user the error, which names the file and the limit |
 | `store_lock_reentrant` | This thread already holds the lock it asked for | Show the user the error |
 | `encode_error` | A record could not be encoded before anything was written | Show the user the error; nothing was written |
 | `clock_out_of_range` | A new workspace id's timestamp is out of range | Show the user the error; check the machine clock, then re-run |
-| `file_too_large` | A file is larger than its reader accepts | Show the user the error, which names the file and the limit |
+| `file_too_large` | A capped shared read (a workspace manifest or another shared file) is larger than its size limit | Show the user the error, which names the file and the limit |
 | `path_not_utf8` | A name or link target under a walked tree is not UTF-8 | Rename the entry the error names to a UTF-8 name, with the user's yes |
 | `tree_entry_refused` | A tree to write names a path that is not a plain relative path under its root, or a Git template holds an unsupported entry (a submodule, a link target that is not UTF-8, or an occupied link path) | Show the user the entry the error names |
 | `snapshot_record_invalid` | The record beside a template snapshot cannot be read | Show the user the error, which names the file |
