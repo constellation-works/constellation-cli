@@ -8,7 +8,7 @@ Codes from `tool` commands.
 |---|---|---|
 | `tool_not_manageable` | This CLI does not install the tool yet | Use the install command the error names, with the user's yes |
 | `tool_external` | Another channel installed the tool | Use the owner's command the error names; the CLI leaves it alone |
-| `tool_altered` | A managed binary no longer matches its receipt | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
+| `tool_altered` | A managed binary no longer matches its receipt, or the receipt is missing, unreadable or does not parse, so the install counts as altered | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
 | `tool_needed` | Another installed tool needs this one | Uninstall the dependent tool first, or keep this one |
 | `tool_not_installed` | `tool upgrade` named a tool that is not installed | `constellation tool install <tool>`, with the user's yes |
 | `confirm_required` | The command deletes files | Run the `--dry-run` form, show it, and add `--confirm` only with the user's yes |
@@ -20,4 +20,4 @@ Codes from `tool` commands.
 | `archive_unreadable` | The download is not a readable gzip tar archive | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
 | `archive_refused` | An archive entry would leave its directory or is not a regular file or directory; nothing of it was kept | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
 | `archive_too_large` | The archive unpacks to more than the limit; nothing of it was kept | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
-| `receipt_invalid` | A managed tool's `receipt.json` does not parse | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
+| `receipt_invalid` | No current command reports this code. A `receipt.json` that does not parse makes the install altered, reported as `tool_altered` | Follow the `tool_altered` row: `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |

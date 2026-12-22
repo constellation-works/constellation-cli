@@ -16,10 +16,10 @@ Codes from the home directory, the registry and the store's files.
 | `path_occupied` | Where `init` would write, or a `hub/node update --path` dest taken post-read (same id, different bytes) | Kept; inspect it. Another id is `id_conflict`. Pick another path with their yes |
 | `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
 | `store_wal_unavailable` | The registry exists without its `registry.db-wal` or `registry.db-shm`, or they need recovery | Run a command that writes to this store, with the same `--root`, then read again; the next write creates the missing files |
-| `store_missing` | The registry does not exist yet; nothing has been written to it | Run a writing command with the same `--root` to create the registry; confirm the home with `constellation status` |
+| `store_missing` | No current command reports this code. A registry that does not exist yet reads as empty, and a writing command creates it | Nothing to fix for this code; run a writing command with the same `--root` to create the registry, and confirm the home with `constellation status` |
 | `store_not_wal` | The registry stayed in another journal mode, not WAL | Show the user the error; the home may need to move to a local filesystem, with their yes |
 | `store_unsettled` | A newer build's migration is in the registry's write-ahead log and may not have taken effect yet | Upgrade the CLI; nothing was written |
-| `store_check_failed` | The registry failed its integrity check | Show the user the problems the error lists; do not delete `registry.db` without their yes |
+| `store_check_failed` | No current command reports this code; no command runs the registry integrity check that could raise it | Nothing to fix for this code; do not delete `registry.db` without their yes |
 | `store_migration_failed` | A registry migration step failed and was rolled back; earlier pending steps stay applied | Show the user the error, which names the step |
 | `store_sqlite_error` | The database failed in a way no other store code names | Show the user the error text |
 | `store_symlink` | A home or registry path is a symbolic link, which is never followed | Replace the link with the file or directory it points to, with the user's yes |
