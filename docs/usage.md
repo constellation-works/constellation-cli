@@ -435,8 +435,9 @@ Exit status is 0 on success, 1 when a command fails and 2 on a usage error;
 the kit maps each kind of failure to its code.
 If a file cannot be found, check the resolved home directory (`status`
 prints it) and use `--root <DIR>` to select a different one. The guide's
-`references/recovery.md` lists each error code with its fix; tool install codes
-are in `references/recovery-tool-installs.md`, and template codes are in
+`references/recovery.md` and `references/recovery-store.md` list each error
+code with its fix; tool install codes are in
+`references/recovery-tool-installs.md`, and template codes are in
 `references/recovery-templates.md`. If the CLI
 refuses a file's permissions, follow the remedy in the error. The store
 creates its own directories and files with owner-only modes on Unix. A read
