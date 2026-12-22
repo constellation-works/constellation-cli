@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-core library as it is: the apps, their flows and rules, the host and its ports, composition and the environment capture."
 created_date: 2026-11-25
-updated_date: 2026-12-19
+updated_date: 2026-12-22
 ---
 
 # constellation-core
@@ -60,8 +60,10 @@ Why it is shaped this way is in the feature design docs listed on the
 `constellation-system` (other programs, Git, random bits, release keys),
 and the kit's `cw-base` (the one error type) and `cw-app` (the chokepoint,
 the environment and the audit log). It parses no argument
-and touches no terminal; the full list is the table in
-[ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
+and touches no terminal. The complete list is in its
+[Cargo manifest](../../crates/constellation-core/Cargo.toml); the table in
+[ARCHITECTURE.md](../../ARCHITECTURE.md#crates) is the internal and kit
+dependency view.
 
 ## Entry points
 
