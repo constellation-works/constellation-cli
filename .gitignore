@@ -6,3 +6,5 @@
 /npm/binaries/
 /npm/node_modules/
 /npm/*.tgz
+# Written by scripts/pin-npm-digests.sh when the package is released.
+/npm/release-digests.json

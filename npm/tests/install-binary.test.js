@@ -17,7 +17,7 @@ const {
   TARGETS,
   install,
   installBinary,
-  parseChecksum,
+  pinnedDigest,
   releaseUrls,
   resolveTarget,
   sha256,
@@ -38,9 +38,16 @@ function scratch(t, prefix = 'constellation-npm-') {
   return root;
 }
 
-// A fetch stand-in serving one release: raw binary plus its bare-digest sidecar.
+// The digests a published package carries, for these binary contents.
+function pinned(target, contents) {
+  return { version: BINARY_VERSION, sha256: { [`constellation-${target}`]: sha256(Buffer.from(contents)) } };
+}
+
+// A fetch stand-in serving one release: the raw binary plus the unsigned
+// sidecar published beside it, and the digests pinned in the package.
 function releaseAssets(target, contents = `binary for ${target}`) {
-  const { binaryUrl, checksumUrl } = releaseUrls(REPO, BINARY_VERSION, target);
+  const { binaryUrl } = releaseUrls(REPO, BINARY_VERSION, target);
+  const checksumUrl = `${binaryUrl}.sha256`;
   const assets = new Map([
     [binaryUrl, Buffer.from(contents)],
     [checksumUrl, Buffer.from(`${sha256(Buffer.from(contents))}\n`)],
@@ -51,7 +58,7 @@ function releaseAssets(target, contents = `binary for ${target}`) {
     if (!assets.has(url)) throw Object.assign(new Error(`HTTP 404 fetching ${url}`), { statusCode: 404 });
     return assets.get(url);
   };
-  return { assets, requested, fetch, binaryUrl, checksumUrl };
+  return { assets, requested, fetch, binaryUrl, checksumUrl, digests: pinned(target, contents) };
 }
 
 test('the package version is the release tag without its v', () => {
@@ -71,37 +78,41 @@ test('unsupported platforms and architectures are refused by name', () => {
   }
 });
 
-test('release URLs name the exact tag, raw binary and sidecar', () => {
+test('release URLs name the exact tag and raw binary', () => {
   assert.deepEqual(releaseUrls(REPO, 'v0.1.0', 'x86_64-unknown-linux-gnu'), {
     asset: 'constellation-x86_64-unknown-linux-gnu',
     binaryUrl: `https://github.com/${REPO}/releases/download/v0.1.0/constellation-x86_64-unknown-linux-gnu`,
-    checksumUrl: `https://github.com/${REPO}/releases/download/v0.1.0/constellation-x86_64-unknown-linux-gnu.sha256`,
   });
   assert.equal(pkg.config.constellation.binaryRepo, REPO);
 });
 
-test('the sidecar must be one bare lowercase SHA-256', () => {
+test('a pin must be one bare lowercase SHA-256 for this asset and release', () => {
   const digest = sha256(Buffer.from('x'));
-  assert.equal(parseChecksum(`${digest}\n`, 'a'), digest);
-  assert.equal(parseChecksum(digest, 'a'), digest);
-  for (const bad of ['', 'abc', digest.toUpperCase(), `${digest}  constellation-a`, `${digest}x`, ` ${digest}`, `${digest}\n\nx`]) {
-    assert.throws(() => parseChecksum(bad, 'a'), /invalid SHA-256 sidecar for a/);
+  assert.equal(pinnedDigest({ version: 'v1.2.3', sha256: { a: digest } }, 'v1.2.3', 'a'), digest);
+  for (const bad of [undefined, null, 7, '', 'abc', digest.toUpperCase(), `${digest}x`, `${digest}\n`, [digest]]) {
+    assert.throws(() => pinnedDigest({ version: 'v1.2.3', sha256: { a: bad } }, 'v1.2.3', 'a'), /no valid pinned SHA-256 for a/);
+  }
+  for (const pins of [undefined, null, {}, { b: digest }]) {
+    assert.throws(() => pinnedDigest({ version: 'v1.2.3', sha256: pins }, 'v1.2.3', 'a'), /no valid pinned SHA-256 for a/);
+  }
+  assert.throws(() => pinnedDigest({ version: 'v1.2.3', sha256: {} }, 'v1.2.3', 'constructor'), /no valid pinned/);
+  for (const stale of [null, {}, { version: 'v1.2.2', sha256: { a: digest } }]) {
+    assert.throws(() => pinnedDigest(stale, 'v1.2.3', 'a'), /not for release v1\.2\.3/);
   }
 });
 
 test('damaged bytes fail the digest check', () => {
   const good = Buffer.from('complete');
-  const sidecar = `${sha256(good)}\n`;
-  verifyBinary('a', good, sidecar);
-  assert.throws(() => verifyBinary('a', Buffer.from('complete!'), sidecar), /SHA-256 mismatch for a/);
+  verifyBinary('a', good, sha256(good));
+  assert.throws(() => verifyBinary('a', Buffer.from('complete!'), sha256(good)), /SHA-256 mismatch for a/);
 });
 
 for (const [platform, arch, target] of PLATFORMS) {
-  test(`install fetches the exact ${target} assets and installs an executable`, async (t) => {
+  test(`install fetches the exact ${target} asset and installs an executable`, async (t) => {
     const binDir = path.join(scratch(t), 'binaries');
-    const { requested, fetch, binaryUrl, checksumUrl } = releaseAssets(target);
-    const dest = await install({ platform, arch, repo: REPO, binDir, fetch });
-    assert.deepEqual(requested, [checksumUrl, binaryUrl]);
+    const { requested, fetch, binaryUrl, digests } = releaseAssets(target);
+    const dest = await install({ platform, arch, repo: REPO, binDir, fetch, digests });
+    assert.deepEqual(requested, [binaryUrl]);
     assert.equal(dest, path.join(binDir, 'constellation'));
     assert.equal(fs.readFileSync(dest, 'utf8'), `binary for ${target}`);
     assert.equal(fs.statSync(dest).mode & 0o777, 0o755);
@@ -109,44 +120,39 @@ for (const [platform, arch, target] of PLATFORMS) {
   });
 }
 
-test('install refuses damaged bytes and keeps the previous binary', async (t) => {
+test('install refuses a replaced binary whose sidecar was forged to match, and keeps the previous one', async (t) => {
   const binDir = path.join(scratch(t), 'binaries');
   fs.mkdirSync(binDir);
   fs.writeFileSync(path.join(binDir, 'constellation'), 'previous binary');
-  const { assets, fetch, binaryUrl } = releaseAssets('x86_64-unknown-linux-gnu');
-  assets.set(binaryUrl, Buffer.from('damaged bytes'));
+  const { assets, fetch, binaryUrl, checksumUrl, digests } = releaseAssets('x86_64-unknown-linux-gnu');
+  const forged = Buffer.from('forged binary');
+  assets.set(binaryUrl, forged);
+  assets.set(checksumUrl, Buffer.from(`${sha256(forged)}\n`));
   await assert.rejects(
-    install({ platform: 'linux', arch: 'x64', repo: REPO, binDir, fetch }),
+    install({ platform: 'linux', arch: 'x64', repo: REPO, binDir, fetch, digests }),
     /SHA-256 mismatch for constellation-x86_64-unknown-linux-gnu/
   );
   assert.equal(fs.readFileSync(path.join(binDir, 'constellation'), 'utf8'), 'previous binary');
   assert.deepEqual(fs.readdirSync(binDir), ['constellation']);
 });
 
-test('install refuses a malformed sidecar before downloading the binary', async (t) => {
+test('install refuses a missing or foreign pin before any request', async (t) => {
   const binDir = path.join(scratch(t), 'binaries');
-  const { assets, requested, fetch, checksumUrl } = releaseAssets('aarch64-apple-darwin');
-  assets.set(checksumUrl, Buffer.from('not a digest\n'));
-  await assert.rejects(
-    install({ platform: 'darwin', arch: 'arm64', repo: REPO, binDir, fetch }),
-    /invalid SHA-256 sidecar/
-  );
-  assert.deepEqual(requested, [checksumUrl]);
-  assert.equal(fs.existsSync(path.join(binDir, 'constellation')), false);
+  const { requested, fetch, digests } = releaseAssets('aarch64-apple-darwin');
+  const run = (pins) => install({ platform: 'darwin', arch: 'arm64', repo: REPO, binDir, fetch, digests: pins });
+  await assert.rejects(run(pinned('x86_64-apple-darwin', 'other')), /no valid pinned SHA-256 for constellation-aarch64-apple-darwin/);
+  await assert.rejects(run({ ...digests, version: 'v0.0.1' }), /pinned digests are for v0\.0\.1/);
+  assert.deepEqual(requested, []);
+  assert.equal(fs.existsSync(binDir), false);
 });
 
 test('install reports a missing release asset with its URL', async (t) => {
   const binDir = path.join(scratch(t), 'binaries');
-  const { assets, fetch, binaryUrl, checksumUrl } = releaseAssets('x86_64-apple-darwin');
+  const { assets, fetch, binaryUrl, digests } = releaseAssets('x86_64-apple-darwin');
   assets.delete(binaryUrl);
   await assert.rejects(
-    install({ platform: 'darwin', arch: 'x64', repo: REPO, binDir, fetch }),
+    install({ platform: 'darwin', arch: 'x64', repo: REPO, binDir, fetch, digests }),
     new RegExp(`release asset constellation-x86_64-apple-darwin was not found at ${binaryUrl}`)
-  );
-  assets.delete(checksumUrl);
-  await assert.rejects(
-    install({ platform: 'darwin', arch: 'x64', repo: REPO, binDir, fetch }),
-    /release asset constellation-x86_64-apple-darwin\.sha256 was not found/
   );
   assert.equal(fs.existsSync(path.join(binDir, 'constellation')), false);
 });
@@ -194,12 +200,14 @@ test('a failed write leaves the final path absent and the previous binary intact
 // End to end: run the real postinstall entrypoint against a loopback server.
 // Only the transport (and, for retries, the backoff timers) is replaced, so the
 // production code carries no download or trust bypass.
-async function postinstall(t, { platform, arch, handler }) {
+// `digests` is the text of the packaged digests file; null leaves it out.
+async function postinstall(t, { platform, arch, handler, digests, args = [] }) {
   const root = scratch(t, 'constellation-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(path.resolve(__dirname, '../scripts/install-binary.js'), path.join(root, 'scripts/install-binary.js'));
   fs.copyFileSync(path.resolve(__dirname, '../scripts/cache-path.js'), path.join(root, 'scripts/cache-path.js'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
+  if (digests !== null) fs.writeFileSync(path.join(root, 'release-digests.json'), digests);
   const requests = [];
   const server = http.createServer((req, res) => {
     requests.push(req.url);
@@ -225,7 +233,7 @@ global.setTimeout = (fn, delay, ...args) =>
   try {
     outcome = await promisify(execFile)(
       process.execPath,
-      ['--require', path.join(root, 'transport.cjs'), path.join(root, 'scripts/install-binary.js')],
+      ['--require', path.join(root, 'transport.cjs'), path.join(root, 'scripts/install-binary.js'), ...args],
       { env, timeout: 15000 }
     );
   } catch (err) {
@@ -234,12 +242,14 @@ global.setTimeout = (fn, delay, ...args) =>
   return { root, requests, outcome, installed: path.join(root, 'binaries/constellation') };
 }
 
-function serveRelease(target, contents, { sidecar, tamper, redirect } = {}) {
+// Serves one release. `tamper` replaces the binary and, as an attacker who can
+// edit the release would, the sidecar beside it.
+function serveRelease(target, contents, { tamper, redirect } = {}) {
   const asset = `constellation-${target}`;
   const prefix = `/github.com/${REPO}/releases/download/v${pkg.version}/`;
-  const digest = sha256(Buffer.from(contents));
+  const digest = sha256(Buffer.from(tamper ?? contents));
   return (req, res) => {
-    if (req.url === `${prefix}${asset}.sha256`) return res.end(sidecar ?? `${digest}\n`);
+    if (req.url === `${prefix}${asset}.sha256`) return res.end(`${digest}\n`);
     if (req.url === `${prefix}${asset}`) {
       if (redirect) {
         res.writeHead(302, { location: 'https://release-assets.githubusercontent.com/blob/1' });
@@ -258,22 +268,24 @@ for (const [platform, arch, target] of PLATFORMS) {
     const { requests, outcome, installed } = await postinstall(t, {
       platform,
       arch,
+      digests: JSON.stringify(pinned(target, `binary for ${target}`)),
       handler: serveRelease(target, `binary for ${target}`, { redirect: true }),
     });
     assert.equal(outcome.code, undefined, outcome.stderr);
     assert.equal(fs.readFileSync(installed, 'utf8'), `binary for ${target}`);
     assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
-    assert.equal(requests.length, 3);
-    assert.match(requests[0], new RegExp(`/v${pkg.version}/constellation-${target}\\.sha256$`));
+    assert.equal(requests.length, 2);
+    assert.match(requests[0], new RegExp(`/v${pkg.version}/constellation-${target}$`));
   });
 }
 
-test('postinstall refuses damaged bytes and installs nothing', async (t) => {
+test('postinstall refuses a forged binary with a matching sidecar and installs nothing', async (t) => {
   const target = 'x86_64-unknown-linux-gnu';
   const { outcome, root, installed } = await postinstall(t, {
     platform: 'linux',
     arch: 'x64',
-    handler: serveRelease(target, 'binary', { tamper: 'binary-damaged' }),
+    digests: JSON.stringify(pinned(target, 'binary')),
+    handler: serveRelease(target, 'binary', { tamper: 'forged binary' }),
   });
   assert.equal(outcome.code, 1);
   assert.match(outcome.stderr, /SHA-256 mismatch for constellation-x86_64-unknown-linux-gnu/);
@@ -281,17 +293,51 @@ test('postinstall refuses damaged bytes and installs nothing', async (t) => {
   assert.deepEqual(fs.existsSync(path.join(root, 'binaries')) ? fs.readdirSync(path.join(root, 'binaries')) : [], []);
 });
 
+test('postinstall refuses a package without usable digests and requests nothing', async (t) => {
+  const target = 'x86_64-unknown-linux-gnu';
+  for (const [digests, message] of [
+    [null, /no pinned digests at .*release-digests\.json/],
+    ['{', /release-digests\.json is not valid JSON/],
+    ['null', /not for release/],
+    [JSON.stringify({ version: BINARY_VERSION, sha256: {} }), /no valid pinned SHA-256/],
+  ]) {
+    const { outcome, requests, root } = await postinstall(t, {
+      platform: 'linux',
+      arch: 'x64',
+      digests,
+      handler: serveRelease(target, 'binary'),
+    });
+    assert.equal(outcome.code, 1);
+    assert.match(outcome.stderr, message);
+    assert.deepEqual(requests, []);
+    assert.equal(fs.existsSync(path.join(root, 'binaries')), false);
+  }
+});
+
+test('the publish check accepts only a digest for every target', async (t) => {
+  const all = Object.fromEntries(PLATFORMS.map(([, , target]) => [`constellation-${target}`, sha256(Buffer.from(target))]));
+  const { 'constellation-aarch64-apple-darwin': dropped, ...partial } = all;
+  assert.ok(dropped);
+  const check = async (digests) =>
+    (await postinstall(t, { platform: 'linux', arch: 'x64', digests, args: ['--check-digests'], handler: (req, res) => res.end() })).outcome;
+  assert.equal((await check(JSON.stringify({ version: BINARY_VERSION, sha256: all }))).code, undefined);
+  assert.equal((await check(JSON.stringify({ version: BINARY_VERSION, sha256: partial }))).code, 1);
+  assert.equal((await check(null)).code, 1);
+  assert.equal(pkg.scripts.prepublishOnly, 'node scripts/install-binary.js --check-digests');
+});
+
 test('postinstall reports a missing release asset', async (t) => {
   const { outcome, requests, installed } = await postinstall(t, {
     platform: 'darwin',
     arch: 'arm64',
+    digests: JSON.stringify(pinned('aarch64-apple-darwin', 'binary')),
     handler: (req, res) => {
       res.writeHead(404);
       res.end('missing');
     },
   });
   assert.equal(outcome.code, 1);
-  assert.match(outcome.stderr, /release asset constellation-aarch64-apple-darwin\.sha256 was not found/);
+  assert.match(outcome.stderr, /release asset constellation-aarch64-apple-darwin was not found/);
   assert.equal(requests.length, 1, 'a permanent 404 is not retried');
   assert.equal(fs.existsSync(installed), false);
 });
@@ -300,6 +346,7 @@ test('postinstall reports an unsupported platform without a request', async (t) 
   const { outcome, requests } = await postinstall(t, {
     platform: 'win32',
     arch: 'x64',
+    digests: null,
     handler: (req, res) => res.end(),
   });
   assert.equal(outcome.code, 1);
@@ -313,6 +360,7 @@ test('postinstall retries transient failures, then installs', async (t) => {
   const { outcome, requests, installed } = await postinstall(t, {
     platform: 'linux',
     arch: 'arm64',
+    digests: JSON.stringify(pinned(target, 'binary')),
     handler: (req, res, index) => {
       if (index === 0) return res.writeHead(503).end('busy');
       if (index === 1) return req.socket.destroy();
@@ -321,7 +369,7 @@ test('postinstall retries transient failures, then installs', async (t) => {
   });
   assert.equal(outcome.code, undefined, outcome.stderr);
   assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 3);
 });
 
 test('postinstall honors the skip and local-binary overrides', async (t) => {

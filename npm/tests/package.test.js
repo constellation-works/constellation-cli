@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { childEnv } = require('./child-env.js');
@@ -48,10 +49,15 @@ test('the license file matches the repository license', () => {
   );
 });
 
-test('the packed tarball holds exactly the runtime files', (t) => {
+test('the packed tarball holds exactly the runtime files and the pinned digests', (t) => {
+  // Pack a copy: the digests exist only in a release, never in a checkout.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-pack-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.cpSync(NPM_ROOT, root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'release-digests.json'), '{}\n');
   const stdout = execFileSync(
     'npm',
-    ['pack', NPM_ROOT, '--dry-run', '--ignore-scripts', '--json', '--offline'],
+    ['pack', root, '--dry-run', '--ignore-scripts', '--json', '--offline'],
     { env: childEnv(t), encoding: 'utf8' }
   );
   const parsed = JSON.parse(stdout);
@@ -61,6 +67,14 @@ test('the packed tarball holds exactly the runtime files', (t) => {
   assert.equal(row.version, pkg.version);
   assert.deepEqual(
     row.files.map((file) => file.path).sort(),
-    ['LICENSE', 'README.md', 'bin/constellation.js', 'package.json', 'scripts/cache-path.js', 'scripts/install-binary.js']
+    [
+      'LICENSE',
+      'README.md',
+      'bin/constellation.js',
+      'package.json',
+      'release-digests.json',
+      'scripts/cache-path.js',
+      'scripts/install-binary.js',
+    ]
   );
 });

@@ -12,8 +12,31 @@ concurrency:
   group: npm-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  smoke:
+  digests:
     if: github.repository == 'constellation-works/constellation-cli' && github.event.repository.private == false && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "26.14.0", package-manager-cache: false }
+      - name: Authenticate the published binaries and pin their digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern 'constellation-*' --dir dist
+          bash scripts/pin-npm-digests.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-release-digests
+          path: npm/release-digests.json
+          if-no-files-found: error
+  smoke:
+    needs: digests
     strategy:
       fail-fast: false
       matrix:
@@ -22,15 +45,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0, persist-credentials: false }
+        with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "26.14.0", package-manager-cache: false }
-      - name: Check published assets and install the package
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: npm-release-digests, path: npm }
+      - name: Install the package from the published assets
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern 'constellation-*' --dir dist
-          bash scripts/check-release.sh
           npm test --prefix npm
           bash scripts/smoke-npm.sh
   publish:
@@ -47,5 +68,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "26.14.0", package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: npm-release-digests, path: npm }
+      # `prepublishOnly` refuses to publish without all four digests.
       - run: npm publish --access public --provenance
         working-directory: npm

@@ -1,17 +1,19 @@
 {
   "name": "@orbit-tools/constellation",
   "version": "0.1.0",
-  "description": "npm proxy for the Constellation CLI. Downloads the matching native binary from GitHub Releases on install, verifies its SHA-256 and forwards all invocations.",
+  "description": "npm proxy for the Constellation CLI. Downloads the matching native binary from GitHub Releases on install, checks it against the SHA-256 pinned in this package and forwards all invocations.",
   "bin": {
     "constellation": "bin/constellation.js"
   },
   "scripts": {
     "postinstall": "node scripts/install-binary.js",
+    "prepublishOnly": "node scripts/install-binary.js --check-digests",
     "test": "node --test tests/*.test.js"
   },
   "files": [
     "bin/",
     "scripts/",
+    "release-digests.json",
     "README.md",
     "LICENSE"
   ],

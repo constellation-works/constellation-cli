@@ -2,7 +2,7 @@
 type: guide
 summary: Prepare the public repository and release the Constellation CLI on GitHub and npm.
 created_date: 2026-12-13
-updated_date: 2026-12-17
+updated_date: 2026-12-21
 ---
 
 # Releasing the Constellation CLI
@@ -34,24 +34,35 @@ check passes.
 
 On a public tag push, [release.yml](.github/workflows/release.yml) reruns CI, builds native
 macOS and glibc Linux executables for arm64 and x64 and drives each through the packed npm wrapper.
-It verifies tag ancestry, versions and four SHA-256 sidecars, then publishes the tagged version's
+It verifies tag ancestry, versions and four SHA-256 sidecars, signs a build provenance attestation
+for the four executables, then publishes the tagged version's
 [CHANGELOG.md](CHANGELOG.md) section as the release notes. The section must exist, be non-empty
 and stay under 125,000 characters. `check-release.sh` repeats this validation in the post-tag
 release and npm workflows, alongside their tag, ancestry and artifact checks; it cannot serve as
 the pre-tag check because those checks require the tag and release artifacts.
-The sidecars detect corruption. They share the release's trust boundary and provide no independent signature.
+The sidecars detect corruption. They share the release's trust boundary and authenticate nothing.
+The attestation does: Sigstore signs it for `release.yml` at this tag and commit, and GitHub stores it
+outside the release's assets. Attestations need a public repository (or GitHub Enterprise Cloud).
 Do not move tags or replace published binaries. Correct a bad release with a new version.
 
 ## npm
 
+The npm installer trusts only the digests packaged with it, never a file from the GitHub release.
+`npm/release-digests.json` is generated for each release and ignored by Git, so a source checkout
+cannot download a binary, and `npm publish` refuses a package without all four digests.
+
 Run [npm.yml](.github/workflows/npm.yml) on the released tag with publication off first.
-It checks the downloads and installs the tarball on all four platforms.
+It downloads the release and runs [pin-npm-digests.sh](scripts/pin-npm-digests.sh), which repeats the
+release checks, requires each executable's attestation from `release.yml` at this tag and commit,
+and writes the four SHA-256 digests to `npm/release-digests.json`. It then installs the tarball with
+those digests on all four platforms.
 For example, use `gh workflow run npm.yml --ref v0.1.0 -f publish=false` for version 0.1.0.
 
 The package is `@orbit-tools/constellation`. Confirm ownership of that scope.
 If the registry requires an initial publication before configuring a trusted publisher,
 the owner can run `npm publish --access public` from `npm/` at the verified tag using interactive
-authentication after the smoke tests pass. Never republish that version.
+authentication after the smoke tests pass. First download that workflow run's digests with
+`gh run download <run-id> --name npm-release-digests --dir npm`. Never republish that version.
 
 Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for
 `constellation-works/constellation-cli`, workflow `npm.yml`, environment `npm`, immediately before
