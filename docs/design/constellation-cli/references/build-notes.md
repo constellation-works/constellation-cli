@@ -2,7 +2,7 @@
 type: design
 summary: "Where the parts of the Constellation CLI go in this repository, how to add a command or a status subject, the error-code style, goldens, and how to verify setup recovery."
 created_date: 2026-12-12
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 ---
 
 # Constellation CLI build notes
@@ -64,7 +64,7 @@ Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, 
 - **Tools not yet manageable.** Only Orbit is managed by this CLI today, so only Orbit installs. Canon, Scribe and Formation are refused with `tool_not_manageable` and their own npm command, and are reported as external once installed that way. That state describes CLI support, not whether an upstream release is signed.
 - **The test release key.** The binary trusts a test key only when built with `constellation-system`'s `test-release-key` feature, which only the binary's dev-dependency turns on.
 - **The registry in tests.** The registry stays the concrete `Store` (STD-02 R42); tests open a real one in a temporary directory instead of a fake.
-- **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. Rerunning `init` removes each entry under the managed guide directory that this build does not ship (a file dropped from a later version, a directory holding no shipped file, a link), clears that directory, writes the shipped files again and reports each removal as `removed`. The provider links into the directory are left in place. A dry run only reports the planned removals and removes nothing.
+- **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. Rerunning `init` removes each entry under the managed guide directory that this build does not ship, including one a user added (a file dropped from a later version, a directory holding no shipped file, a link). A directory holding no shipped file is one `removed` step for the whole directory, so `assets/form.md` is reported as `assets`; an extra inside a directory that holds a shipped file gets its own step (`home/init.rs:stale_skill_entries`). When anything is stale, `home/init.rs:write_skill` clears the whole directory and writes the shipped files again; otherwise it writes only the files that differ. A name that is not UTF-8 gets no step, because `tree::list` leaves it out (`port/local.rs`, the store's `tree` module), so it survives unless a clear happens, and then it is deleted with the rest. The provider links into the directory are left in place. A dry run only reports the planned removals and removes nothing.
 
 ## Recovery and source checks
 
