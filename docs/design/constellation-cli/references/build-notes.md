@@ -64,7 +64,7 @@ Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, 
 - **Tools not yet manageable.** Only Orbit is managed by this CLI today, so only Orbit installs. Canon, Scribe and Formation are refused with `tool_not_manageable` and their own npm command, and are reported as external once installed that way. That state describes CLI support, not whether an upstream release is signed.
 - **The test release key.** The binary trusts a test key only when built with `constellation-system`'s `test-release-key` feature, which only the binary's dev-dependency turns on.
 - **The registry in tests.** The registry stays the concrete `Store` (STD-02 R42); tests open a real one in a temporary directory instead of a fake.
-- **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. A file dropped from a later version of the skill is not removed from an existing home.
+- **The guide skill.** `init` writes `SKILL.md` and `references/`; the skill's `evals/` stay in the repository. Rerunning `init` removes each entry under the managed guide directory that this build does not ship (a file dropped from a later version, a directory holding no shipped file, a link), clears that directory, writes the shipped files again and reports each removal as `removed`. The provider links into the directory are left in place. A dry run only reports the planned removals and removes nothing.
 
 ## Recovery and source checks
 
