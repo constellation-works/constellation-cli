@@ -166,7 +166,7 @@ enum LockedRegularFile {
 /// # Errors
 ///
 /// `path_occupied` for a directory, link or special file;
-/// `store_too_large` past `limit`; `io_error`.
+/// `file_too_large` past `limit`; `io_error`.
 pub fn read_shared(
     path: &Path,
     limit: u64,
