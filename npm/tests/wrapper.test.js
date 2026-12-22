@@ -7,7 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
 const { promisify } = require('node:util');
+const crypto = require('node:crypto');
 const { childEnv } = require('./child-env.js');
+const { TARGETS } = require('../scripts/install-binary.js');
 
 const WRAPPER = path.resolve(__dirname, '../bin/constellation.js');
 
@@ -131,21 +133,27 @@ test('lazy download runs a verified release from a read-only package and honors 
   fs.cpSync(path.resolve(__dirname, '../bin'), path.join(pkg, 'bin'), { recursive: true });
   fs.cpSync(path.resolve(__dirname, '../scripts'), path.join(pkg, 'scripts'), { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(pkg, 'package.json'));
+  const released = '#!/bin/sh\nprintf "release:%s\\n" "$1"\n';
+  const { version } = require('../package.json');
+  const digest = crypto.createHash('sha256').update(released).digest('hex');
+  const assets = Object.values(TARGETS).map((target) => [`constellation-${target}`, digest]);
+  fs.writeFileSync(
+    path.join(pkg, 'release-digests.json'),
+    JSON.stringify({ version: `v${version}`, sha256: Object.fromEntries(assets) })
+  );
   fs.chmodSync(pkg, 0o555);
   const mock = path.join(root, 'mock.js');
   fs.writeFileSync(mock, `
     const https = require('node:https');
     const { Readable } = require('node:stream');
     const { EventEmitter } = require('node:events');
-    const crypto = require('node:crypto');
     const fs = require('node:fs');
-    const binary = Buffer.from('#!/bin/sh\\nprintf "release:%s\\\\n" "$1"\\n');
+    const binary = process.env.FORGED ? '#!/bin/sh\\necho forged\\n' : ${JSON.stringify(released)};
     https.get = (url, options, callback) => {
       fs.appendFileSync(process.env.URL_LOG, url + '\\n');
       const req = new EventEmitter(); req.setTimeout = () => req;
       process.nextTick(() => {
-        const digest = crypto.createHash('sha256').update(binary).digest('hex');
-        const response = Readable.from([url.endsWith('.sha256') ? Buffer.from(process.env.BAD_DIGEST ? '0'.repeat(64) : digest) : binary]);
+        const response = Readable.from([Buffer.from(binary)]);
         response.statusCode = 200; response.headers = {}; callback(response);
       });
       return req;
@@ -159,7 +167,7 @@ test('lazy download runs a verified release from a read-only package and honors 
       return { code: 0, ...out };
     } catch (err) { return { code: err.code, stdout: err.stdout, stderr: err.stderr }; }
   };
-  const bad = await invoke(['bad'], { BAD_DIGEST: '1' });
+  const bad = await invoke(['bad'], { FORGED: '1' });
   assert.equal(bad.code, 1);
   assert.match(bad.stderr, /SHA-256 mismatch/);
   assert.equal(bad.stdout, '');
@@ -167,11 +175,11 @@ test('lazy download runs a verified release from a read-only package and honors 
   assert.equal(good.code, 0, good.stderr);
   assert.equal(good.stdout, 'release:hello\n');
   const urls = fs.readFileSync(env.URL_LOG, 'utf8').trim().split('\n');
-  assert.equal(urls.length, 4);
-  assert.ok(urls.every((url) => url.includes(`/releases/download/v${require('../package.json').version}/`)));
+  assert.equal(urls.length, 2);
+  assert.ok(urls.every((url) => url.includes(`/releases/download/v${version}/`)));
   const again = await invoke(['again']);
   assert.equal(again.stdout, 'release:again\n');
-  assert.equal(fs.readFileSync(env.URL_LOG, 'utf8').trim().split('\n').length, 4);
+  assert.equal(fs.readFileSync(env.URL_LOG, 'utf8').trim().split('\n').length, 2);
   const local = path.join(root, 'local');
   fs.writeFileSync(local, '#!/bin/sh\necho override\n', { mode: 0o755 });
   const override = await invoke([], { CONSTELLATION_BINARY: local });

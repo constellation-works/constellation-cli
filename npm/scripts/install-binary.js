@@ -15,8 +15,13 @@ const BINARY_VERSION = `v${PKG.version}`;
 const PKG_ROOT = path.resolve(__dirname, '..');
 const BIN_DIR = path.join(PKG_ROOT, 'binaries');
 
-// Release assets are raw `constellation-<target>` executables, each with a
-// `constellation-<target>.sha256` sidecar holding the 64-hex digest.
+// The SHA-256 of every release binary, shipped inside this package. The release
+// workflow for npm writes it after checking each binary's build provenance, so
+// the trust anchor never comes from the download it authenticates. A source
+// checkout has no such file and therefore installs nothing.
+const DIGESTS_FILE = path.join(PKG_ROOT, 'release-digests.json');
+
+// Release assets are raw `constellation-<target>` executables.
 const TARGETS = Object.freeze({
   'darwin-arm64': 'aarch64-apple-darwin',
   'darwin-x64': 'x86_64-apple-darwin',
@@ -24,7 +29,6 @@ const TARGETS = Object.freeze({
   'linux-x64': 'x86_64-unknown-linux-gnu',
 });
 const MAX_BINARY_BYTES = 256 * 1024 * 1024;
-const MAX_CHECKSUM_BYTES = 1024;
 const RETRY_DELAYS_MS = [4000, 8000, 16000];
 const MAX_REDIRECTS = 5;
 const SOCKET_TIMEOUT_MS = 30000;
@@ -50,8 +54,7 @@ function resolveTarget(platform, arch) {
 
 function releaseUrls(repo, version, target) {
   const asset = `constellation-${target}`;
-  const base = `https://github.com/${repo}/releases/download/${version}`;
-  return { asset, binaryUrl: `${base}/${asset}`, checksumUrl: `${base}/${asset}.sha256` };
+  return { asset, binaryUrl: `https://github.com/${repo}/releases/download/${version}/${asset}` };
 }
 
 function fetchAttempt(url, maxBytes, redirectsLeft = MAX_REDIRECTS) {
@@ -117,21 +120,48 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-// The sidecar is the bare lowercase digest, as `install.sh` expects, and nothing else.
-function parseChecksum(text, asset) {
-  const digest = text.replace(/\n+$/, '');
-  if (!/^[0-9a-f]{64}$/.test(digest)) {
-    throw new Error(`invalid SHA-256 sidecar for ${asset}`);
+// Reads the digests packaged with this wrapper. Anything short of a readable
+// file is an error: there is no unauthenticated fallback.
+function readDigests(file = DIGESTS_FILE) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new Error(
+      `cannot authenticate the release binary: no pinned digests at ${file} (${err.code}). ` +
+        'Reinstall the published package, or set CONSTELLATION_BINARY to a local constellation binary'
+    );
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`cannot authenticate the release binary: ${file} is not valid JSON`);
+  }
+}
+
+// The pinned digest of one asset, for exactly this release.
+function pinnedDigest(digests, version, asset) {
+  if (digests?.version !== version) {
+    throw new Error(`pinned digests are for ${digests?.version}, not for release ${version}`);
+  }
+  const pins = digests.sha256;
+  const digest = pins && Object.hasOwn(pins, asset) ? pins[asset] : undefined;
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+    throw new Error(`no valid pinned SHA-256 for ${asset} in release ${version}`);
   }
   return digest;
 }
 
-function verifyBinary(asset, binary, checksumText) {
-  const expected = parseChecksum(checksumText, asset);
+function verifyBinary(asset, binary, expected) {
   const actual = sha256(binary);
   if (actual !== expected) {
-    throw new Error(`SHA-256 mismatch for ${asset}: expected ${expected}, got ${actual}`);
+    throw new Error(`SHA-256 mismatch for ${asset}: this package pins ${expected}, got ${actual}`);
   }
+}
+
+// Refuses a package that could not install on every supported platform.
+function checkDigests(digests = readDigests(), version = BINARY_VERSION) {
+  for (const target of Object.values(TARGETS)) pinnedDigest(digests, version, `constellation-${target}`);
 }
 
 // Stage the binary beside `destPath` and rename it into place so `destPath`
@@ -159,8 +189,9 @@ function describeFetchError(err, url, asset) {
   return `failed to download ${url}: ${err.message}`;
 }
 
-// Downloads, verifies and installs one platform binary. Every input is a
-// parameter so tests can drive all four platforms without a network.
+// Downloads, authenticates and installs one platform binary. Every input is a
+// parameter so tests can drive all four platforms without a network. The pin
+// is resolved before any request and checked before anything is written.
 async function install({
   platform = process.platform,
   arch = process.arch,
@@ -169,21 +200,15 @@ async function install({
   binDir = BIN_DIR,
   dirMode = 0o755,
   fetch = fetchBuffer,
+  digests,
 } = {}) {
   if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     throw new Error(`invalid release version: ${version}`);
   }
   const target = resolveTarget(platform, arch);
-  const { asset, binaryUrl, checksumUrl } = releaseUrls(repo, version, target);
+  const { asset, binaryUrl } = releaseUrls(repo, version, target);
+  const expected = pinnedDigest(digests ?? readDigests(), version, asset);
   log(`installing constellation ${version} for ${target}...`);
-
-  let checksumText;
-  try {
-    checksumText = (await fetch(checksumUrl, MAX_CHECKSUM_BYTES)).toString('utf8');
-  } catch (err) {
-    throw new Error(describeFetchError(err, checksumUrl, `${asset}.sha256`));
-  }
-  parseChecksum(checksumText, asset);
 
   let binary;
   try {
@@ -191,7 +216,7 @@ async function install({
   } catch (err) {
     throw new Error(describeFetchError(err, binaryUrl, asset));
   }
-  verifyBinary(asset, binary, checksumText);
+  verifyBinary(asset, binary, expected);
 
   fs.mkdirSync(binDir, { recursive: true, mode: dirMode });
   const destPath = path.join(binDir, 'constellation');
@@ -201,6 +226,11 @@ async function install({
 }
 
 async function main() {
+  // `prepublishOnly`: a package without usable digests must not be published.
+  if (process.argv[2] === '--check-digests') {
+    checkDigests();
+    return;
+  }
   if (process.env.CONSTELLATION_SKIP_DOWNLOAD === '1') {
     log('CONSTELLATION_SKIP_DOWNLOAD=1 set; skipping binary download.');
     return;
@@ -219,9 +249,10 @@ if (require.main === module) {
 module.exports = {
   BINARY_VERSION,
   TARGETS,
+  checkDigests,
   install,
   installBinary,
-  parseChecksum,
+  pinnedDigest,
   releaseUrls,
   resolveTarget,
   sha256,

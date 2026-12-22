@@ -6,8 +6,15 @@ for x64 or arm64.
 
 Installation downloads the matching native executable from the
 [GitHub release](https://github.com/constellation-works/constellation-cli/releases)
-and checks its SHA-256 sidecar. Both files come from GitHub. If install scripts
-are disabled, the first invocation verifies and stores the executable in a
+and checks it against the SHA-256 for that executable in `release-digests.json`,
+which ships inside this package. The digest never comes from the download, so
+replacing a release asset, or its `.sha256` file, does not get other code
+installed. A missing, malformed or mismatched digest stops the installation
+before anything is written, and there is no option to skip the check. The
+digests are recorded when the package is published, after each executable's
+signed GitHub build provenance is verified for the release tag. What you trust
+is therefore this npm package and the workflows that published it. If install
+scripts are disabled, the first invocation verifies and stores the executable in a
 version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).
 The cache must be writable by the invoking user. To use a local build instead,
