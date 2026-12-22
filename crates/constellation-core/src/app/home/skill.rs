@@ -29,6 +29,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../../../../../skills/constellation-guide/references/recovery.md"),
     ),
     (
+        "references/recovery-store.md",
+        include_str!("../../../../../skills/constellation-guide/references/recovery-store.md"),
+    ),
+    (
         "references/recovery-tool-installs.md",
         include_str!(
             "../../../../../skills/constellation-guide/references/recovery-tool-installs.md"

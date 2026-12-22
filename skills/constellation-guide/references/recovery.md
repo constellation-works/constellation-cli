@@ -10,20 +10,11 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 - [Hubs and nodes](#hubs-and-nodes)
 - [Templates](#templates)
 - [Programs the CLI runs](#programs-the-cli-runs)
+- [Command line, output and MCP](#command-line-output-and-mcp)
 
 ## Home directory and registry
 
-| Code | Meaning | Fix |
-|---|---|---|
-| `no_data_dir` | Neither `--root`, `CONSTELLATION_ROOT` nor `HOME` names a home | Pass `--root <dir>` |
-| `store_permissions` | The home directory or the registry is open to other users | `chmod 700 <home>` and `chmod 600 <home>/registry.db`, then re-run |
-| `store_locked` | Another `constellation` command holds the home directory | Wait for it to finish, then re-run |
-| `store_too_new` | The registry was written by a newer `constellation` | Upgrade the CLI; never delete the registry for this |
-| `store_corrupt` | The registry cannot be read: it is damaged or is not a database | Show the user the error; do not delete `registry.db` without their yes |
-| `store_bad_record` | One or more registry rows are invalid, so registry writes are refused. Reads still return the valid records, and `status` reports the rejected rows alongside the valid results | Show the user the error, which names the rejected row; do not delete `registry.db` without their yes |
-| `config_invalid` | `config.toml` does not parse | Show the user the line the error names; the file is theirs to fix |
-| `path_occupied` | Where `init` would write, or a `hub/node update --path` dest taken post-read (same id, different bytes) | Kept; inspect it. Another id is `id_conflict`. Pick another path with their yes |
-| `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
+Home directory, registry and store codes are in [`recovery-store.md`](recovery-store.md).
 
 ## Tool installs
 
@@ -75,13 +66,20 @@ Successful Hub or node setup marks the row `ready` with an Orbit binding. Withou
 | `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and a task prefix (both permanent), then run the command the error names. In a `--root` or `CONSTELLATION_ROOT` run it is `orbit --root '<home>/orbit' init --non-interactive --machine-name <name> --task-prefix <ABC>` (or the run's `ORBIT_ROOT`), never bare `orbit init`, which sets up the shell's registry and leaves the retry blocked; unscoped it is `orbit init ...` |
 | `orbit_name_taken` | Orbit uses the name at another path | Run the command the error names (`orbit workspace init --name <other>`, with the same `--root '<registry>'` in a scoped run, never bare) in the workspace, then re-run; the CLI adopts it |
 | `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
+| `name_required` | `init` was given no name | Pass the name, as the error shows (`<role> init <name>`) |
+| `name_unreadable` | `register` could not tell the workspace's name from its path | Pass `--name` |
 | `name_taken`, `path_registered` | Another workspace holds the name or the path | Pick another name, or `update --name` the other one |
 | `id_duplicate` | The same id sits at two existing paths: a copied directory | `register --new-id` on the copy, with the user's yes |
 | `id_conflict` | Parseable manifests disagree about a workspace id (a malformed id is `manifest_invalid`): a Hub's manifest and the directory's own `constellation.toml`, or the registry and the workspace's own file on a same-row `init` rerun (and on Hub setup and update) | Show the user both ids and decide which identity is right; nothing is rewritten until they choose. Reconcile the id in the file that is wrong. For a registry conflict, after confirming this is the intended workspace, set only its manifest id to the registry id, then re-run |
 | `manifest_differs` | A flag disagrees with the workspace's own `constellation.toml` | Drop the flag, or change the file with `update` |
 | `path_leaves_workspace` | A link inside the workspace (such as `docs`) leads out of it, so the Formation house file was not written | Show the user the link; remove or repoint it, then run the command again |
 | `target_not_empty` | `init` was pointed at a directory with content | Use `register` for an existing directory |
+| `path_relative` | A relative path has no current directory to read it against | Pass an absolute path |
+| `path_missing` | `register` was pointed at a path that is not a directory | Check the path the error names; it must exist before registering |
 | `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
+| `not_a_node` | The workspace is not a node of any Hub | Run `constellation hub list` and `node list`; use a registered node |
+| `role_differs` | The workspace exists with the other role (a Hub where a node was wanted, or the reverse) | Use the command for the role it is registered as |
+| `orbit_output_invalid` | `orbit workspace list --json` printed something that is not its workspace list | Show the user Orbit's output, then re-run the `constellation` command |
 | `dependency_unknown`, `dependency_cycle`, `hub_cycle` | A dependency or a parent Hub would be unknown or circular | Show the user the chain the error names |
 | `manifest_invalid` | A `constellation.toml` has invalid TOML, an unsupported schema or a malformed workspace id (not `cws_` followed by a 26-character ULID), including the workspace's own file on a same-row `init` rerun | Use the diagnostic's path to find the malformed field; a Hub manifest can hold several IDs. Take the replacement id from its row: `[workspace].id` from that Hub's or node's registry row, `[[node]].id` from that member's row, `[[node]].depends_on[].id` from the referenced workspace's row. Read rows with `hub list --json` or `node list --json` against the same registry as the failed command (same `--root <DIR>`, `CONSTELLATION_ROOT`, or default root). Change only the malformed field; never substitute the Hub's id for a member or dependency id. Fix any other defect too, then retry once the manifest is valid |
 | `remote_credentials` | Credentials in `--remote`, a Hub manifest's `remote`/template `source`, a node's own `constellation.toml` that `node update` writes (including the old node manifest reused when the destination has no manifest), or the recorded source of the registered template that `init` lays down (see [Legacy template source](recovery-templates.md#legacy-template-source)) | `--remote`: retry with the user's clean address. Hub entry: `node update <name> --remote <clean-address>` replaces the entry, keeping the registration; `node remove <name> --confirm` forgets it with consent — a node's record (`node show` reports `workspace_unknown`) or a nested Hub's membership — and only removal drops the node from its Hub. Workspace files stay; `register` restores the same id. Node's own file: `node update` refuses them before writing, so replace each such entry there with the user's clean address, then retry. Credentials in other entries block either change: with the manifest present, fix the rest with consent and retry; without it, the retry rebuilds from the registry, so one fix still refuses before any write — restore that file with clean addresses and retry, or escalate. Never add secrets to a new file or delete the registry. With no credential in `--remote` or the manifests, follow [Legacy template source](recovery-templates.md#legacy-template-source). Use a Git credential helper or SSH agent; never ask for secrets |
@@ -100,3 +98,20 @@ Template codes, and the route for a registered template whose source holds crede
 | `program_missing` | A program the step needs, such as `curl`, is not on `PATH` | Install it, then re-run |
 | `program_timed_out` | A program ran past its deadline and was stopped | Re-run; a download has five minutes, anything else thirty seconds |
 | `program_output_too_large` | A program printed more than the CLI reads | Show the user the error; the program is misbehaving |
+| `program_start_failed` | A program the step needs could not be started | Check the program the error names is runnable, then re-run |
+| `git_failed` | A Git call failed | Show the user the Git error the message carries; fix what it names, then re-run |
+| `interrupted` | This process was asked to stop while a program ran | Re-run the command |
+| `entropy_unavailable` | The operating system gave no random bits | Re-run; if it repeats, show the user the error |
+
+## Command line, output and MCP
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `usage_error` | The command line does not parse as typed | Read the error line and the command's `--help`, then retype |
+| `output_error` | The result could not be written | Show the user the error; check where it was being written |
+| `output_encode_error` | The result could not be encoded as JSON | Show the user the error |
+| `help_summaries` | A command's one-line help summary is empty or over the limit | Show the user the error |
+| `mcp_connection` | The MCP server's connection failed | Show the user the error; reconnect from the MCP client |
+| `mcp_runtime` | The MCP server could not be served | Show the user the error; restart `constellation mcp` from the client |
+| `mcp_tool_list` | The MCP tool list could not be built | Show the user the error; restart `constellation mcp` from the client |
+| `tool_panicked` | An MCP tool panicked while running | Show the user the error |

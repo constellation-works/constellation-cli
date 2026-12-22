@@ -17,3 +17,7 @@ Codes from `tool` commands.
 | `version_mismatch`, `archive_without_binary` | The new binary is not the version asked for, or is missing | The version in use is unchanged; report it to the tool's maintainers |
 | `release_unresolved`, `download_failed` | The release could not be found or fetched | Check the network, then re-run; `--version <v>` names a release directly |
 | `platform_unsupported` | No release is built for this machine | Install the tool by its own channel |
+| `archive_unreadable` | The download is not a readable gzip tar archive | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
+| `archive_refused` | An archive entry would leave its directory or is not a regular file or directory; nothing of it was kept | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
+| `archive_too_large` | The archive unpacks to more than the limit; nothing of it was kept | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
+| `receipt_invalid` | A managed tool's `receipt.json` does not parse | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |

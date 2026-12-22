@@ -16,6 +16,14 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 | `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
 | `template_digest_mismatch` | The tree's digest, or a registered name's, is not the one `--digest` named | Do not register it; the source is not what was shared. For a registered name whose source has moved on, `--refresh` reads it again |
 | `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template register <name> <source> --revision <commit> --refresh` with the user's yes |
+| `template_source_missing` | The named source is not a directory | Check the path the error names; register a directory that exists |
+| `template_source_relative` | A relative source has no current directory to read it against | Pass an absolute directory |
+| `template_subdir_invalid` | `--subdir` names no directory inside the source | Pass a `--subdir` inside the source |
+| `template_revision_invalid` | `--revision` is not a full commit id | Pass the full commit id |
+| `template_kind_conflict` | `--kind` disagrees with the template manifest's kind | Omit `--kind`, or pass the kind the manifest declares |
+| `template_manifest_invalid` | The source's `constellation-template.toml` is not valid | Show the user the detail the error names; the template's publisher must fix the manifest |
+| `template_builtin` | A built-in template cannot be removed | Nothing to do |
+| `template_not_found` | No registered template has that name | `constellation template list`, then use a listed name |
 
 ## Legacy template source
 
