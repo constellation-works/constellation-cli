@@ -119,7 +119,9 @@ pub(super) fn under(hub: &Path, relative: &str) -> Option<PathBuf> {
         .then(|| hub.join(path))
 }
 
-/// The generated block of `INDEX.md` for `nodes`, markers included.
+/// The generated block of `INDEX.md` for `nodes`, markers included. Each
+/// node's text goes through [`cell`], so a node fills exactly one row and no
+/// text can open or close the block.
 pub(super) fn index_block(nodes: &[ManifestNode]) -> String {
     let mut block = format!("{INDEX_BEGIN}\n");
     if nodes.is_empty() {
@@ -129,14 +131,45 @@ pub(super) fn index_block(nodes: &[ManifestNode]) -> String {
         for node in nodes {
             let place = node.path.as_ref().map_or_else(
                 || String::from("elsewhere"),
-                |path| format!("[{path}]({path})"),
+                |path| {
+                    let path = cell(path);
+                    format!("[{path}]({path})")
+                },
             );
-            let remote = node.remote.as_deref().unwrap_or("-");
-            block.push_str(&format!("| {} | {place} | {remote} |\n", node.name));
+            let remote = node
+                .remote
+                .as_deref()
+                .map_or_else(|| String::from("-"), cell);
+            let name = cell(node.name.as_str());
+            block.push_str(&format!("| {name} | {place} | {remote} |\n"));
         }
     }
     block.push_str(INDEX_END);
     block
+}
+
+/// `text` as the content of one table cell in the generated block, on one
+/// line. Table pipes, link brackets, backslashes and backquotes are
+/// backslash-escaped. `<` and `>` become `&lt;` and `&gt;`: a backslash
+/// escape would leave `<!--` in the file, and the end marker is matched as
+/// raw bytes. Control characters become spaces. `&` is left alone, since no
+/// other character a node can supply is structural.
+fn cell(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '|' | '\\' | '`' | '[' | ']' | '(' | ')' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\u{2028}' | '\u{2029}' => out.push(' '),
+            _ if ch.is_control() => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// `text` with its generated block replaced by `block`; `None` when it has
