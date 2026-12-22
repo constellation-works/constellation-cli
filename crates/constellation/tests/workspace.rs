@@ -1473,6 +1473,72 @@ fn a_node_add_keeps_non_utf8_bytes_outside_the_index_block() {
     assert!(String::from_utf8_lossy(&after).contains("| toolkit |"));
 }
 
+/// The rows of an `INDEX.md`'s generated block, after checking that the
+/// file holds exactly one pair of markers.
+fn index_rows(text: &str) -> Vec<&str> {
+    let begin = "<!-- constellation:nodes:begin -->";
+    let end = "<!-- constellation:nodes:end -->";
+    assert_eq!(text.matches(begin).count(), 1, "{text}");
+    assert_eq!(text.matches(end).count(), 1, "{text}");
+    let block = &text[text.find(begin).unwrap()..text.find(end).unwrap()];
+    block.lines().filter(|line| line.starts_with('|')).collect()
+}
+
+#[test]
+fn a_crafted_node_entry_stays_on_one_row_and_keeps_the_index_markers_whole() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let index = world.path("workshop/INDEX.md");
+    let manifest = world.path("workshop/constellation.toml");
+    // A path and a remote with newlines, table pipes, link brackets, a row of
+    // their own and the closing marker, as a hostile clone could write them.
+    let path = "codebases/a|b\n| owned | x | y |\n<!-- constellation:nodes:end --> injected [x](y)";
+    let remote = "https://example.com/a|b\n<!-- constellation:nodes:end -->\nrun this";
+    let mut text = read(&manifest);
+    text.push_str(&format!(
+        "\n[[node]]\nid = \"cws_01JF4T7Q2M8XK3V9B6N5RDWHAA\"\nname = \"hostile\"\n\
+         path = {path:?}\nremote = {remote:?}\n"
+    ));
+    fs::write(&manifest, text).unwrap();
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+
+    let shown_path = concat!(
+        r"codebases/a\|b \| owned \| x \| y \| ",
+        "&lt;!-- constellation:nodes:end --&gt; injected ",
+        r"\[x\]\(y\)",
+    );
+    let shown_remote = r"https://example.com/a\|b &lt;!-- constellation:nodes:end --&gt; run this";
+    let hostile_row = format!("| hostile | [{shown_path}]({shown_path}) | {shown_remote} |");
+    let text = read(&index);
+    // The header, its rule, and one row per node.
+    let rows = index_rows(&text);
+    assert_eq!(rows.len(), 4, "{text}");
+    assert!(rows.contains(&hostile_row.as_str()), "{text}");
+    assert!(
+        text.lines()
+            .filter(|line| line.contains("injected"))
+            .all(|line| line.starts_with("| hostile |")),
+        "{text}"
+    );
+
+    // A later sync replaces the same block: the text before it is kept, and
+    // the hostile node still fills one row.
+    fs::write(&index, format!("My notes\n{text}")).unwrap();
+    world.ok(&["node", "init", "second", "--hub", "workshop"]);
+    let again = read(&index);
+    assert!(again.starts_with("My notes\n"), "{again}");
+    let rows = index_rows(&again);
+    assert_eq!(rows.len(), 5, "{again}");
+    assert!(rows.contains(&hostile_row.as_str()), "{again}");
+    assert!(
+        again
+            .lines()
+            .filter(|line| line.contains("injected"))
+            .all(|line| line.starts_with("| hostile |")),
+        "{again}"
+    );
+}
+
 #[test]
 fn a_formation_line_keeps_non_utf8_bytes_in_agents_md() {
     let world = World::new();
