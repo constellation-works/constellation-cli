@@ -80,6 +80,32 @@ impl FakeTree {
             .collect()
     }
 
+    /// The bytes of the file at `path`, or `None`. Past `limit`, the read is
+    /// refused with `too_large`: the code of the port method that asked, so
+    /// each read reports the code its contract names.
+    fn read_capped(
+        &self,
+        path: &Path,
+        limit: u64,
+        too_large: &'static str,
+    ) -> Result<Option<Vec<u8>>, cw_base::Error> {
+        let nodes = self.nodes();
+        match nodes.get(path) {
+            None => Ok(None),
+            Some(Node::File { bytes, .. }) => {
+                if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+                    return Err(failure(
+                        cw_base::Kind::Refused,
+                        too_large,
+                        format!("{} is larger than {limit} bytes", path.display()),
+                    ));
+                }
+                Ok(Some(bytes.clone()))
+            }
+            Some(other) => Err(occupied(path, other)),
+        }
+    }
+
     fn nodes(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Node>> {
         self.nodes.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -104,21 +130,7 @@ impl FileTree for FakeTree {
     }
 
     fn read_file(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
-        let nodes = self.nodes();
-        match nodes.get(path) {
-            None => Ok(None),
-            Some(Node::File { bytes, .. }) => {
-                if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
-                    return Err(failure(
-                        cw_base::Kind::Refused,
-                        "store_too_large",
-                        format!("{} is larger than {limit} bytes", path.display()),
-                    ));
-                }
-                Ok(Some(bytes.clone()))
-            }
-            Some(other) => Err(occupied(path, other)),
-        }
+        self.read_capped(path, limit, "store_too_large")
     }
 
     fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
@@ -360,7 +372,7 @@ impl FileTree for FakeTree {
     }
 
     fn read_shared(&self, path: &Path, limit: u64) -> Result<Option<Vec<u8>>, cw_base::Error> {
-        self.read_file(path, limit)
+        self.read_capped(path, limit, "file_too_large")
     }
 
     fn write_shared(&self, path: &Path, bytes: &[u8]) -> Result<Change, cw_base::Error> {
