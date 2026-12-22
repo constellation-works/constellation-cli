@@ -17,6 +17,7 @@ use constellation_core::host::{Host, Machine};
 use constellation_core::port::{FileTree, LocalTree};
 use constellation_store::Store;
 use constellation_store::digest::{self, TreeDigest};
+use constellation_store::manifest::MANIFEST_LIMIT;
 use constellation_store::tree::{self, Change, Entry, Program, TreeFile, Walk};
 use cw_base::Clock;
 use std::fs;
@@ -2034,4 +2035,53 @@ fn path_only_hub_move_dry_run_and_non_manifest_late_arrival_refuse_without_overw
     assert_eq!(err.code(), "manifest_invalid", "stray err: {err}");
     assert_eq!(fs::read(&target_manifest).unwrap(), stray_bytes);
     assert!(stage_entries(&dest_dir).is_empty());
+}
+
+#[test]
+fn fake_tree_refuses_an_oversized_shared_read_as_file_too_large() {
+    let tree = fake::FakeTree::default();
+    let path = Path::new("/work/constellation.toml");
+    tree.put_file(path, b"0123456789", false);
+
+    let err = tree.read_shared(path, 4).unwrap_err();
+    assert_eq!(err.kind(), cw_base::Kind::Refused);
+    assert_eq!(err.code(), "file_too_large");
+    assert_eq!(
+        err.to_string(),
+        format!("{} is larger than 4 bytes", path.display())
+    );
+    assert_eq!(
+        tree.read_file(path, 4).unwrap_err().code(),
+        "store_too_large"
+    );
+    assert_eq!(
+        tree.read_shared(path, 10).unwrap(),
+        Some(b"0123456789".to_vec())
+    );
+}
+
+#[test]
+fn an_oversized_hub_manifest_on_fakes_is_refused_as_file_too_large() {
+    let world = World::new();
+    let dir = world.user_home.join("workshop");
+    let oversized = vec![b'#'; usize::try_from(MANIFEST_LIMIT).unwrap() + 1];
+    world
+        .fakes
+        .tree
+        .put_file(&dir.join("constellation.toml"), &oversized, false);
+
+    let err = hub::exec(
+        &world.runtime,
+        &World::origin(),
+        hub::Command::Register(Box::new(hub::SetupRequest {
+            name: Some("workshop".parse().unwrap()),
+            path: Some(dir.display().to_string()),
+            without_orbit: true,
+            ..Default::default()
+        })),
+    )
+    .settle()
+    .0
+    .unwrap_err();
+    assert_eq!(err.code(), "file_too_large", "got {err}");
 }
