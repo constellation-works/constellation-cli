@@ -31,5 +31,5 @@ Codes from the home directory, the registry and the store's files.
 | `clock_out_of_range` | A new workspace id's timestamp is out of range | Show the user the error; check the machine clock, then re-run |
 | `file_too_large` | A capped shared read (a workspace manifest or another shared file) is larger than its size limit | Show the user the error, which names the file and the limit |
 | `path_not_utf8` | A name or link target under a walked tree is not UTF-8 | Rename the entry the error names to a UTF-8 name, with the user's yes |
-| `tree_entry_refused` | A tree to write names a path that is not a plain relative path under its root, or a Git template holds an unsupported entry (a submodule, a link target that is not UTF-8, or an occupied link path) | Show the user the entry the error names |
+| `tree_entry_refused` | A tree to write names a path that is not a plain relative path under its root, or names one path twice. An unsupported entry in a Git template also reports this code: see `tree_entry_refused` in [`recovery-templates.md`](recovery-templates.md) | Show the user the entry the error names |
 | `snapshot_record_invalid` | The record beside a template snapshot cannot be read | Show the user the error, which names the file |
