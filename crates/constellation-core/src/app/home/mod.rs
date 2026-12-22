@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
+use crate::next::shell_quote;
 
 pub(crate) use inspect::inspect;
 
@@ -288,11 +289,12 @@ pub fn exec(runtime: &Runtime, origin: &Origin, command: Command) -> Finished<Ou
     cw_app::exec::<HomeApp>(runtime, origin, command)
 }
 
-/// The line that adds `<home>/bin` to `PATH`.
+/// The line that adds `<home>/bin` to `PATH`. The folder is quoted for a
+/// POSIX shell, so it stays literal; `$PATH` is still expanded (STD-05 R28).
 fn path_line(host: &Host) -> String {
     format!(
-        "export PATH=\"{}:$PATH\"",
-        host.machine().bin_dir().display()
+        "export PATH={}:\"$PATH\"",
+        shell_quote(&host.machine().bin_dir().display().to_string())
     )
 }
 

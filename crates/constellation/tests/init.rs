@@ -1,6 +1,7 @@
 //! `init` through the built binary: the home directory and the guide skill,
-//! a second run that changes nothing, the scope `--root` sets, and a home
-//! that cannot be written (STD-01 R5, R28, R31).
+//! a second run that changes nothing, the scope `--root` sets, a home
+//! that cannot be written (STD-01 R5, R28, R31), and the `PATH` line that
+//! `init` and `status` suggest, which POSIX `sh` keeps literal (STD-05 R28).
 #![cfg_attr(
     test,
     allow(
@@ -136,4 +137,60 @@ fn a_home_that_cannot_be_written_fails_with_a_code_and_status_still_reads() {
     let status = json(&fx.ok(&["--root", root_arg, "status", "--json"]).stdout);
     assert_eq!(status["home"]["state"], "absent");
     std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+/// The `PATH` that POSIX `sh` holds after `line` runs in the fixture. A
+/// substitution that `line` runs leaves `PWNED` behind, which fails here.
+#[cfg(unix)]
+fn path_after(fx: &Fixture, line: &str) -> String {
+    let out = fx.posix_sh(&format!("{line}\nprintf '%s' \"$PATH\""));
+    assert!(
+        out.status.success(),
+        "sh rejected `{line}`: {}",
+        support::text(&out.stderr)
+    );
+    assert!(
+        !fx.elsewhere("sh-cwd/PWNED").exists(),
+        "sh ran a substitution in `{line}`"
+    );
+    support::text(&out.stdout)
+}
+
+/// The line `status` suggests for `PATH`, from its `next` steps.
+#[cfg(unix)]
+fn status_path_line(status: &serde_json::Value) -> String {
+    status["next"]
+        .as_array()
+        .expect("next steps")
+        .iter()
+        .filter_map(|next| next["command"].as_str())
+        .find(|command| command.starts_with("export PATH="))
+        .expect("status suggests the PATH line")
+        .to_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_path_line_keeps_a_hostile_root_literal_in_posix_sh() {
+    for name in support::HOSTILE_NAMES {
+        let fx = Fixture::new();
+        let root = fx.private_folder(name).join("home");
+        let root_arg = root.to_str().unwrap();
+        let bin = root.join("bin");
+        let inherited = path_after(&fx, ":");
+
+        let status = json(&fx.ok(&["--root", root_arg, "status", "--json"]).stdout);
+        let init = json(&fx.ok(&["--root", root_arg, "init", "--json"]).stdout);
+        let lines = [
+            status_path_line(&status),
+            init["path_line"].as_str().unwrap().to_owned(),
+        ];
+        for line in lines {
+            assert_eq!(
+                path_after(&fx, &line),
+                format!("{}:{inherited}", bin.display()),
+                "{name}: `{line}`"
+            );
+        }
+    }
 }

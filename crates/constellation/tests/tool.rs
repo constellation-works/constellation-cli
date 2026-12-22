@@ -1,7 +1,9 @@
 //! The `tool` commands through the built binary, against a stand-in
 //! release server: a verified install, a tampered release refused, a tool
-//! not yet manageable, an external install left alone, and uninstall
-//! (STD-01 R5, R19, R30; STD-02 R20).
+//! not yet manageable, an external install left alone, uninstall, and the
+//! removal command a refused external install prints, which POSIX `sh`
+//! passes as one literal operand (STD-01 R5, R19, R30; STD-02 R20; STD-05
+//! R28).
 #![cfg_attr(
     test,
     allow(
@@ -17,6 +19,7 @@
 
 mod support;
 
+use support::CommandDeadline;
 use support::Fixture;
 use support::release::{present, target};
 
@@ -454,4 +457,64 @@ fn upgrade_repairs_stale_completions_after_write_failure_without_writing_in_plan
         stderr.contains("warning: skipped completions for orbit 0.62.0:"),
         "{stderr}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_external_removal_command_names_its_path_as_one_literal_operand() {
+    for name in support::HOSTILE_NAMES {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        let dir = fx.private_folder(name);
+        let external = dir.join("orbit");
+        std::fs::write(&external, "#!/bin/sh\necho 'orbit 0.58.0'\n").unwrap();
+        support::make_executable(&external);
+
+        // A stand-in `rm` first on the child's PATH records the operands
+        // it receives: their count, then each one on its own line.
+        let argv = fx.elsewhere("rm-argv/argv.txt");
+        let rm = fx.bin().join("rm");
+        std::fs::write(
+            &rm,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$#\" > '{0}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{0}'; done\n",
+                argv.display()
+            ),
+        )
+        .unwrap();
+        support::make_executable(&rm);
+
+        let path = format!("{}:{}", fx.bin().display(), dir.display());
+        let out = fx
+            .cmd(&["tool", "uninstall", "orbit", "--confirm", "--json"])
+            .env("PATH", path)
+            .output_with_deadline()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        let err = json(&out.stderr);
+        assert_eq!(err["code"], "tool_external", "{name}: {err}");
+        let message = err["error"].as_str().unwrap();
+        let (_, quoted) = message
+            .rsplit_once("run `")
+            .expect("the refusal names its command");
+        let command = quoted
+            .strip_suffix('`')
+            .expect("the command ends the refusal");
+
+        let ran = fx.posix_sh(command);
+        assert!(
+            ran.status.success(),
+            "{name}: `{command}`: {}",
+            support::text(&ran.stderr)
+        );
+        assert!(
+            !fx.elsewhere("sh-cwd/PWNED").exists(),
+            "{name}: `{command}` ran a substitution"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&argv).unwrap(),
+            format!("2\n--\n{}\n", external.display()),
+            "{name}: `{command}` did not pass the path as one operand"
+        );
+    }
 }

@@ -39,6 +39,19 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_constellation");
 /// fixture's data root.
 pub const PREFIX: &str = "CONSTELLATION";
 
+/// Root and folder names that carry what a POSIX shell would expand or
+/// split (STD-05 R28): a space, each quote, a command substitution, a
+/// backquoted command, a backslash and a parameter. A substitution that
+/// runs writes `PWNED` in the folder `Fixture::posix_sh` runs from.
+pub const HOSTILE_NAMES: [&str; 6] = [
+    "with space",
+    "it's",
+    "say \"hi\"",
+    "sub$(touch PWNED)st",
+    "tick`touch PWNED`k",
+    "back\\slash$HOME",
+];
+
 /// The kit's temporary home and data root, deleted on drop.
 pub struct Fixture {
     temp: TempRoot,
@@ -102,6 +115,37 @@ impl Fixture {
             String::from_utf8_lossy(&out.stderr)
         );
         out
+    }
+
+    /// An existing, empty folder `name` in the fixture's `elsewhere` tree,
+    /// owner-only at both levels: the binary refuses a `--root` whose
+    /// ancestor is not private (STD-05 R8).
+    pub fn private_folder(&self, name: &str) -> PathBuf {
+        let folder = self
+            .elsewhere(&format!("{name}/.keep"))
+            .parent()
+            .expect("the folder")
+            .to_path_buf();
+        make_private(folder.parent().expect("the elsewhere tree"));
+        make_private(&folder);
+        folder
+    }
+
+    /// `script` run by `/bin/sh -c` from a folder of the fixture's own, with
+    /// the kit's isolated environment. Its `PATH` is `bin` (where a test's
+    /// stand-in programs go) followed by the system's program folders.
+    pub fn posix_sh(&self, script: &str) -> Output {
+        let dir = self
+            .elsewhere("sh-cwd/.keep")
+            .parent()
+            .expect("the sh folder")
+            .to_path_buf();
+        self.command("/bin/sh")
+            .current_dir(dir)
+            .arg("-c")
+            .arg(script)
+            .output_with_deadline()
+            .expect("run /bin/sh")
     }
 }
 
@@ -238,6 +282,15 @@ pub fn make_private(path: &Path) {
     }
     #[cfg(not(unix))]
     let _ = path;
+}
+
+/// Make `path` executable for its owner and readable by all (`0755`): a
+/// stand-in program a test writes.
+#[cfg(unix)]
+pub fn make_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .expect("make the stand-in executable");
 }
 
 /// Replace the database with bytes that are not one, and drop its
