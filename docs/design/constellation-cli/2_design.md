@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -1036,6 +1036,8 @@ The core defines three traits and the outer crates implement them: a registry, a
 | Release and distribution | Checksum-only native executables: one executable per platform with a SHA-256 sidecar published on the same GitHub release, verified by the npm wrapper before install. The sidecar detects corruption and shares the release's trust boundary; unlike the separately signed Orbit archives that `tool install` verifies, it carries no signature. The details belong to the release, not here |
 
 The fourth crate needs a row in the template's dependency table and its check script. That is the template's stated procedure for a new crate, not a deviation.
+
+Where each part lives in this repository, and how to add a command or a status subject, are in the [build notes](references/build-notes.md).
 
 ## Tests
 

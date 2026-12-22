@@ -1,18 +1,13 @@
 ---
-title: "Constellation CLI build notes"
-owner: claude
-created_date: 2026-12-12
-updated_date: 2026-12-14
-status: Accepted
-feature: constellation-cli
 type: design
-doc_role: build-notes
 summary: "Where the parts of the Constellation CLI go in this repository, how to add a command or a status subject, the error-code style, goldens, and how to verify setup recovery."
+created_date: 2026-12-12
+updated_date: 2026-12-21
 ---
 
 # Constellation CLI build notes
 
-How the [design](2_design.md) maps onto this repository, for maintainers. The layer rules themselves are in [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+How the [design](../2_design.md) maps onto this repository, for maintainers. The layer rules themselves are in [ARCHITECTURE.md](../../../../ARCHITECTURE.md).
 
 ## Where things go
 
