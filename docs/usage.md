@@ -2,7 +2,7 @@
 type: guide
 summary: "How to run constellation: setting up the home directory, status, the four tools, plugin catalogs and plugins, output modes, environment variables and exit status."
 created_date: 2026-11-22
-updated_date: 2026-12-19
+updated_date: 2026-12-22
 ---
 
 # Using constellation
@@ -23,8 +23,10 @@ constellation status --json
 own `zsh`, `bash` and `fish` scripts) and the guide skill in
 `skills/constellation-guide/`. Each step reports `created`, `unchanged`,
 `replaced` (the guide and `constellation`'s completion scripts, when they
-differ from this binary's copy), `kept`
-(a file that is yours, such as an edited `config.toml`) or `skipped`. A
+differ from this binary's copy), `migrated` (the registry, when its older
+format is brought to this binary's format), `kept` (a file that is yours,
+such as an edited `config.toml`), `skipped`, or `removed` (each entry
+under the guide skill's directory that this build no longer ships). A
 second run changes nothing. `--dry-run` reports the steps and writes nothing.
 `init` never edits a shell profile: it prints the `export PATH=...` line that
 puts `bin/` on `PATH`.
