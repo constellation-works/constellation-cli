@@ -2,7 +2,7 @@
 type: guide
 summary: Detailed agent rules for changes, tests, architecture and CLI boundaries.
 created_date: 2026-12-08
-updated_date: 2026-12-18
+updated_date: 2026-12-21
 ---
 
 # Detailed agent rules
@@ -21,6 +21,18 @@ These rules are part of the [agent guide](../AGENTS.md).
 - Outside the constellation umbrella the standards are plain vendored files that `docs/standards/check.sh` only verifies.
 
 On a pull request or an `agent-main` push, the Linux CI job runs documentation, standards and private task ID policy checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary.
+
+## Security review checklist
+
+A security review of a change touching these surfaces checks each item below and refuses when it cannot be decided (fail closed). Generic `path traversal` is not a substitute for the physical checks: lexical normalization alone never decides containment.
+
+- **Physical containment and symlink resolution (STD-05 R6, R7).** Containment is decided on the canonical physical path against an allowlist of roots: canonicalize a path that exists, and for one that does not exist yet canonicalize the nearest existing ancestor and append the missing names. Resolve the whole symlink chain (a link to a link to a path outside the root escapes just as a direct link does), refuse a dangling link, and refuse a symlink in the final component of a write or create; the operation acts on the path that was checked, with no second resolution. Check every entry point that takes a path from outside the root: template sources (`template register` and refresh, local trees and Git checkouts, and `--subdir` inside the source), Hub manifest paths (`[[node]].path` and `./` `[[template]]` sources and subdirectories), scoped roots, and workspace file writes such as `formation_house`.
+- **Fail-closed cross-validation of fetched metadata (STD-05 R22, STD-02).** A fetched plugin or template manifest is data, not authority: before it is handed to an external tool, cross-check it against the declared catalog or entry claims and refuse on any mismatch — the plugin's declared namespace in its `plugin.yaml`, the supported Orbit version range, the platforms it claims, and any permissions it asks for that the catalog entry does not disclose. A fetched name that collides with a built-in or another source's entry is refused, never silently shadowing it. Unverifiable or missing fields fail closed; they are never filled in from the fetched file itself.
+- **Installer and download authentication (STD-05 R29, R23).** An installer, updater or tool download authenticates the downloaded code against a trust anchor established independently of the download, before any of that code runs (including package lifecycle scripts). Verification that fails or is unavailable stops execution; a checksum or signature fetched from the same place as the code authenticates nothing.
+- **Rendered command quoting (STD-05 R28).** A command presented for the user to run preserves untrusted values as literal arguments in the intended shell: every value interpolated into a rendered command — a source, a subdirectory, a path with spaces or shell metacharacters, a leading-dash value — is POSIX shell-quoted, or is presented separately from the command. Check suggested and refresh commands, not only commands the tool runs itself.
+- **Credentials and local state modes (STD-05 R8, R15).** Operator credentials are read where the operator keeps them and are never copied into this tool's own state: strip or refuse them before persistence to the database, the audit log, or any artifact. Local state files and directories are created owner-only (`0600`/`0700`), set explicitly at creation rather than left to the umask, and checked on every read and write.
+
+For each item, a confirmed defect needs a regression test through the real entry point; if no test covers an item a change touches, the review says so instead of treating the unchanged code as verified.
 
 ## Branching
 
