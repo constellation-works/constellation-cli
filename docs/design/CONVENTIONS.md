@@ -51,11 +51,15 @@ the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
 matches the filename; `created_date` stays as first written and
 `updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
 and `next` step. Run `make feature-board` after changing either field.
-Each numbered document ends with a **Task References** list. Cite task IDs in
-plain text, followed by a verb phrase describing the work (STD-06 R13). Keep
-live progress in the tracker rather than copying counts into design docs.
-While a task ID is unavailable, keep the template placeholder in a draft and
-replace it before accepting the doc.
+Each numbered document ends with a **Task References** list. Cite completed
+work with a public issue or pull request reference (for example, `#123`),
+followed by a verb phrase describing the work. Private tracker IDs, including
+IDs in the `ORB-<number>` form, are internal and must not appear in published
+design docs. While a public reference is unavailable, keep the template
+placeholder in a draft and replace it before accepting the doc. Keep live
+progress in the tracker rather than copying counts into design docs. This
+departs from the plain-text task-ID citation in STD-06@7 §R13; the deviation
+is recorded in [Kit — Decisions](kit/4_decisions.md#design-docs-cite-public-references-not-private-tracker-ids).
 
 ## 3. What earns a decision entry
 
@@ -86,6 +90,7 @@ moved while the decision stands.
 
 ## 4. Links and ids
 
-Link to repository files with relative paths. Cite completed work with
-plain-text task IDs and verb phrases, and keep live task progress in the
-tracker (STD-06 R13). Use placeholders in examples.
+Link to repository files with relative paths. In published design docs, cite
+work with public issue or pull request references and a phrase describing the
+change; do not include private tracker IDs. Keep live task progress in the
+tracker (STD-06 R13). Use placeholders in examples and help text.
