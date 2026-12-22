@@ -4,6 +4,7 @@ use constellation_store::contract::Tool;
 use std::path::Path;
 
 use super::recipe::Recipe;
+use crate::next::shell_quote;
 
 /// The channel an external program came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +50,9 @@ impl Owner {
         }
     }
 
-    /// The owner's own command that removes `recipe`'s tool at `path`.
+    /// The owner's own command that removes `recipe`'s tool at `path`. A
+    /// file path is one quoted operand after `--`, so a POSIX shell passes it
+    /// literally (STD-05 R28).
     #[must_use]
     pub fn remove_command(self, recipe: &Recipe, path: &Path) -> String {
         let tool = recipe.tool.name();
@@ -57,7 +60,9 @@ impl Owner {
             Self::Npm => format!("npm uninstall --global {}", recipe.package),
             Self::Homebrew => format!("brew uninstall {tool}"),
             Self::Cargo => format!("cargo uninstall {tool}"),
-            Self::Installer | Self::Other => format!("rm {}", path.display()),
+            Self::Installer | Self::Other => {
+                format!("rm -- {}", shell_quote(&path.display().to_string()))
+            }
         }
     }
 }
