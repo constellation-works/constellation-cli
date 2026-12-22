@@ -25,10 +25,16 @@ own `zsh`, `bash` and `fish` scripts) and the guide skill in
 `replaced` (the guide and `constellation`'s completion scripts, when they
 differ from this binary's copy), `migrated` (the registry, when its older
 format is brought to this binary's format), `kept` (a file that is yours,
-such as an edited `config.toml`), `skipped`, or `removed`. `init` removes
-every entry under the guide skill's directory that this build does not
-ship, including entries you added, and reports each as `removed`. A
-second run changes nothing. `--dry-run` reports the steps and writes nothing.
+such as an edited `config.toml`), `skipped`, or `removed`. On each run
+except `--dry-run`, `init` deletes every entry under the guide skill's
+directory that this build does not ship, including entries you added. A
+directory with no shipped file inside it gets one `removed` step for the
+whole directory, so `assets/form.md` is reported as `assets`. An extra
+file or link, or an extra inside a directory that holds a shipped file
+(such as `references/old.md`), gets its own step. A name that is not UTF-8
+gets no step: `init` keeps it unless it removes another entry, and then it
+clears the guide directory, which deletes that name too. A second run
+changes nothing. `--dry-run` reports the steps and writes nothing.
 `init` never edits a shell profile: it prints the `export PATH=...` line that
 puts `bin/` on `PATH`.
 
