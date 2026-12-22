@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation binary crate as it is: the command line, each command's view, and the MCP server."
 created_date: 2026-11-25
-updated_date: 2026-11-25
+updated_date: 2026-12-22
 ---
 
 # constellation
@@ -45,8 +45,10 @@ Why it is shaped this way is in the feature design docs listed on the
 
 `constellation-core`, and the kit's `cw-cli` (the terminal, the sink, error
 rendering, logging and help) and `cw-mcp` (the MCP server). It names no
-store, database or file primitive; the full list of what it may and may not
-depend on is the table in [ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
+store, database or file primitive. The complete list is in its
+[Cargo manifest](../../crates/constellation/Cargo.toml); the table in
+[ARCHITECTURE.md](../../ARCHITECTURE.md#crates) is the internal and kit
+dependency view.
 
 ## Entry points
 

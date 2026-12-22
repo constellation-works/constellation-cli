@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-system library as it is: other programs under a deadline, Git, random bits and the release signature check."
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-22
 ---
 
 # constellation-system
@@ -40,8 +40,10 @@ Why it is shaped this way is in the
 
 The kit's `cw-base`, `cw-supervise` (every child process) and `cw-git`;
 `getrandom` and `rsa`. It holds no rule of any app, parses no argument and
-touches no terminal or file; the full list is the table in
-[ARCHITECTURE.md](../../ARCHITECTURE.md#crates).
+touches no terminal or file. The complete list is in its
+[Cargo manifest](../../crates/constellation-system/Cargo.toml); the table in
+[ARCHITECTURE.md](../../ARCHITECTURE.md#crates) is the internal and kit
+dependency view.
 
 ## Entry points
 
