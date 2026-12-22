@@ -75,7 +75,7 @@ Successful Hub or node setup marks the row `ready` with an Orbit binding. Withou
 | `path_leaves_workspace` | A link inside the workspace (such as `docs`) leads out of it, so the Formation house file was not written | Show the user the link; remove or repoint it, then run the command again |
 | `target_not_empty` | `init` was pointed at a directory with content | Use `register` for an existing directory |
 | `path_relative` | A relative path has no current directory to read it against | Pass an absolute path |
-| `path_missing` | `register` was pointed at a path that is not a directory | Check the path the error names; it must exist before registering |
+| `path_missing` | `register`, or `hub update --path` or `node update --path`, was pointed at a path that is not a directory | Check the path the error names; it must exist before registering or updating |
 | `hub_required`, `not_a_hub`, `workspace_unknown` | The Hub or workspace named is not registered | Run `constellation hub list` or `node list` and use a listed name |
 | `not_a_node` | The workspace is not a node of any Hub | Run `constellation hub list` and `node list`; use a registered node |
 | `role_differs` | The workspace exists with the other role (a Hub where a node was wanted, or the reverse) | Use the command for the role it is registered as |

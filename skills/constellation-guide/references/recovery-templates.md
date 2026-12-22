@@ -13,6 +13,7 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 | `template_source_invalid` | A Git template source embeds credentials (a user name in `https`/`http`, a password in `ssh`) | Register it without them, keeping any `git+` prefix; credentials go in a Git credential helper or SSH agent. Never ask for a password, token or key |
 | `template_has_identity` | The source holds a `constellation.toml`: it is a copied workspace | Register a directory that is a template, not a workspace |
 | `template_link_escapes` | A link in the source points outside it, directly or through other links, or links loop | Show the user the link; it is refused |
+| `tree_entry_refused` | A Git template holds an unsupported entry: a submodule, a link target that is not UTF-8, or an occupied link path | Show the user the entry the error names |
 | `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
 | `template_digest_mismatch` | The tree's digest, or a registered name's, is not the one `--digest` named | Do not register it; the source is not what was shared. For a registered name whose source has moved on, `--refresh` reads it again |
 | `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template register <name> <source> --revision <commit> --refresh` with the user's yes |
