@@ -1,14 +1,31 @@
 ---
 type: guide
 summary: "How to run constellation: setting up the home directory, status, the four tools, plugin catalogs and plugins, output modes, environment variables and exit status."
+reader: a person using constellation day to day
+question: how do I set up the home directory, run each command, and set its options?
 created_date: 2026-11-22
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 ---
 
 # Using constellation
 
+This page tells a person using `constellation` day to day how to set up the
+home directory and run each command, and lists the settings each one takes.
 Run `constellation --help` for command groups and global flags, or add `--help`
 after a command for its arguments and examples.
+
+## Contents
+
+- [The home directory](#the-home-directory)
+- [Status](#status)
+- [Tools](#tools)
+- [Shell completions](#shell-completions)
+- [Hubs, nodes and templates](#hubs-nodes-and-templates)
+- [Plugins and catalogs](#plugins-and-catalogs)
+- [MCP server](#mcp-server)
+- [Configuration](#configuration)
+- [Audit log](#audit-log)
+- [Troubleshooting](#troubleshooting)
 
 ```sh
 constellation init
@@ -18,30 +35,28 @@ constellation status --json
 ## The home directory
 
 `init` creates the home directory (`--root`, else `CONSTELLATION_ROOT`, else
-`~/.constellation`): `registry.db`, `config.toml`, `bin/`, `tools/`,
-`templates/`, `catalogs/`, `staging/`, `completions/` (with `constellation`'s
-own `zsh`, `bash` and `fish` scripts) and the guide skill in
-`skills/constellation-guide/`. Each step reports `created`, `unchanged`,
-`replaced` (the guide and `constellation`'s completion scripts, when they
-differ from this binary's copy), `migrated` (the registry, when its older
-format is brought to this binary's format), `kept` (something that is left
-alone, such as an edited `config.toml`) or `skipped`. A second run changes
-nothing. `--dry-run` reports the steps and writes nothing.
+`~/.constellation`). It makes `registry.db`, `config.toml`, `bin/`, `tools/`,
+`templates/`, `catalogs/`, `staging/` and `completions/` there, with
+`constellation`'s own `zsh`, `bash` and `fish` completion scripts in the last
+one. It also writes the guide skill in `skills/constellation-guide/`.
 
-`init` deletes nothing under the guide skill's directory. A file, folder or
-link this binary does not ship, whether you added it or an older version
-wrote it, is reported `kept`; a folder with no shipped file inside it gets
-one step for the whole folder, and a name that is not UTF-8 gets none. A
-shipped guide file that differs from the binary's copy is `replaced`, after
-its previous bytes are saved as `skills/constellation-guide.saved/<file>.<sha256>`.
-The step's detail names that copy. `init` never removes saved copies. A
-shipped file is instead `kept`, with the reason, when it cannot be read
-(for one, a file open to other users or over 1 MiB), when its bytes cannot
-be saved, or when a link or a folder is in its way. `status` then keeps
-reporting that the guide differs; move the entry aside and run `init` again.
+Each step reports `created`, `unchanged`, `replaced`, `migrated`, `kept` or
+`skipped`. `replaced` covers the guide and `constellation`'s completion
+scripts when they differ from this binary's copy. `migrated` covers the
+registry when its older format is brought to this binary's format. `kept`
+means something is left alone, such as an edited `config.toml`.
 
-`init` never edits a shell profile: it prints the `export PATH=...` line that
-puts `bin/` on `PATH`.
+A second run changes nothing. `--dry-run` reports the steps and writes
+nothing. `init` never edits a shell profile: it prints the `export PATH=...`
+line that puts `bin/` on `PATH`.
+
+`init` deletes nothing under the guide skill's directory, and no step reports
+`removed`. A file, folder or link this binary does not ship is reported
+`kept`, whether you added it or an older version wrote it. A shipped guide
+file that differs from the binary's copy is `replaced` instead. Before
+replacing it, `init` saves its previous bytes as
+`skills/constellation-guide.saved/<file>.<sha256>`, and the step's detail
+names that copy. `init` never removes saved copies.
 
 The guide is linked into each agent's skills folder that exists:
 `~/.claude/skills/` (`CLAUDE_CONFIG_DIR`) and, when `~/.codex` exists
@@ -49,6 +64,17 @@ The guide is linked into each agent's skills folder that exists:
 link is left alone and reported. Under `--root` or `CONSTELLATION_ROOT` no
 link is made outside the home unless `--skill-dir <DIR>` names where, and
 `config.toml`'s `[skill] link = false` turns linking off.
+
+### Rare cases: a guide entry is kept instead
+
+A folder with no shipped file inside it gets one `kept` step for the whole
+folder, not one per entry. A name that is not UTF-8 gets no step at all.
+
+A shipped file is instead `kept`, with the reason, when it cannot be read
+(for example, a file open to other users or over 1 MiB), when its previous
+bytes cannot be saved, or when a link or a folder is in its way. `status`
+then keeps reporting that the guide differs; move the entry aside and run
+`init` again.
 
 ## Status
 
