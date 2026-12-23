@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use super::Error;
 use super::builtin::{self, Builtin, Item};
-use super::rule::{self, Values};
+use super::rule::{self, Filled, Values};
 use crate::host::Host;
 
 /// The most bytes one template file may hold.
@@ -80,12 +80,13 @@ impl Resolved {
             .collect()
     }
 
-    /// The commands to print after `init`, placeholders filled.
-    pub(crate) fn next(&self, values: &Values) -> Vec<String> {
+    /// The commands to print after `init`, placeholders filled as a POSIX
+    /// shell reads them.
+    pub(crate) fn next(&self, values: &Values) -> Vec<Filled> {
         self.manifest
             .next
             .iter()
-            .map(|command| rule::fill(command, values))
+            .map(|command| rule::fill_command(command, values))
             .collect()
     }
 }

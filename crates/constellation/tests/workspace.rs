@@ -756,6 +756,195 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
     assert!(!snapshot.exists());
 }
 
+/// Register a `kind` template as `name` whose `next` is `commands`, with a
+/// script that writes each of its arguments, NUL-terminated, to `ARGS`.
+fn register_next(world: &World, name: &str, kind: &str, commands: &[&str]) {
+    let dir = world.path(&format!("templates/{name}"));
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    // TOML literal strings: the commands are written as they are.
+    let next: Vec<_> = commands
+        .iter()
+        .map(|command| format!("'''{command}'''"))
+        .collect();
+    fs::write(
+        dir.join("constellation-template.toml"),
+        format!(
+            "schema = 1\nkind = \"{kind}\"\nsummary = \"Next\"\nnext = [{}]\n",
+            next.join(", ")
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("scripts/record.sh"),
+        "printf '%s\\0' \"$@\" > ARGS\n",
+    )
+    .unwrap();
+    world.ok(&["template", "register", name, dir.to_str().unwrap()]);
+}
+
+/// The template's own steps of a setup report, as `(command, why)`.
+fn own_steps(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["command"].as_str().unwrap().to_owned(),
+                step["why"].as_str().unwrap().to_owned(),
+            )
+        })
+        .filter(|(_, why)| why.contains("'s own setup"))
+        .collect()
+}
+
+/// Run `command` with POSIX `sh` in `dir`; the arguments its script got.
+fn sh_args(world: &World, dir: &Path, command: &str) -> Vec<String> {
+    let out = world
+        .fx
+        .command("sh")
+        .args(["-c", command])
+        .current_dir(dir)
+        .output_with_deadline()
+        .expect("run sh");
+    assert!(
+        out.status.success(),
+        "{command:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!dir.join("PWNED").exists(), "{command:?} ran a value");
+    read(&dir.join("ARGS"))
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn next_commands_keep_description_and_branch_as_literal_shell_words() {
+    let world = World::new();
+    let command =
+        "sh scripts/record.sh {{name}} {{description}} --base={{branch}} {{id}} {{hub}} end";
+    register_next(&world, "words", "hub", &[command]);
+    register_next(&world, "words-node", "node", &[command]);
+    // A Git branch holds no space; it may hold quotes, `;` and `$(...)`.
+    let branch = r#"b';$(touch${IFS}PWNED)""#;
+    // `{{branch}}` here is text, not a placeholder to fill again.
+    let description = r#"it's "a" tool; $(touch PWNED) `touch PWNED` {{branch}}"#;
+
+    let hub = world.ok(&[
+        "hub",
+        "init",
+        "gallery",
+        "--template",
+        "words",
+        "--description",
+        description,
+        "--branch",
+        branch,
+    ]);
+    let node = world.ok(&[
+        "node",
+        "init",
+        "toolkit",
+        "--hub",
+        "gallery",
+        "--template",
+        "words-node",
+        "--description",
+        description,
+        "--branch",
+        branch,
+    ]);
+    for (report, name) in [(&hub, "gallery"), (&node, "toolkit")] {
+        let steps = own_steps(report);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        let dir = PathBuf::from(report["path"].as_str().unwrap());
+        assert_eq!(
+            sh_args(&world, &dir, &steps[0].0),
+            [
+                name,
+                description,
+                &format!("--base={branch}"),
+                report["id"].as_str().unwrap(),
+                "gallery",
+                "end",
+            ]
+        );
+    }
+
+    // An absent description stays an argument of its own.
+    let bare = world.ok(&["hub", "init", "bare", "--template", "words"]);
+    let args = sh_args(&world, &world.path("bare"), &own_steps(&bare)[0].0);
+    assert_eq!(args[1], "");
+    assert_eq!(args.last().unwrap(), "end");
+}
+
+#[test]
+fn next_commands_present_apart_the_values_a_command_cannot_hold() {
+    let world = World::new();
+    // Each of these reads a single-quoted word as something else.
+    let commands = [
+        r#"sh scripts/record.sh {{name}} "{{description}}" '{{branch}}'"#,
+        "sh scripts/record.sh {{name}} # {{description}}",
+        "sh scripts/record.sh {{name}} `echo {{description}}`",
+    ];
+    register_next(&world, "quoting", "hub", &commands);
+    register_next(
+        &world,
+        "plain",
+        "hub",
+        &["sh scripts/record.sh {{description}}"],
+    );
+    let branch = "b;$(touch${IFS}PWNED)";
+
+    let report = world.ok(&[
+        "hub",
+        "init",
+        "gallery",
+        "--template",
+        "quoting",
+        "--description",
+        "a; $(touch PWNED) 'b'",
+        "--branch",
+        branch,
+    ]);
+    let steps = own_steps(&report);
+    assert_eq!(steps.len(), commands.len(), "{steps:?}");
+    for ((command, why), written) in steps.iter().zip(commands) {
+        assert_eq!(*command, written.replace("{{name}}", "gallery"));
+        assert!(
+            why.contains(r#"{{description}} is "a; $(touch PWNED) 'b'""#),
+            "{why}"
+        );
+        sh_args(&world, &world.path("gallery"), command);
+    }
+    assert!(
+        steps[0]
+            .1
+            .contains(&format!("{{{{branch}}}} is \"{branch}\"")),
+        "{}",
+        steps[0].1
+    );
+
+    // A control character is never put in a command, quoted or not.
+    let report = world.ok(&[
+        "hub",
+        "init",
+        "lines",
+        "--template",
+        "plain",
+        "--description",
+        "a\ntouch PWNED\u{1b}[2J",
+    ]);
+    let (command, why) = own_steps(&report).remove(0);
+    assert_eq!(command, "sh scripts/record.sh {{description}}");
+    assert!(
+        why.contains(r#"{{description}} is "a\ntouch PWNED\u{1b}[2J""#),
+        "{why}"
+    );
+    assert!(!why.chars().any(char::is_control), "{why:?}");
+}
+
 /// A hub asks for a node template: the stable code, and the eligible hub
 /// templates named on the error's own line, not wrapped across lines.
 #[test]

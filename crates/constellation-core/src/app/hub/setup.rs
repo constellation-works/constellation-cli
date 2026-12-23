@@ -1573,16 +1573,17 @@ fn next_steps(
 ) -> Vec<Next> {
     let mut next = Vec::new();
     if let Some(resolved) = &plan.template {
-        for command in resolved.next(&values(plan)) {
-            next.push(Next::new(
-                Rank::Workspace,
-                command,
-                format!(
-                    "{}'s own setup, run in {}",
-                    resolved.name,
-                    plan.path.display()
-                ),
-            ));
+        for filled in resolved.next(&values(plan)) {
+            let mut why = format!(
+                "{}'s own setup, run in {}",
+                resolved.name,
+                plan.path.display()
+            );
+            // Escaped, so a value stays on the line and drives no terminal.
+            for (placeholder, value) in &filled.apart {
+                why.push_str(&format!("; {placeholder} is {value:?}"));
+            }
+            next.push(Next::new(Rank::Workspace, filled.command, why));
         }
     }
     if binding == Binding::Unbound {

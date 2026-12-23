@@ -297,7 +297,10 @@ under `templates/sha256-<hex>/`, named by its digest; a Git reference is
 pinned to a full commit. `.git/` and `.orbit/` are left out and reported;
 a `constellation.toml` or a link leaving the tree is refused. Nothing in a
 template runs: its `constellation-template.toml` may list `next` commands,
-which `init` prints. Every use re-hashes the snapshot, and one that no longer
+which `init` prints. A description or branch goes into one as a literal shell
+word, so write its placeholder unquoted; where that cannot be done safely the
+placeholder stays and the step's `why` gives the value. Every use re-hashes the
+snapshot, and one that no longer
 matches its digest is refused with `template_corrupt`; `--refresh` takes a
 new snapshot.
 
