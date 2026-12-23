@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -506,7 +506,9 @@ next = ["bash scripts/init.sh {{name}} --kind cli"]
 | `{{description}}`, `{{branch}}` | The values of those flags |
 | `{{hub}}` | The Hub's name. In a Hub template, its own |
 
-Placeholders are filled only in the files `substitute` names. Without a manifest nothing is substituted. Commands under `next` are printed as next steps with the placeholders filled, and are never run. That is how a template with its own setup script, such as the Rust CLI template's `scripts/init.sh`, is used without the CLI running someone else's code.
+Placeholders are filled only in the files `substitute` names. Without a manifest nothing is substituted. A value is put in once: a placeholder it spells is left as text. Commands under `next` are printed as next steps with the placeholders filled, and are never run. That is how a template with its own setup script, such as the Rust CLI template's `scripts/init.sh`, is used without the CLI running someone else's code.
+
+A description and a branch are free text, so a `next` command takes each as a literal POSIX shell word, single-quoted when a shell would read any of it specially. Write the placeholder bare: `--description {{description}}`, not `--description "{{description}}"`. Such a value is left as its placeholder and given escaped in the step's `why` when it holds a control character, or when the command holds a quote, backslash, backtick, `$`, `#` or `<`.
 
 ### Snapshots
 

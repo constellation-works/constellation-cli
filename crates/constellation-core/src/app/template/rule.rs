@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+use crate::next::shell_quote;
+
 /// The prefix that belongs to the built-in templates.
 pub(crate) const RESERVED_PREFIX: &str = "constellation-";
 
@@ -62,6 +64,15 @@ pub(crate) struct Values {
     pub(crate) branch: String,
     /// `{{hub}}`: the Hub's name; a Hub template's own.
     pub(crate) hub: String,
+}
+
+/// A command to present, and the values it could not safely hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Filled {
+    /// The command. A placeholder whose value is in `apart` is left in it.
+    pub(crate) command: String,
+    /// Each such placeholder and its value, to present beside the command.
+    pub(crate) apart: Vec<(&'static str, String)>,
 }
 
 /// Whether `name` is reserved for a built-in template.
@@ -244,7 +255,8 @@ pub(crate) fn acts(path: &str) -> Acts {
 }
 
 /// `text` with every placeholder filled, and each line that held one
-/// trimmed at its end, so an empty value leaves no trailing space.
+/// trimmed at its end, so an empty value leaves no trailing space. A value
+/// is put in as it is: a placeholder it spells is not filled again.
 pub(crate) fn fill(text: &str, values: &Values) -> String {
     let pairs = [
         ("{{name}}", values.name.as_str()),
@@ -259,19 +271,64 @@ pub(crate) fn fill(text: &str, values: &Values) -> String {
             Some(body) => (body, "\n"),
             None => (line, ""),
         };
-        if pairs
+        let mut rest = body;
+        let mut filled = String::with_capacity(body.len());
+        let mut held = false;
+        // The leftmost placeholder of what is left of the template's line.
+        while let Some((at, placeholder, value)) = pairs
             .iter()
-            .any(|(placeholder, _)| body.contains(placeholder))
+            .filter_map(|&(placeholder, value)| {
+                rest.find(placeholder).map(|at| (at, placeholder, value))
+            })
+            .min_by_key(|&(at, ..)| at)
         {
-            let mut filled = body.to_owned();
-            for (placeholder, value) in pairs {
-                filled = filled.replace(placeholder, value);
-            }
-            out.push_str(filled.trim_end());
-        } else {
-            out.push_str(body);
+            let (before, after) = rest.split_at(at);
+            filled.push_str(before);
+            filled.push_str(value);
+            rest = &after[placeholder.len()..];
+            held = true;
         }
+        filled.push_str(rest);
+        out.push_str(if held { filled.trim_end() } else { &filled });
         out.push_str(end);
     }
     out
+}
+
+/// `command` for a user to run in a POSIX shell, each value in it one
+/// literal word or part of one (STD-05 R28).
+///
+/// `{{name}}`, `{{id}}` and `{{hub}}` are validated names and ids. A
+/// description or a branch is free text: it goes in as it is when no shell
+/// reads any of it specially, else single-quoted. It is presented apart when
+/// quoting cannot be relied on: it holds a control character, or `command`
+/// holds something under which a quoted word is not read as one (quotes, a
+/// backslash, a substitution, a comment or a here-document).
+pub(crate) fn fill_command(command: &str, values: &Values) -> Filled {
+    let takes_words = !command.contains(['\'', '"', '\\', '`', '$', '#', '<']);
+    let mut safe = values.clone();
+    let mut apart = Vec::new();
+    for (placeholder, value, slot) in [
+        (
+            "{{description}}",
+            &values.description,
+            &mut safe.description,
+        ),
+        ("{{branch}}", &values.branch, &mut safe.branch),
+    ] {
+        let quoted = shell_quote(value);
+        if quoted == *value || !command.contains(placeholder) {
+            continue;
+        }
+        if takes_words && !value.chars().any(char::is_control) {
+            *slot = quoted;
+        } else if !value.is_empty() {
+            placeholder.clone_into(slot);
+            apart.push((placeholder, value.clone()));
+        }
+    }
+    Filled {
+        command: fill(command, &safe),
+        apart,
+    }
 }
