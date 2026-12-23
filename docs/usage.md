@@ -24,17 +24,22 @@ own `zsh`, `bash` and `fish` scripts) and the guide skill in
 `skills/constellation-guide/`. Each step reports `created`, `unchanged`,
 `replaced` (the guide and `constellation`'s completion scripts, when they
 differ from this binary's copy), `migrated` (the registry, when its older
-format is brought to this binary's format), `kept` (a file that is yours,
-such as an edited `config.toml`), `skipped`, or `removed`. On each run
-except `--dry-run`, `init` deletes every entry under the guide skill's
-directory that this build does not ship, including entries you added. A
-directory with no shipped file inside it gets one `removed` step for the
-whole directory, so `assets/form.md` is reported as `assets`. An extra
-file or link, or an extra inside a directory that holds a shipped file
-(such as `references/old.md`), gets its own step. A name that is not UTF-8
-gets no step: `init` keeps it unless it removes another entry, and then it
-clears the guide directory, which deletes that name too. A second run
-changes nothing. `--dry-run` reports the steps and writes nothing.
+format is brought to this binary's format), `kept` (something that is left
+alone, such as an edited `config.toml`) or `skipped`. A second run changes
+nothing. `--dry-run` reports the steps and writes nothing.
+
+`init` deletes nothing under the guide skill's directory. A file, folder or
+link this binary does not ship, whether you added it or an older version
+wrote it, is reported `kept`; a folder with no shipped file inside it gets
+one step for the whole folder, and a name that is not UTF-8 gets none. A
+shipped guide file that differs from the binary's copy is `replaced`, after
+its previous bytes are saved as `skills/constellation-guide.saved/<file>.<sha256>`.
+The step's detail names that copy. `init` never removes saved copies. A
+shipped file is instead `kept`, with the reason, when it cannot be read
+(for one, a file open to other users or over 1 MiB), when its bytes cannot
+be saved, or when a link or a folder is in its way. `status` then keeps
+reporting that the guide differs; move the entry aside and run `init` again.
+
 `init` never edits a shell profile: it prints the `export PATH=...` line that
 puts `bin/` on `PATH`.
 

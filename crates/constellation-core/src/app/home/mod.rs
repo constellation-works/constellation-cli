@@ -138,7 +138,8 @@ pub struct Step {
     pub path: PathBuf,
     /// What it did, or would do.
     pub result: StepResult,
-    /// Why, when the result needs a reason.
+    /// Why, when the result needs a reason, or where a replaced guide
+    /// file's previous bytes are saved.
     pub detail: Option<String>,
 }
 
@@ -157,9 +158,6 @@ pub enum StepResult {
     Kept,
     /// It did not apply to this run.
     Skipped,
-    /// It was the CLI's own and this build no longer ships it, so it was
-    /// deleted.
-    Removed,
 }
 
 impl StepResult {
@@ -173,7 +171,6 @@ impl StepResult {
             Self::Migrated => "migrated",
             Self::Kept => "kept",
             Self::Skipped => "skipped",
-            Self::Removed => "removed",
         }
     }
 }

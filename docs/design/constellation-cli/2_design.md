@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -112,7 +112,8 @@ Global flags are accepted before or after the subcommand: `--root <dir>` (the ho
 ├── bin/                         one link per managed tool. The user adds this to PATH
 ├── tools/<tool>/<version>/      managed binaries, each with a receipt
 ├── templates/sha256-<digest>/   registered templates, each an unchanging snapshot
-├── skills/constellation-guide/  the guide skill. Rewritten to match the binary
+├── skills/constellation-guide/  the guide skill. Shipped files match the binary
+├── skills/constellation-guide.saved/  previous bytes of replaced guide files
 ├── catalogs/<name>/             fetched plugin catalogs. Safe to delete
 └── staging/                     temporary source fetches and setup recovery records
     └── template-files/          ownership records for partial workspace template files
@@ -129,7 +130,8 @@ partial files behind on retry.
 |---|---|---|
 | `config.toml` | The user | Left alone, even when it differs from the defaults |
 | `registry.db` | The CLI | Migrated to the binary's schema |
-| `skills/constellation-guide/` | The CLI | Replaced when it differs from the copy inside the binary |
+| `skills/constellation-guide/` | The CLI's shipped files; anything else is the user's | A shipped file that differs from the binary's copy is saved, then replaced. Nothing is deleted |
+| `skills/constellation-guide.saved/` | The user | Gains a copy before a guide file is replaced. Never pruned |
 | `bin/`, `tools/`, `templates/`, `catalogs/`, `staging/` | The CLI | Left alone |
 
 `init` never edits a shell profile. It prints the line that adds `~/.constellation/bin` to `PATH`, and `status` keeps saying so until it is there.
@@ -147,7 +149,7 @@ node_template = "constellation-node"  # used by node init unless --template says
 link = true                           # link the guide into each provider's skills folder
 ```
 
-**The guide skill.** The skill source lives in the CLI's repository and is compiled into the binary. `init` writes it to `skills/constellation-guide/` and links that directory into each detected provider's user skills folder, such as `~/.claude/skills/constellation-guide`. A link target that exists and is not this CLI's link is left alone and reported. Under `--root` or `CONSTELLATION_ROOT` no link is made unless `--skill-dir <dir>` names where, because a scoped run must not write outside its scope (STD-01 §R28).
+**The guide skill.** The skill source lives in the CLI's repository and is compiled into the binary. `init` writes it to `skills/constellation-guide/` and links that directory into each detected provider's user skills folder, such as `~/.claude/skills/constellation-guide`. A link target that exists and is not this CLI's link is left alone and reported. A refresh deletes nothing: the directory's location does not show who wrote a file in it (STD-03 §R29), so an entry the binary does not ship is reported `kept`. Before a differing shipped file is replaced, its bytes are copied to `skills/constellation-guide.saved/<file>.<sha256>`, outside the linked directory. A file that cannot be read or saved is left alone. Nothing is destroyed, so `init` takes no `--confirm`. Under `--root` or `CONSTELLATION_ROOT` no link is made unless `--skill-dir <dir>` names where, because a scoped run must not write outside its scope (STD-01 §R28).
 
 The skill has seven parts, each within the size limits of [STD-11](../../standards/STD-11-agent-context/STD-11.md).
 
