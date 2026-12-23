@@ -1,9 +1,9 @@
 //! `init`: create the home directory, or finish what an earlier run left
-//! undone. Each step checks before it acts, so a second run reports every
-//! step `unchanged` and writes nothing new.
+//! undone. Each step checks before it acts, so a second run changes nothing.
 
 use constellation_store::config::{self, CONFIG_FILE, DEFAULT_CONFIG};
 use constellation_store::contract::Config;
+use constellation_store::digest;
 use constellation_store::tree::{Change, Entry};
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,14 @@ const DIRECTORIES: &[&str] = &[
 
 /// The most bytes `config.toml` may hold.
 const CONFIG_LIMIT: u64 = 64 * 1024;
+
+/// The most bytes a changed guide file may hold and still be saved and
+/// replaced.
+const SAVE_LIMIT: u64 = 1024 * 1024;
+
+/// What the folder of saved guide files adds to the guide skill's name. It
+/// is beside the skill's folder, so no provider link reaches it.
+const SAVED_SUFFIX: &str = ".saved";
 
 /// Whether a step acts, or only says what it would do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,73 +152,152 @@ fn read_config(host: &Host, path: &Path) -> Result<Config, Error> {
 }
 
 /// The guide skill's files, each written when it differs from the copy
-/// inside the binary. Anything else under the skill's directory is a file
-/// an older binary shipped: the directory is the CLI's own, so it is
-/// cleared and written again, and each such entry is reported `removed`.
-/// Links into it from provider folders are never touched.
+/// inside the binary. Nothing under the skill's directory is deleted: an
+/// entry this build does not ship is reported `kept`, and a shipped file's
+/// differing bytes are saved before it is replaced (STD-03 R29). Links into
+/// the directory from provider folders are never touched.
 fn write_skill(host: &Host, skill_home: &Path, mode: Mode) -> Result<Vec<Step>, Error> {
-    let stale = stale_skill_entries(host, skill_home)?;
-    let mut planned = Vec::new();
-    for (name, text) in skill::FILES {
-        let path = skill_home.join(name);
-        let before = planned_file(host, &path, text.as_bytes(), StepResult::Replaced)?;
-        planned.push((path, *text, before));
-    }
-    if mode == Mode::Apply && !stale.is_empty() {
-        host.tree().remove_tree(skill_home)?;
-    }
+    let extra = extra_skill_entries(host, skill_home)?;
     let mut steps = Vec::new();
-    for (path, text, before) in planned {
-        let result = match mode {
-            Mode::Apply => {
-                if let Some(parent) = path.parent() {
-                    host.tree().ensure_dir(parent)?;
-                }
-                let written = result(host.tree().write_file(&path, text.as_bytes())?);
-                // After a clear every file is new; report what it was
-                // against the directory as found.
-                if stale.is_empty() { written } else { before }
-            }
-            Mode::Plan => before,
-        };
-        steps.push(step("skill", path, result));
+    for (name, text) in skill::FILES {
+        steps.push(write_guide_file(
+            host,
+            skill_home,
+            name,
+            text.as_bytes(),
+            mode,
+        )?);
     }
-    steps.extend(
-        stale
-            .into_iter()
-            .map(|path| step("skill", path, StepResult::Removed)),
-    );
+    steps.extend(extra.into_iter().map(|path| {
+        let mut kept = step("skill", path, StepResult::Kept);
+        kept.detail = Some(String::from(
+            "not part of this version's guide; it is left alone",
+        ));
+        kept
+    }));
     Ok(steps)
 }
 
+/// One shipped file. It is left alone when its bytes cannot be read or
+/// saved, or when something other than a file or its folders is in the way.
+fn write_guide_file(
+    host: &Host,
+    skill_home: &Path,
+    name: &str,
+    bytes: &[u8],
+    mode: Mode,
+) -> Result<Step, Error> {
+    let skills = skill_home.parent().unwrap_or(skill_home);
+    let path = skill_home.join(name);
+    let (result, detail) = if let Some(found) = obstruction(host, skills, &path)? {
+        let detail = format!("{} is in the way; it is left alone", found.display());
+        (StepResult::Kept, Some(detail))
+    } else {
+        match host.tree().read_file(&path, SAVE_LIMIT) {
+            Ok(None) => (StepResult::Created, None),
+            Ok(Some(held)) if held == bytes => (StepResult::Unchanged, None),
+            Ok(Some(held)) => {
+                let copy = skills.join(format!("{}{SAVED_SUFFIX}", skill::NAME)).join(
+                    // Named for the bytes, so no copy ever replaces another.
+                    format!("{name}.{}", digest::bytes(&held).hex()),
+                );
+                if save_copy(host, skills, &copy, &held, mode)? {
+                    let detail = format!("the previous bytes are saved in {}", copy.display());
+                    (StepResult::Replaced, Some(detail))
+                } else {
+                    let detail = format!(
+                        "its bytes cannot be saved in {}; it is left alone",
+                        copy.display()
+                    );
+                    (StepResult::Kept, Some(detail))
+                }
+            }
+            Err(err) => {
+                let detail = format!("it cannot be read, so it is left alone: {err}");
+                (StepResult::Kept, Some(detail))
+            }
+        }
+    };
+    if mode == Mode::Apply && matches!(result, StepResult::Created | StepResult::Replaced) {
+        if let Some(parent) = path.parent() {
+            host.tree().ensure_dir(parent)?;
+        }
+        host.tree().write_file(&path, bytes)?;
+    }
+    let mut written = step("skill", path, result);
+    written.detail = detail;
+    Ok(written)
+}
+
+/// Save `held` at `copy`, or say that it can be saved. `false` when
+/// something else is there.
+fn save_copy(
+    host: &Host,
+    skills: &Path,
+    copy: &Path,
+    held: &[u8],
+    mode: Mode,
+) -> Result<bool, Error> {
+    if obstruction(host, skills, copy)?.is_some() {
+        return Ok(false);
+    }
+    let saved = match mode {
+        Mode::Apply => {
+            if let Some(parent) = copy.parent() {
+                host.tree().ensure_dir(parent)?;
+            }
+            result(host.tree().create_file(copy, held)?)
+        }
+        Mode::Plan => planned_file(host, copy, held, StepResult::Kept)?,
+    };
+    Ok(saved != StepResult::Kept)
+}
+
+/// The first entry below `root` on the way to `path` that keeps a file from
+/// being written there: a folder that is not a directory, or a last entry
+/// that is not a regular file. A link is never followed.
+fn obstruction(host: &Host, root: &Path, path: &Path) -> Result<Option<PathBuf>, Error> {
+    let mut chain: Vec<&Path> = path.ancestors().take_while(|at| *at != root).collect();
+    chain.reverse();
+    for at in chain {
+        let fits = match host.tree().entry(at)? {
+            Entry::Missing => return Ok(None),
+            Entry::Dir => at != path,
+            Entry::File { .. } => at == path,
+            Entry::Link { .. } | Entry::Other => false,
+        };
+        if !fits {
+            return Ok(Some(at.to_path_buf()));
+        }
+    }
+    Ok(None)
+}
+
 /// Every entry under the skill's directory that this build does not ship:
-/// a file of another name, a directory holding no shipped file, a link.
-fn stale_skill_entries(host: &Host, skill_home: &Path) -> Result<Vec<PathBuf>, Error> {
+/// the user's own, or a file an older build wrote. A directory holding no
+/// shipped file is one entry, and a name that is not UTF-8 is not listed.
+fn extra_skill_entries(host: &Host, skill_home: &Path) -> Result<Vec<PathBuf>, Error> {
     let shipped: Vec<PathBuf> = skill::FILES
         .iter()
         .map(|(name, _text)| skill_home.join(name))
         .collect();
-    let mut stale = Vec::new();
+    let mut extra = Vec::new();
     let mut pending = vec![skill_home.to_path_buf()];
     while let Some(dir) = pending.pop() {
         for name in host.tree().list(&dir)? {
             let path = dir.join(name);
-            let is_shipped = shipped.contains(&path);
-            let holds_shipped = shipped
-                .iter()
-                .any(|file| file != &path && file.starts_with(&path));
-            match host.tree().entry(&path)? {
-                Entry::Dir if holds_shipped => pending.push(path),
-                Entry::File { .. } if is_shipped => {}
-                Entry::Missing => {}
-                Entry::Dir | Entry::File { .. } | Entry::Link { .. } | Entry::Other => {
-                    stale.push(path);
-                }
+            if shipped.contains(&path) {
+                continue;
+            }
+            if !shipped.iter().any(|file| file.starts_with(&path)) {
+                extra.push(path);
+            } else if host.tree().entry(&path)? == Entry::Dir {
+                pending.push(path);
             }
         }
     }
-    stale.sort();
-    Ok(stale)
+    extra.sort();
+    Ok(extra)
 }
 
 /// The links to the guide skill: in `--skill-dir`, and in each detected

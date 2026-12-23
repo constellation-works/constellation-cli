@@ -133,7 +133,7 @@ fn init_keeps_a_config_the_user_changed_and_restores_a_changed_skill() {
 }
 
 #[test]
-fn init_removes_skill_files_this_build_no_longer_ships_and_keeps_the_links() {
+fn init_keeps_skill_entries_this_build_does_not_ship_and_the_links() {
     let claude = PathBuf::from("/fake/claude");
     let world = World::with_machine(|machine| machine.with_dir(&CLAUDE_CONFIG_DIR, &claude));
     world
@@ -146,52 +146,43 @@ fn init_removes_skill_files_this_build_no_longer_ships_and_keeps_the_links() {
     let old_asset = guide.join("assets/form.md");
     world.fakes.tree.put_file(&old_reference, b"old", false);
     world.fakes.tree.put_file(&old_asset, b"old", false);
-
-    let plan = init(&world, None, true);
-    assert_eq!(result_of(&plan, &old_reference), StepResult::Removed);
-    assert!(
-        world.fakes.tree.file(&old_reference).is_some(),
-        "a dry run removed a file"
-    );
-
     let tree = world.fakes.tree.describe();
-    let report = init(&world, None, false);
-    assert_eq!(result_of(&report, &old_reference), StepResult::Removed);
-    assert_eq!(
-        result_of(&report, &guide.join("assets")),
-        StepResult::Removed
-    );
-    assert_eq!(
-        result_of(&report, &guide.join("SKILL.md")),
-        StepResult::Unchanged
-    );
-    let after = world.fakes.tree.describe();
-    assert!(
-        !after
-            .keys()
-            .any(|path| path.starts_with(guide.join("assets")))
-    );
-    assert!(!after.contains_key(&old_reference));
-    let link = claude.join("skills/constellation-guide");
-    assert_eq!(
-        after.get(&link),
-        tree.get(&link),
-        "the provider link changed"
-    );
-    for (name, text) in skill::FILES {
-        assert_eq!(
-            world.fakes.tree.file(&guide.join(name)).unwrap(),
-            text.as_bytes()
-        );
-    }
 
-    let again = init(&world, None, false);
-    assert!(
-        again
-            .steps
-            .iter()
-            .all(|step| step.result != StepResult::Removed)
-    );
+    for dry_run in [true, false] {
+        let report = init(&world, None, dry_run);
+        assert_eq!(result_of(&report, &old_reference), StepResult::Kept);
+        assert_eq!(result_of(&report, &guide.join("assets")), StepResult::Kept);
+        assert_eq!(
+            result_of(&report, &guide.join("SKILL.md")),
+            StepResult::Unchanged
+        );
+        assert_eq!(world.fakes.tree.describe(), tree, "dry_run = {dry_run}");
+    }
+}
+
+#[test]
+fn init_leaves_a_guide_file_alone_when_its_bytes_cannot_be_saved() {
+    let world = World::new();
+    init(&world, None, false);
+    let skill_md = world.home.join("skills/constellation-guide/SKILL.md");
+    world.fakes.tree.put_file(&skill_md, b"edited", false);
+    let saved = world.home.join("skills/constellation-guide.saved");
+    world.fakes.tree.put_file(&saved, b"not a folder", false);
+    let large = world
+        .home
+        .join("skills/constellation-guide/references/setup.md");
+    world
+        .fakes
+        .tree
+        .put_file(&large, &vec![b'x'; 2 * 1024 * 1024], false);
+    let tree = world.fakes.tree.describe();
+
+    for dry_run in [true, false] {
+        let report = init(&world, None, dry_run);
+        assert_eq!(result_of(&report, &skill_md), StepResult::Kept);
+        assert_eq!(result_of(&report, &large), StepResult::Kept);
+        assert_eq!(world.fakes.tree.describe(), tree, "dry_run = {dry_run}");
+    }
 }
 
 #[test]

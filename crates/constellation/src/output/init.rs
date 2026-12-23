@@ -38,10 +38,10 @@ pub(crate) struct StepPayload {
     pub(crate) step: &'static str,
     /// Where.
     pub(crate) path: String,
-    /// `created`, `unchanged`, `replaced`, `migrated`, `kept`, `skipped` or
-    /// `removed`.
+    /// `created`, `unchanged`, `replaced`, `migrated`, `kept` or `skipped`.
     pub(crate) result: &'static str,
-    /// Why, for a step kept or skipped; `null` otherwise.
+    /// Why, for a step kept or skipped, and where the previous bytes of a
+    /// replaced guide file are saved; `null` otherwise.
     pub(crate) detail: Option<String>,
 }
 

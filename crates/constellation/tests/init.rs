@@ -194,3 +194,94 @@ fn the_path_line_keeps_a_hostile_root_literal_in_posix_sh() {
         }
     }
 }
+
+/// The `result` of the step for `path` in an `init --json` report.
+fn result_at<'a>(report: &'a serde_json::Value, path: &Path) -> &'a str {
+    report["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .find(|step| step["path"].as_str() == path.to_str())
+        .unwrap_or_else(|| panic!("no step for {}: {report}", path.display()))["result"]
+        .as_str()
+        .expect("result")
+}
+
+/// The bytes of every file directly in `dir`; none when it is missing.
+fn files_in(dir: &Path) -> Vec<Vec<u8>> {
+    std::fs::read_dir(dir).map_or_else(
+        |_missing| Vec::new(),
+        |entries| {
+            entries
+                .map(|entry| std::fs::read(entry.expect("entry").path()).expect("read"))
+                .collect()
+        },
+    )
+}
+
+#[test]
+fn a_repeat_init_keeps_added_guide_files_and_saves_an_edited_one() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let init = ["--root", root_arg, "init", "--json"];
+    let plan = ["--root", root_arg, "init", "--dry-run", "--json"];
+    fx.ok(&init);
+
+    let guide = root.join("skills/constellation-guide");
+    let saved = root.join("skills/constellation-guide.saved");
+    let extra = guide.join("mine");
+    let notes = extra.join("notes.md");
+    std::fs::create_dir(&extra).unwrap();
+    std::fs::write(&notes, "only copy of my notes").unwrap();
+    let skill = guide.join("SKILL.md");
+    let shipped = std::fs::read(&skill).unwrap();
+    std::fs::write(&skill, "my own words").unwrap();
+
+    let planned = json(&fx.ok(&plan).stdout);
+    assert_eq!(result_at(&planned, &extra), "kept");
+    assert_eq!(result_at(&planned, &skill), "replaced");
+    assert_eq!(std::fs::read(&notes).unwrap(), b"only copy of my notes");
+    assert_eq!(std::fs::read(&skill).unwrap(), b"my own words");
+    assert!(!present(&saved), "a dry run saved a copy");
+
+    let applied = json(&fx.ok(&init).stdout);
+    assert_eq!(result_at(&applied, &extra), "kept");
+    assert_eq!(result_at(&applied, &skill), "replaced");
+    assert_eq!(std::fs::read(&notes).unwrap(), b"only copy of my notes");
+    assert_eq!(std::fs::read(&skill).unwrap(), shipped);
+    assert_eq!(files_in(&saved), [b"my own words".to_vec()]);
+
+    let again = json(&fx.ok(&init).stdout);
+    assert_eq!(result_at(&again, &extra), "kept");
+    assert_eq!(result_at(&again, &skill), "unchanged");
+    assert_eq!(files_in(&saved), [b"my own words".to_vec()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repeat_init_leaves_a_guide_path_it_cannot_safely_replace() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let init = ["--root", root_arg, "init", "--json"];
+    fx.ok(&init);
+
+    let guide = root.join("skills/constellation-guide");
+    let open = guide.join("SKILL.md");
+    std::fs::write(&open, "shared with others").unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let linked = guide.join("references/setup.md");
+    let target = fx.elsewhere("mine/setup.md");
+    std::fs::write(&target, "my setup").unwrap();
+    std::fs::remove_file(&linked).unwrap();
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+
+    let applied = json(&fx.ok(&init).stdout);
+    assert_eq!(result_at(&applied, &open), "kept");
+    assert_eq!(result_at(&applied, &linked), "kept");
+    assert_eq!(std::fs::read(&open).unwrap(), b"shared with others");
+    assert_eq!(std::fs::read_link(&linked).unwrap(), target);
+    assert_eq!(std::fs::read(&target).unwrap(), b"my setup");
+}
