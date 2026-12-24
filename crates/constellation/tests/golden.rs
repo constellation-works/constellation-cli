@@ -25,23 +25,40 @@ use std::fs;
 
 use support::Fixture;
 
-/// Output on a fresh data directory named relative to the fixture, so the
-/// path in the output is the same on every machine.
+/// Output on a data directory that exists on no machine, named by a fixed
+/// absolute path, so the goldens hold the same bytes everywhere. These
+/// commands only read.
 const STATUS_OUTPUT: &[(&str, &[&str])] = &[
-    ("status.plain.txt", &["--root", "data", "status"]),
+    (
+        "status.plain.txt",
+        &["--root", "/nonexistent/data", "status"],
+    ),
     (
         "status.table.txt",
-        &["--root", "data", "status", "--format", "table"],
+        &["--root", "/nonexistent/data", "status", "--format", "table"],
     ),
-    ("status.json", &["--root", "data", "status", "--json"]),
-    ("tool-list.plain.txt", &["--root", "data", "tool", "list"]),
+    (
+        "status.json",
+        &["--root", "/nonexistent/data", "status", "--json"],
+    ),
+    (
+        "tool-list.plain.txt",
+        &["--root", "/nonexistent/data", "tool", "list"],
+    ),
     (
         "tool-list.table.txt",
-        &["--root", "data", "tool", "list", "--format", "table"],
+        &[
+            "--root",
+            "/nonexistent/data",
+            "tool",
+            "list",
+            "--format",
+            "table",
+        ],
     ),
     (
         "tool-list.json",
-        &["--root", "data", "tool", "list", "--json"],
+        &["--root", "/nonexistent/data", "tool", "list", "--json"],
     ),
 ];
 

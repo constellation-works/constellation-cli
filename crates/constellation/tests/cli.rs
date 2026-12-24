@@ -326,6 +326,101 @@ fn the_root_flag_beats_the_environment_and_nothing_else_is_touched() {
     assert!(home.is_empty(), "HOME was touched: {home:?}");
 }
 
+/// What `status --json` says with `flag` as `--root` and `var` as
+/// `CONSTELLATION_ROOT`, started in `cwd`.
+fn status_in(
+    fx: &Fixture,
+    cwd: &std::path::Path,
+    flag: Option<&str>,
+    var: Option<&str>,
+) -> serde_json::Value {
+    let mut cmd = fx.cmd(&["status", "--json"]);
+    cmd.current_dir(cwd);
+    if let Some(flag) = flag {
+        cmd.args(["--root", flag]);
+    }
+    if let Some(var) = var {
+        cmd.env("CONSTELLATION_ROOT", var);
+    }
+    let out = cmd.output_with_deadline().unwrap();
+    assert!(out.status.success(), "{}", support::text(&out.stderr));
+    json(&out.stdout)
+}
+
+#[test]
+fn a_relative_data_directory_is_read_against_the_directory_the_command_started_in() {
+    let fx = Fixture::new();
+    let cwd = std::fs::canonicalize(fx.private_folder("work")).unwrap();
+    let expected = cwd.join("data");
+    let expected = expected.to_str().unwrap();
+
+    for spelled in ["data", "./data", "data/"] {
+        for (flag, var) in [(Some(spelled), None), (None, Some(spelled))] {
+            let status = status_in(&fx, &cwd, flag, var);
+            assert_eq!(status["home"]["path"], expected, "{flag:?} {var:?}");
+        }
+        // The suggested command works from any other directory.
+        let status = status_in(&fx, &cwd, Some(spelled), None);
+        assert_eq!(
+            status["next"][0]["command"],
+            format!("constellation init --root {expected}")
+        );
+    }
+
+    let out = fx
+        .cmd(&["--root", "./data", "init"])
+        .current_dir(&cwd)
+        .output_with_deadline()
+        .unwrap();
+    let stderr = support::text(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(&format!("export PATH={expected}/bin:")),
+        "{stderr}"
+    );
+    assert!(cwd.join("data/registry.db").is_file());
+}
+
+#[test]
+fn an_absolute_data_directory_stays_as_given() {
+    let fx = Fixture::new();
+    let cwd = fx.private_folder("work");
+    for tail in ["data", "./data", "sub/../data"] {
+        let given = format!("{}/{tail}", cwd.display());
+        let status = status_in(&fx, &cwd, Some(&given), None);
+        assert_eq!(status["home"]["path"], given);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_data_directory_through_a_link_or_a_parent_component_is_still_refused() {
+    let fx = Fixture::new();
+    let cwd = std::fs::canonicalize(fx.private_folder("work")).unwrap();
+    std::fs::create_dir_all(cwd.join("real/sub")).unwrap();
+    support::make_private(&cwd.join("real"));
+    std::os::unix::fs::symlink(cwd.join("real"), cwd.join("link")).unwrap();
+    for (relative, reason) in [
+        ("link", "it is a symbolic link"),
+        ("link/data", "it is a symbolic link"),
+        ("real/sub/../data", "parent component in root"),
+    ] {
+        let absolute = cwd.join(relative);
+        for root in [relative, absolute.to_str().unwrap()] {
+            let out = fx
+                .cmd(&["--root", root, "init"])
+                .current_dir(&cwd)
+                .output_with_deadline()
+                .unwrap();
+            let stderr = support::text(&out.stderr);
+            assert_eq!(out.status.code(), Some(1), "{root}: {stderr}");
+            assert!(stderr.contains(reason), "{root}: {stderr}");
+        }
+    }
+    let left: Vec<_> = std::fs::read_dir(cwd.join("real")).unwrap().collect();
+    assert_eq!(left.len(), 1, "a refused init wrote something: {left:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_data_directory_open_to_others_is_refused_with_its_code() {
