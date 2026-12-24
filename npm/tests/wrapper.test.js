@@ -1124,10 +1124,14 @@ test('cancelling while the supervisor is held before spawning the native still e
   assert.equal(fs.existsSync(termfile), false);
   fs.writeFileSync(release, 'go');
   // Readiness arrives late, after the polite signal went out; it is delivered again.
-  await waitFor('the native to see the polite signal', () => fs.existsSync(termfile));
+  // The shell creates the file before it writes to it, so wait for the text.
+  const seen = await waitFor(
+    'the native to see the polite signal',
+    () => fs.existsSync(termfile) && fs.readFileSync(termfile, 'utf8')
+  );
   const lead = readPid(leadfile);
   assert.ok(lead, 'the native started after the startup bound');
-  assert.equal(fs.readFileSync(termfile, 'utf8').trim(), 'term', 'the native saw the polite signal');
+  assert.equal(seen, 'term\n', 'the native saw the polite signal');
   assert.ok(isAlive(lead), 'the native is still cleaning up, and nothing has killed it');
   fs.writeFileSync(cleanupfile, 'done');
   const out = await started.ended;
