@@ -1,6 +1,6 @@
 [package]
 name = "constellation"
-description = "A command-line tool with a private local store."
+description = "Set up a machine for Orbit, Canon, Scribe and Formation, and the workspaces they run in."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

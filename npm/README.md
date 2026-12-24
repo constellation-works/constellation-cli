@@ -1,8 +1,28 @@
 # Constellation CLI
 
-Install with `npm install --global @orbit-tools/constellation` and run
-`constellation --help`. Requires Node.js 18 or later on macOS or glibc Linux
-for x64 or arm64.
+`constellation` sets up a machine for Orbit, Canon, Scribe and Formation, and the
+repositories your coding agents work in. It shows what is missing and which command
+to run next.
+
+```sh
+npm install --global @orbit-tools/constellation
+constellation init
+constellation status
+```
+
+You need Node.js 18 or later, `git` and `curl`, on macOS or on Linux with glibc 2.35 or
+later (Ubuntu 22.04 or newer), on x64 or arm64. The
+[project page](https://github.com/constellation-works/constellation-cli) has the full
+quick start.
+
+To update, run `npm install --global @orbit-tools/constellation@latest`, then
+`constellation init`, which refreshes the guide skill and the shell completions. The keys
+that check a tool's signed release are part of the program, so an update is also how you get
+a changed key. To remove
+the command, run `npm uninstall --global @orbit-tools/constellation`. Your
+`~/.constellation` directory, with the tools installed there, stays until you delete it.
+
+## How the install works
 
 Installation downloads the matching native executable from the
 [GitHub release](https://github.com/constellation-works/constellation-cli/releases)
@@ -11,14 +31,17 @@ which ships inside this package. The digest never comes from the download, so
 replacing a release asset, or its `.sha256` file, does not get other code
 installed. A missing, malformed or mismatched digest stops the installation
 before anything is written, and there is no option to skip the check. The
-digests are recorded when the package is published, after each executable's
-signed GitHub build provenance is verified for the release tag. What you trust
-is therefore this npm package and the workflows that published it. If install
+project's npm workflow writes the digests after it has verified each executable's
+signed GitHub build provenance for the release tag, and the package is published
+with them. What you trust is therefore this npm package, its publisher and the
+workflow that wrote the digests. If install
 scripts are disabled, the first invocation verifies and stores the executable in a
 version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).
 The cache must be writable by the invoking user. To use a local build instead,
 set `CONSTELLATION_BINARY` to its absolute path.
+
+## Signals and cancellation
 
 The wrapper runs the native executable (and the lazy installer) in its own
 process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to
