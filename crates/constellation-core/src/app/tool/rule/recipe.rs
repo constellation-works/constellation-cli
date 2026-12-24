@@ -2,7 +2,7 @@
 
 use constellation_store::contract::{Tool, Version};
 
-/// Where every tool's releases are published.
+/// Where every tool's repository and releases are.
 const RELEASES: &str = "https://github.com/constellation-works";
 
 /// What the CLI knows about one tool.
@@ -12,6 +12,9 @@ pub struct Recipe {
     pub tool: Tool,
     /// The npm package its own install channel publishes.
     pub package: &'static str,
+    /// Its formula in this project's Homebrew tap, by its full name; `None`
+    /// when the tap has none.
+    pub formula: Option<&'static str>,
     /// Whether this CLI installs it yet. A tool the CLI does not install
     /// yet is `not yet manageable`, whatever its upstream releases carry.
     pub signed: bool,
@@ -32,6 +35,12 @@ impl Recipe {
     #[must_use]
     pub fn own_install(&self) -> String {
         format!("npm install --global {}", self.package)
+    }
+
+    /// The address of its repository.
+    #[must_use]
+    pub fn repository(&self) -> String {
+        format!("{RELEASES}/{}", self.tool)
     }
 
     /// The checksum list a release publishes.
@@ -70,6 +79,7 @@ pub fn recipe(tool: Tool) -> Recipe {
         Tool::Orbit => Recipe {
             tool,
             package: "@orbit-tools/cli",
+            formula: Some("constellation-works/tap/orbit"),
             signed: true,
             ready_marker: Some("config.toml"),
             first_run: "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
@@ -79,6 +89,7 @@ pub fn recipe(tool: Tool) -> Recipe {
         Tool::Canon => Recipe {
             tool,
             package: "@orbit-tools/canon",
+            formula: None,
             signed: false,
             ready_marker: None,
             first_run: "canon setup",
@@ -88,6 +99,7 @@ pub fn recipe(tool: Tool) -> Recipe {
         Tool::Scribe => Recipe {
             tool,
             package: "@orbit-tools/scribe",
+            formula: None,
             signed: false,
             ready_marker: None,
             first_run: "scribe init --provider <provider> --target <project>",
@@ -97,6 +109,7 @@ pub fn recipe(tool: Tool) -> Recipe {
         Tool::Formation => Recipe {
             tool,
             package: "@orbit-tools/formation",
+            formula: None,
             signed: false,
             ready_marker: Some("init.json"),
             first_run: "formation init",
