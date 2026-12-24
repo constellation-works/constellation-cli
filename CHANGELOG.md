@@ -44,8 +44,8 @@ to run next.
 
 ### Before you install
 
-- It runs on macOS and on Linux with glibc, on x64 and arm64. The npm package needs Node.js 18
-  or later. `git` and `curl` must be on `PATH`.
+- It runs on macOS and on Linux with glibc 2.35 or later, on x64 and arm64. The npm package
+  needs Node.js 18 or later. `git` and `curl` must be on `PATH`.
 - `npm install --global @orbit-tools/constellation` downloads the program from the GitHub
   release and installs it only if it matches the SHA-256 inside the npm package.
 
