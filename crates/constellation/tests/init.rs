@@ -285,3 +285,116 @@ fn a_repeat_init_leaves_a_guide_path_it_cannot_safely_replace() {
     assert_eq!(std::fs::read_link(&linked).unwrap(), target);
     assert_eq!(std::fs::read(&target).unwrap(), b"my setup");
 }
+
+/// The `detail` of the step for `path` in an `init --json` report.
+fn detail_at<'a>(report: &'a serde_json::Value, path: &Path) -> &'a str {
+    report["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .find(|step| step["path"].as_str() == path.to_str())
+        .unwrap_or_else(|| panic!("no step for {}: {report}", path.display()))["detail"]
+        .as_str()
+        .expect("detail")
+}
+
+/// `<home>/skills/constellation-guide` is itself a link or a file: `init`
+/// keeps each shipped guide file with the obstruction named, leaves that
+/// entry as it was, and still links the skill and writes the completions
+/// (`docs/usage.md`, rare cases).
+#[cfg(unix)]
+#[test]
+fn a_guide_folder_that_is_a_link_or_a_file_keeps_the_guide_and_init_finishes() {
+    for as_link in [true, false] {
+        let fx = Fixture::new();
+        let root = fx.root();
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&["--root", root_arg, "init", "--json"]);
+
+        let guide = root.join("skills/constellation-guide");
+        std::fs::remove_dir_all(&guide).unwrap();
+        std::fs::remove_dir_all(root.join("completions")).unwrap();
+        let mine = fx.elsewhere("mine/notes.md");
+        std::fs::write(&mine, "only copy of my notes").unwrap();
+        if as_link {
+            std::os::unix::fs::symlink(mine.parent().unwrap(), &guide).unwrap();
+        } else {
+            std::fs::write(&guide, "my own guide").unwrap();
+        }
+        let skills = fx.elsewhere("skills/.keep").parent().unwrap().to_path_buf();
+        let skills_arg = skills.to_str().unwrap();
+
+        let planned = json(
+            &fx.ok(&[
+                "--root",
+                root_arg,
+                "init",
+                "--skill-dir",
+                skills_arg,
+                "--dry-run",
+                "--json",
+            ])
+            .stdout,
+        );
+        assert!(
+            !present(&root.join("completions/zsh/_constellation")),
+            "a dry run wrote the completions"
+        );
+        assert!(
+            !present(&skills.join("constellation-guide")),
+            "a dry run linked the skill"
+        );
+
+        let applied = json(
+            &fx.ok(&[
+                "--root",
+                root_arg,
+                "init",
+                "--skill-dir",
+                skills_arg,
+                "--json",
+            ])
+            .stdout,
+        );
+        for report in [&planned, &applied] {
+            for name in [
+                "SKILL.md",
+                "references/glossary.md",
+                "references/setup.md",
+                "references/recovery.md",
+            ] {
+                let path = guide.join(name);
+                assert_eq!(
+                    result_at(report, &path),
+                    "kept",
+                    "{name}, as_link = {as_link}"
+                );
+                assert!(
+                    detail_at(report, &path).starts_with(guide.to_str().unwrap()),
+                    "{name}: {}",
+                    detail_at(report, &path)
+                );
+            }
+            assert_eq!(
+                result_at(report, &skills.join("constellation-guide")),
+                "created"
+            );
+            assert_eq!(
+                result_at(report, &root.join("completions/zsh/_constellation")),
+                "created"
+            );
+        }
+
+        if as_link {
+            assert_eq!(std::fs::read_link(&guide).unwrap(), mine.parent().unwrap());
+        } else {
+            assert_eq!(std::fs::read(&guide).unwrap(), b"my own guide");
+        }
+        assert_eq!(std::fs::read(&mine).unwrap(), b"only copy of my notes");
+        assert!(present(&root.join("completions/zsh/_constellation")));
+        assert_eq!(
+            std::fs::read_link(skills.join("constellation-guide")).unwrap(),
+            guide
+        );
+    }
+}

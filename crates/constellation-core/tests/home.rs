@@ -186,6 +186,59 @@ fn init_leaves_a_guide_file_alone_when_its_bytes_cannot_be_saved() {
 }
 
 #[test]
+fn a_guide_folder_that_is_a_link_or_a_file_keeps_each_shipped_file() {
+    for as_link in [true, false] {
+        let world = World::new();
+        let guide = world.home.join("skills/constellation-guide");
+        if as_link {
+            world.fakes.tree.put_link(&guide, &world.home.join("mine"));
+        } else {
+            world.fakes.tree.put_file(&guide, b"my own guide", false);
+        }
+        let occupant = world.fakes.tree.describe().get(&guide).cloned();
+        let skills = world.temp.path().join("skills");
+
+        for dry_run in [true, false] {
+            let before = world.fakes.tree.describe();
+            let report = init(&world, Some(skills.clone()), dry_run);
+            for (name, _text) in skill::FILES {
+                let path = guide.join(name);
+                let step = report.steps.iter().find(|step| step.path == path).unwrap();
+                assert_eq!(
+                    step.result,
+                    StepResult::Kept,
+                    "{name}, as_link = {as_link}, dry_run = {dry_run}"
+                );
+                let detail = step.detail.as_deref().unwrap_or_default();
+                assert!(
+                    detail.starts_with(&guide.display().to_string()),
+                    "{name}: {detail:?}"
+                );
+            }
+            assert_eq!(
+                world.fakes.tree.describe().get(&guide).cloned(),
+                occupant,
+                "the obstruction changed, as_link = {as_link}, dry_run = {dry_run}"
+            );
+            assert_eq!(
+                result_of(&report, &skills.join("constellation-guide")),
+                StepResult::Created
+            );
+            assert_eq!(
+                result_of(&report, &world.home.join("completions/zsh/_constellation")),
+                StepResult::Created
+            );
+            if dry_run {
+                assert_eq!(world.fakes.tree.describe(), before, "a dry run wrote");
+            }
+        }
+        if !as_link {
+            assert_eq!(world.fakes.tree.file(&guide).unwrap(), b"my own guide");
+        }
+    }
+}
+
+#[test]
 fn a_dry_run_writes_nothing() {
     let world = World::new();
     let report = init(&world, None, true);

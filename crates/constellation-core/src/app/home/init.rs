@@ -276,13 +276,18 @@ fn obstruction(host: &Host, root: &Path, path: &Path) -> Result<Option<PathBuf>,
 /// Every entry under the skill's directory that this build does not ship:
 /// the user's own, or a file an older build wrote. A directory holding no
 /// shipped file is one entry, and a name that is not UTF-8 is not listed.
+/// When the skill's directory is itself a link or a file there is nothing
+/// under it to list; `write_guide_file` keeps each shipped file in its way.
 fn extra_skill_entries(host: &Host, skill_home: &Path) -> Result<Vec<PathBuf>, Error> {
     let shipped: Vec<PathBuf> = skill::FILES
         .iter()
         .map(|(name, _text)| skill_home.join(name))
         .collect();
     let mut extra = Vec::new();
-    let mut pending = vec![skill_home.to_path_buf()];
+    let mut pending = Vec::new();
+    if host.tree().entry(skill_home)? == Entry::Dir {
+        pending.push(skill_home.to_path_buf());
+    }
     while let Some(dir) = pending.pop() {
         for name in host.tree().list(&dir)? {
             let path = dir.join(name);
