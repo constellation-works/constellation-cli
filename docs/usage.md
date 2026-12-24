@@ -75,7 +75,7 @@ A folder with no shipped file inside it gets one `kept` step for the whole
 folder, not one per entry. A name that is not UTF-8 gets no step at all.
 
 A shipped file is instead `kept`, with the reason, when it cannot be read
-(for example, a file open to other users or over 1 MiB), when its previous
+(for example, a file open to other users or over 64 KiB), when its previous
 bytes cannot be saved, or when a link or a folder is in its way. `status`
 then keeps reporting that the guide differs; move the entry aside and run
 `init` again.
@@ -486,8 +486,9 @@ begins, so a write after reads succeeds.
 ## Audit log
 
 `audit.jsonl` holds a start and an outcome for each mutating command,
-linked by an ID. Format 5 records the surface, self-reported actor, host
-effective user ID (where available), command, status, target, error code,
+linked by an ID. Format 6 records the surface, self-reported actor, host
+effective user ID (where available), the instruction's session and message
+IDs (`null` when the client sent none), command, status, target, error code,
 and duration. It never holds argument values or error messages. Older lines
 remain readable. If the start cannot be written, the command fails before
 running; if the outcome cannot be written, the command keeps its result and
