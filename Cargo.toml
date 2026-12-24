@@ -29,18 +29,19 @@ repository = "https://github.com/constellation-works/constellation-cli"
 # mechanism (cw-cli: the terminal decision, the output sink, error
 # rendering, logging and grouped help) and the MCP surface (cw-mcp: a stdio
 # server over typed tools that run through the same entry point).
-# Pin the kit crates together at their crates.io release.
-cw-app = "=0.1.0"
-cw-cli = "=0.1.1"
-cw-mcp = "=0.1.0"
+# Each kit crate has its own release number; pin each to its crates.io release
+# and move them together.
+cw-app = "=0.1.1"
+cw-cli = "=0.1.2"
+cw-mcp = "=0.2.0"
 cw-base = "=0.1.1"
 cw-fs = "=0.1.1"
-cw-git = "=0.1.0"
-cw-sqlite = "=0.1.0"
+cw-git = "=0.1.1"
+cw-sqlite = "=0.2.0"
 cw-supervise = "=0.1.1"
 # Test isolation (a private temp root, an isolated child, goldens): a
 # dev-dependency only (scripts/check-dependency-direction.sh).
-cw-testkit = "=0.1.0"
+cw-testkit = "=0.1.1"
 constellation-store = { path = "crates/constellation-store" }
 constellation-core = { path = "crates/constellation-core" }
 constellation-system = { path = "crates/constellation-system" }
