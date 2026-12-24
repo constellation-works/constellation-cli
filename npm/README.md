@@ -16,7 +16,9 @@ later (Ubuntu 22.04 or newer), on x64 or arm64. The
 quick start.
 
 To update, run `npm install --global @orbit-tools/constellation@latest`, then
-`constellation init`, which refreshes the guide skill and the shell completions. To remove
+`constellation init`, which refreshes the guide skill and the shell completions. The keys
+that check a tool's signed release are part of the program, so an update is also how you get
+a changed key. To remove
 the command, run `npm uninstall --global @orbit-tools/constellation`. Your
 `~/.constellation` directory, with the tools installed there, stays until you delete it.
 
@@ -29,9 +31,10 @@ which ships inside this package. The digest never comes from the download, so
 replacing a release asset, or its `.sha256` file, does not get other code
 installed. A missing, malformed or mismatched digest stops the installation
 before anything is written, and there is no option to skip the check. The
-digests are recorded when the package is published, after each executable's
-signed GitHub build provenance is verified for the release tag. What you trust
-is therefore this npm package and the workflows that published it. If install
+project's npm workflow writes the digests after it has verified each executable's
+signed GitHub build provenance for the release tag, and the package is published
+with them. What you trust is therefore this npm package, its publisher and the
+workflow that wrote the digests. If install
 scripts are disabled, the first invocation verifies and stores the executable in a
 version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).

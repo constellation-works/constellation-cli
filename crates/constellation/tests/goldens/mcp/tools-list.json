@@ -1083,7 +1083,7 @@
         },
         "version": {
           "default": null,
-          "description": "The release to install, such as 0.60.0 [default: the latest release]",
+          "description": "The release to install, such as 0.62.0 [default: the latest release]",
           "type": [
             "string",
             "null"

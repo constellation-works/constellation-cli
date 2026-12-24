@@ -557,7 +557,7 @@ fn example_fixture() -> Fixture {
     // The tool examples install from the stand-in release server, never
     // the network.
     let fx = Fixture::new();
-    fx.publish_orbit("0.60.0");
+    fx.publish_orbit("0.62.0");
     // The catalog examples fetch the official and the acme catalog from
     // local repositories, never the network.
     fx.publish_catalogs();

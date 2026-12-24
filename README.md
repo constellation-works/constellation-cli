@@ -48,7 +48,9 @@ npm install --global @orbit-tools/constellation
    constellation status
    ```
 
-The package downloads the program from the GitHub release and installs it only if it matches the SHA-256 inside the package; the [npm guide](npm/README.md) says what that trusts, and how to update or remove the CLI.
+The package downloads the program from the GitHub release and installs it only if it matches the SHA-256 inside the package; the [npm guide](npm/README.md) says what that trusts, and how to remove the CLI.
+
+To update, install `@orbit-tools/constellation@latest` the same way and run `constellation init` again. The keys that check Orbit's signature are part of the program, so an update is also how you get a changed key.
 
 <details>
 <summary>Build from source</summary>
