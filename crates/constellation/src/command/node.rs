@@ -194,7 +194,7 @@ pub(crate) struct NodeRegisterArgs {
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
 
-    /// Hub name or id [default: the Hub holding PATH or this directory]
+    /// Hub name or id [default: the Hub of this directory, else PATH's]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,

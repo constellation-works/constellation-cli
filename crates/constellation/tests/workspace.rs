@@ -58,9 +58,14 @@ impl World {
 
     /// The binary with `args`, run in the work directory.
     fn run(&self, args: &[&str]) -> Output {
+        self.run_in(&self.work, args)
+    }
+
+    /// The binary with `args`, run in `dir`.
+    fn run_in(&self, dir: &Path, args: &[&str]) -> Output {
         self.fx
             .cmd(args)
-            .current_dir(&self.work)
+            .current_dir(dir)
             .output_with_deadline()
             .expect("run binary")
     }
@@ -4174,4 +4179,69 @@ fn node_register_reports_registry_when_both_manifests_are_missing() {
         "{from_own}"
     );
     assert!(hub_manifest.exists(), "the Hub manifest was rebuilt");
+}
+
+#[test]
+fn node_register_without_hub_takes_the_hub_of_this_directory_before_the_paths() {
+    let world = World::new();
+    world.ok(&["hub", "init", "alpha", "--without-orbit"]);
+    world.ok(&["hub", "init", "beta", "--without-orbit"]);
+
+    // Standing in Hub alpha, a repository that lies in Hub beta is adopted
+    // by alpha: the directory's Hub is the default, not the path's.
+    let inside_beta = world.path("beta/codebases/adopted");
+    fs::create_dir_all(&inside_beta).unwrap();
+    let from_alpha = world.run_in(
+        &world.path("alpha"),
+        &[
+            "--json",
+            "node",
+            "register",
+            inside_beta.to_str().unwrap(),
+            "--without-orbit",
+        ],
+    );
+    assert_eq!(
+        from_alpha.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&from_alpha.stderr)
+    );
+    let registered: serde_json::Value =
+        serde_json::from_slice(&from_alpha.stdout).expect("one JSON document");
+    let id = registered["id"].as_str().unwrap().to_owned();
+    let alpha_nodes = world.ok(&["node", "list", "--hub", "alpha"]);
+    assert!(
+        alpha_nodes["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["id"] == id),
+        "{alpha_nodes}"
+    );
+    let beta_nodes = world.ok(&["node", "list", "--hub", "beta"]);
+    assert!(
+        beta_nodes["nodes"].as_array().unwrap().is_empty(),
+        "{beta_nodes}"
+    );
+
+    // Outside every Hub, the path's Hub is the default.
+    let second_in_beta = world.path("beta/codebases/second");
+    fs::create_dir_all(&second_in_beta).unwrap();
+    let from_outside = world.ok(&[
+        "node",
+        "register",
+        second_in_beta.to_str().unwrap(),
+        "--without-orbit",
+    ]);
+    let second_id = from_outside["id"].as_str().unwrap().to_owned();
+    let beta_nodes = world.ok(&["node", "list", "--hub", "beta"]);
+    assert!(
+        beta_nodes["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["id"] == second_id),
+        "{beta_nodes}"
+    );
 }
