@@ -18,7 +18,7 @@ use cw_app::env::{HOME, ROOT};
 use cw_base::Kind;
 use std::path::{Path, PathBuf};
 
-use crate::host::{APP, Host, Machine, Ports};
+use crate::host::{APP, Host, Machine, PWD, Ports};
 
 /// What every command runs against: the [`Host`] (the registry, the
 /// machine and the ports), the home directory the audit log lives in, and
@@ -71,7 +71,8 @@ impl From<Error> for cw_base::Error {
 
 /// Build the runtime every command of this invocation runs against.
 /// Data directory precedence: `root` (the `--root` flag) > `CONSTELLATION_ROOT` >
-/// `$HOME/.constellation`. Creates nothing: the store creates the directory on
+/// `$HOME/.constellation`. A relative one is read against the directory the
+/// command started in. Creates nothing: the store creates the directory on
 /// its first write, the audit log on its first line.
 ///
 /// # Errors
@@ -80,16 +81,33 @@ impl From<Error> for cw_base::Error {
 pub fn start(env: &Env, root: Option<&Path>) -> Result<Runtime, cw_base::Error> {
     let home = data_dir(env, root)?;
     tracing::debug!(home = ?home, "resolved the home directory");
-    let machine = Machine::from_env(env, &home, root);
+    // The commands a report suggests name the directory as it was resolved, so
+    // they work from any other directory too.
+    let machine = Machine::from_env(env, &home, root.map(|_| home.as_path()));
     let host = Host::new(Store::open(&home), machine, Ports::local(env));
     Ok(Runtime::new(&home, host))
 }
 
-/// The data directory, resolved by the kit from the captured environment.
+/// The data directory, chosen by the kit from the captured environment and
+/// made absolute. Links and `..` stay as given: the store refuses to write
+/// through them, and resolving them here would hide them from it.
 pub(crate) fn data_dir(env: &Env, root: Option<&Path>) -> Result<PathBuf, Error> {
     // The kit's resolution fails only when nothing names a directory; the
     // template keeps its own code and message for that, naming its flag.
-    env.app(APP)
+    let dir = env
+        .app(APP)
         .data_dir(root)
-        .map_err(|_no_data_dir| Error::NoDataDir)
+        .map_err(|_no_data_dir| Error::NoDataDir)?;
+    if dir.is_absolute() {
+        return Ok(dir);
+    }
+    let started_in = env
+        .var(PWD.name_for(APP).as_str())
+        .map(Path::new)
+        .filter(|cwd| cwd.is_absolute());
+    Ok(match started_in {
+        // Collecting the components drops a `.`, and nothing else.
+        Some(cwd) => cwd.join(dir).components().collect(),
+        None => dir,
+    })
 }
