@@ -480,14 +480,34 @@ pub(super) fn stage_git(
 ) -> Result<String, Error> {
     use constellation_store::tree::TreeFile;
     use constellation_system::StoredKind;
+    let dir = match subdir {
+        Some(subdir) => {
+            if !rule::subdir_ok(subdir) {
+                return Err(Error::BadSubdir {
+                    subdir: subdir.to_owned(),
+                });
+            }
+            Path::new(subdir)
+                .components()
+                .filter_map(|part| match part {
+                    std::path::Component::Normal(name) => name.to_str(),
+                    std::path::Component::CurDir
+                    | std::path::Component::ParentDir
+                    | std::path::Component::Prefix(_)
+                    | std::path::Component::RootDir => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        }
+        None => String::new(),
+    };
     let objects = staging.join("objects");
     let root = staging.join("tree");
     host.tree().ensure_dir(staging)?;
     let commit = host.repository().fetch(&objects, url, reference)?;
-    let dir = subdir.unwrap_or("").trim_end_matches('/');
     let entries = host
         .repository()
-        .files(&objects, &commit, dir, 64 * 1024 * 1024)?;
+        .files(&objects, &commit, &dir, 64 * 1024 * 1024)?;
     if entries.is_empty() && !dir.is_empty() {
         return Ok(commit);
     }

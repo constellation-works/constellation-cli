@@ -1577,6 +1577,96 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
 }
 
 #[test]
+fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
+    let world = World::new();
+    let repo = world.path("source");
+    let bare = world.path("templates.git");
+    world.fx.repository(
+        &repo,
+        &[
+            ("a/b/README.md", "hello", false),
+            ("a/b/sub/note", "v1", false),
+        ],
+    );
+    world
+        .fx
+        .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
+    let dir_source = repo.to_str().unwrap();
+    let git_url = format!("git+file://{}", bare.display());
+    let base = world.ok(&[
+        "template", "register", "git-base", &git_url, "--subdir", "a/b", "--kind", "hub",
+    ]);
+    let spellings = [
+        ("dot-slash", "./a/b"),
+        ("double-slash", "a//b"),
+        ("inner-dot", "a/./b"),
+        ("trailing-slash", "a/b/"),
+        ("trailing-dot", "a/b/."),
+    ];
+    for (suffix, subdir) in spellings {
+        let dir_name = format!("dir-{suffix}");
+        let git_name = format!("git-{suffix}");
+        let dir_reg = world.ok(&[
+            "template", "register", &dir_name, dir_source, "--subdir", subdir, "--kind", "hub",
+        ]);
+        let git_reg = world.ok(&[
+            "template", "register", &git_name, &git_url, "--subdir", subdir, "--kind", "hub",
+        ]);
+        assert_eq!(dir_reg["digest"], base["digest"], "dir {subdir}");
+        assert_eq!(git_reg["digest"], base["digest"], "git {subdir}");
+        assert_eq!(
+            world.ok(&["template", "show", &git_name, "--check-source"])["source_changed"],
+            false,
+            "unchanged check-source for {subdir}"
+        );
+    }
+    let root_base = world.ok(&[
+        "template", "register", "git-root", &git_url, "--kind", "hub",
+    ]);
+    let root_dot = world.ok(&[
+        "template",
+        "register",
+        "git-root-dot",
+        &git_url,
+        "--subdir",
+        ".",
+        "--kind",
+        "hub",
+    ]);
+    assert_eq!(root_dot["digest"], root_base["digest"], "git .");
+    assert_eq!(
+        world.ok(&["template", "show", "git-root-dot", "--check-source"])["source_changed"],
+        false,
+        "unchanged check-source for ."
+    );
+    world
+        .fx
+        .repository(&repo, &[("a/b/README.md", "updated", false)]);
+    world
+        .fx
+        .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
+    for (suffix, subdir) in spellings {
+        let git_name = format!("git-{suffix}");
+        assert_eq!(
+            world.ok(&["template", "show", &git_name, "--check-source"])["source_changed"],
+            true,
+            "changed check-source for {subdir}"
+        );
+    }
+    for source in [dir_source, git_url.as_str()] {
+        for bad in ["../a/b", "a/../b", "/a/b"] {
+            assert_eq!(
+                world.fails(&[
+                    "template", "register", "bad", source, "--subdir", bad, "--kind", "hub"
+                ]),
+                "template_subdir_invalid",
+                "{source} {bad}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_file_at_the_staging_parent_is_refused_before_anything_is_staged() {
     let world = World::new();
     let repo = world.path("source");
