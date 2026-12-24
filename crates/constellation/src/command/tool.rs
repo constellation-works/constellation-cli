@@ -94,7 +94,7 @@ pub(crate) struct ToolListArgs {}
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct ToolNameArgs {
-    /// Which tool
+    /// The tool to show
     #[arg(value_name = "TOOL", value_parser = tool_parser())]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "ToolName")]
@@ -106,7 +106,7 @@ pub(crate) struct ToolNameArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct InstallArgs {
-    /// Which tool
+    /// The tool to install
     #[arg(value_name = "TOOL", value_parser = tool_parser())]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "ToolName")]
@@ -129,7 +129,7 @@ pub(crate) struct InstallArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct UpgradeArgs {
-    /// Which tool to upgrade; give it or --all [default: none]
+    /// The tool to upgrade; give it or --all [default: none]
     #[arg(
         value_name = "TOOL",
         value_parser = tool_parser(),
@@ -140,7 +140,7 @@ pub(crate) struct UpgradeArgs {
     #[schemars(with = "Option<ToolName>")]
     pub(crate) tool: Option<Tool>,
 
-    /// Every managed tool; without --confirm only the plan is printed [default: false]
+    /// Upgrade every managed tool; without --confirm only print the plan [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) all: bool,
@@ -177,7 +177,7 @@ impl UpgradeArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct UninstallArgs {
-    /// Which tool
+    /// The tool to uninstall
     #[arg(value_name = "TOOL", value_parser = tool_parser())]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "ToolName")]

@@ -31,7 +31,8 @@ Examples:
 
 Makes <hub>/codebases/<NAME> from a template, writes its constellation.toml,
 adds it to the Hub's manifest and INDEX.md, and binds Orbit. Nothing is
-committed.";
+committed. The config is config.toml in the home directory, its [defaults]
+table.";
 
 const REGISTER_EXAMPLES: &str = "\
 Examples:
@@ -39,7 +40,7 @@ Examples:
   constellation node register ~/fieldnotes --hub workshop --dry-run
   constellation node register ~/fieldnotes --hub workshop
 
-Writes the node's constellation.toml, creating it when missing and
+Writes the node's manifest, constellation.toml, creating it when missing and
 rewriting it when the adopted values differ. It adds the node to its
 parent Hub's manifest: a missing manifest is created from the registry,
 and an existing one is rewritten when reconciliation changes it. The
@@ -106,28 +107,28 @@ pub(crate) struct NodeInitArgs {
     #[schemars(with = "String")]
     pub(crate) name: WorkspaceName,
 
-    /// The Hub, by name or id [default: the Hub holding the current directory]
+    /// Hub name or id [default: the Hub holding the current directory]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,
 
-    /// Where to make it [default: <hub>/codebases/<NAME>]
+    /// Where to make the node [default: <hub>/codebases/<NAME>]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// The template to copy [default: defaults.node_template, constellation-node]
+    /// Template to copy [default: config, else constellation-node]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) template: Option<String>,
 
-    /// A workspace it needs, by name or id; repeat for more [default: none]
+    /// Add a workspace it needs, by name or id; repeatable [default: none]
     #[arg(long, value_name = "WORKSPACE")]
     #[serde(default)]
     pub(crate) dependency: Vec<String>,
 
-    /// A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// Use orbit, canon, scribe or formation; repeatable [default: Hub's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
@@ -137,22 +138,22 @@ pub(crate) struct NodeInitArgs {
     #[serde(default)]
     pub(crate) without_orbit: bool,
 
-    /// What the node is for [default: empty]
+    /// Say what the node is for [default: empty]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// Its Git remote [default: empty]
+    /// Git remote to record [default: empty]
     #[arg(long, value_name = "URL")]
     #[serde(default)]
     pub(crate) remote: Option<String>,
 
-    /// Its base branch [default: the Hub's branch]
+    /// Base branch to record [default: the Hub's branch]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) branch: Option<String>,
 
-    /// A key=value label; repeat for more [default: none]
+    /// Add a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]
@@ -193,34 +194,34 @@ pub(crate) struct NodeRegisterArgs {
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
 
-    /// The Hub, by name or id [default: the Hub holding the current directory or PATH]
+    /// Hub name or id [default: the Hub holding PATH or this directory]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,
 
-    /// The node's name [default: its constellation.toml's, else the directory's]
+    /// Name the node [default: its manifest's, else the directory's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) name: Option<WorkspaceName>,
 
-    /// A workspace it needs, by name or id; repeat for more [default: none]
+    /// Add a workspace it needs, by name or id; repeatable [default: none]
     #[arg(long, value_name = "WORKSPACE")]
     #[serde(default)]
     pub(crate) dependency: Vec<String>,
 
-    /// A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// Use orbit, canon, scribe or formation; repeatable [default: Hub's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
 
-    /// What the node is for [default: its constellation.toml's]
+    /// Say what the node is for [default: its manifest's]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// A key=value label; repeat for more [default: none]
+    /// Add a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]
@@ -302,50 +303,50 @@ pub(crate) struct NodeUpdateArgs {
     #[arg(value_name = "NODE")]
     pub(crate) node: String,
 
-    /// A new name; the id is unchanged [default: unchanged]
+    /// Change the name; the id stays [default: unchanged]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) name: Option<WorkspaceName>,
 
-    /// Where the node now sits [default: unchanged]
+    /// Record where the node now sits [default: unchanged]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// Move it to this Hub, by name or id [default: unchanged]
+    /// Move the node to this Hub, by name or id [default: unchanged]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,
 
-    /// A new description [default: unchanged]
+    /// Change the description [default: unchanged]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// A new remote [default: unchanged]
+    /// Change the recorded Git remote [default: unchanged]
     #[arg(long, value_name = "URL")]
     #[serde(default)]
     pub(crate) remote: Option<String>,
 
-    /// A new base branch [default: unchanged]
+    /// Change the base branch [default: unchanged]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) branch: Option<String>,
 
-    /// A workspace to add as a dependency; repeat for more [default: none]
+    /// Add a workspace it needs, by name or id; repeatable [default: none]
     #[arg(long, value_name = "WORKSPACE")]
     #[serde(default)]
     pub(crate) dependency: Vec<String>,
 
-    /// A key=value label to set; repeat for more [default: none]
+    /// Set a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]
     pub(crate) label: Vec<Label>,
 
-    /// A tool to add; repeat for more [default: none]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// Add orbit, canon, scribe or formation; repeatable [default: none]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,

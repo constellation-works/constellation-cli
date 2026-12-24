@@ -3,7 +3,7 @@ Fetch one catalog again, or every known one
 Usage: constellation catalog fetch [OPTIONS] [NAME]
 
 Arguments:
-  [NAME]  Which catalog [default: every known catalog]
+  [NAME]  The catalog to fetch [default: every known catalog]
 
 Options:
       --dry-run  Report what would be fetched and fetch nothing [default: false]
@@ -12,7 +12,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

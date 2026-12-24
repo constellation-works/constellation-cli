@@ -33,10 +33,14 @@ const ROOT_EXAMPLES: &str = concat!(
 
 /// The root help's command groups, in order; the kit renders each command
 /// under its heading with its one-line summary.
+///
+/// `Setup` stays the first, its commands in the order every constellation CLI
+/// uses: `init`, `update`, `config`, the program's own, `completions`, `help`.
+/// Any other group holds at most seven. `tests/help.rs` checks both.
 const GROUPS: &[Group<'_>] = &[
     Group {
         heading: "Setup",
-        commands: &["init", "status", "completions"],
+        commands: &["init", "status", "completions", "help"],
     },
     Group {
         heading: "Workspaces",
@@ -53,10 +57,6 @@ const GROUPS: &[Group<'_>] = &[
     Group {
         heading: "Agents",
         commands: &["mcp"],
-    },
-    Group {
-        heading: "Help",
-        commands: &["help"],
     },
 ];
 
@@ -156,6 +156,7 @@ pub(crate) struct GlobalArgs {
         global = true,
         value_enum,
         value_name = "FORMAT",
+        hide_possible_values = true,
         help = format_help(),
         help_heading = GLOBAL
     )]
@@ -231,10 +232,11 @@ fn root_help() -> String {
 }
 
 /// `--format`'s help, its variable named from `constellation_core::env::FORMAT`.
+/// The words list the values, so the parser's own list is hidden;
+/// `docs/usage.md` says what each does.
 fn format_help() -> String {
     format!(
-        "Output format; auto is a table on a terminal, tab-separated lines otherwise, \
-         and json is one JSON document [default: ${}, else auto]",
+        "Print as auto, table or json [default: ${}, else auto]",
         FORMAT.name_for(APP)
     )
 }

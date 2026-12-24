@@ -27,8 +27,7 @@ the guide is linked only into --skill-dir.";
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct InitArgs {
-    /// Also link the guide skill into this skills folder; the only link made under --root
-    /// [default: none]
+    /// Also link the guide skill into this skills folder [default: none]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) skill_dir: Option<PathBuf>,

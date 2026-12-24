@@ -56,7 +56,7 @@ pub(crate) use tool::{
 /// Top-level nouns.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// Create the home directory, its registry and the guide skill
+    /// Set up Constellation: its home directory, registry and guide skill
     #[command(after_help = init::INIT_EXAMPLES)]
     Init(InitArgs),
     /// Show what exists and what to do next

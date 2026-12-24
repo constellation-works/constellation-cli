@@ -3,8 +3,8 @@ Add a third-party plugin catalog under a name you choose, and fetch it
 Usage: constellation catalog add [OPTIONS] <NAME> <URL>
 
 Arguments:
-  <NAME>  Its name here: lowercase letters, digits and hyphens; not official
-  <URL>   Its Git address, or an absolute path to a local repository
+  <NAME>  The name to give the catalog: lowercase letters, digits and hyphens; not official
+  <URL>   The catalog's Git address, or an absolute path to a local repository
 
 Options:
       --dry-run  Check every entry and print each version's digest; record nothing [default: false]
@@ -13,7 +13,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

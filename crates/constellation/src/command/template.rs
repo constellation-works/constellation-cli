@@ -35,7 +35,8 @@ Examples:
 Reads the source once and keeps a read-only snapshot named by its digest; a
 Git reference is pinned to a full commit, and --digest sha256:<hex> refuses
 any other tree. Nothing in it runs. .git/ and .orbit/ are left out; a
-constellation.toml or a link leaving the tree is refused.";
+constellation.toml or a link leaving the tree is refused. The manifest is the
+template's own constellation-template.toml.";
 
 const LIST_EXAMPLES: &str = "\
 Examples:
@@ -113,22 +114,22 @@ pub(crate) struct TemplateRegisterArgs {
     #[schemars(with = "String")]
     pub(crate) name: TemplateName,
 
-    /// A directory, or git+<url>[#<reference>]
+    /// Where the template is: a directory, or git+<url>[#<reference>]
     #[arg(value_name = "SOURCE")]
     pub(crate) source: String,
 
-    /// What it makes, when its manifest does not say [default: its manifest's]
+    /// Kind of template [default: its manifest's]
     #[arg(long, value_name = "KIND", value_parser = kind_parser())]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<KindName>")]
     pub(crate) kind: Option<TemplateKind>,
 
-    /// What it is for [default: its manifest's]
+    /// Say what the template is for [default: its manifest's]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) summary: Option<String>,
 
-    /// The directory inside the source that is the template [default: the source's root]
+    /// The template's directory in the source [default: the source's root]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) subdir: Option<String>,
@@ -143,7 +144,7 @@ pub(crate) struct TemplateRegisterArgs {
     #[serde(default)]
     pub(crate) refresh: bool,
 
-    /// The digest the tree must have, sha256:<hex> [default: any]
+    /// Require this digest of the tree, sha256:<hex> [default: any]
     #[arg(long, value_name = "DIGEST")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
@@ -183,7 +184,7 @@ pub(crate) struct TemplateShowArgs {
     #[serde(default)]
     pub(crate) files: bool,
 
-    /// Read the source again, a Git one over the network, to see if it moved [default: false]
+    /// Read the source again to see if it moved [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) check_source: bool,

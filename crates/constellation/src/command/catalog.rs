@@ -88,13 +88,13 @@ pub(crate) enum CatalogCommand {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct CatalogAddArgs {
-    /// Its name here: lowercase letters, digits and hyphens; not official
+    /// The name to give the catalog: lowercase letters, digits and hyphens; not official
     #[arg(value_name = "NAME")]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "String")]
     pub(crate) name: CatalogName,
 
-    /// Its Git address, or an absolute path to a local repository
+    /// The catalog's Git address, or an absolute path to a local repository
     #[arg(value_name = "URL")]
     pub(crate) url: String,
 
@@ -109,7 +109,7 @@ pub(crate) struct CatalogAddArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct CatalogListArgs {
-    /// The official catalog's directory of third-party catalogs instead [default: false]
+    /// List the third-party catalogs the official one names instead [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) listed: bool,
@@ -120,7 +120,7 @@ pub(crate) struct CatalogListArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct CatalogNameArgs {
-    /// Which catalog
+    /// The catalog to show
     #[arg(value_name = "NAME")]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "String")]
@@ -132,7 +132,7 @@ pub(crate) struct CatalogNameArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct CatalogFetchArgs {
-    /// Which catalog [default: every known catalog]
+    /// The catalog to fetch [default: every known catalog]
     #[arg(value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
@@ -149,7 +149,7 @@ pub(crate) struct CatalogFetchArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
 pub(crate) struct CatalogRemoveArgs {
-    /// Which catalog
+    /// The catalog to remove
     #[arg(value_name = "NAME")]
     #[serde(deserialize_with = "input::parsed")]
     #[schemars(with = "String")]
