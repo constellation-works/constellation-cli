@@ -9,7 +9,7 @@ formation  absent  -        -       -
 NEXT                                                       WHY
 constellation init --root /nonexistent/data                there is no home directory at /nonexistent/data
 constellation tool install orbit --root /nonexistent/data  orbit is not installed
+export PATH=/nonexistent/data/bin:"$PATH"                  managed tools are linked in /nonexistent/data/bin, which is not on PATH; add this line to your shell profile
 npm install --global @orbit-tools/canon                    canon is not installed, and not yet manageable by this CLI
 npm install --global @orbit-tools/scribe                   scribe is not installed, and not yet manageable by this CLI
 npm install --global @orbit-tools/formation                formation is not installed, and not yet manageable by this CLI
-export PATH=/nonexistent/data/bin:"$PATH"                  managed tools are linked in /nonexistent/data/bin, which is not on PATH; add this line to your shell profile

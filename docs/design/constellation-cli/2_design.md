@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-22
+updated_date: 2026-12-24
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -889,7 +889,7 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | `dependency` | Every dependency is a workspace this machine knows |
 | `template` | Every template the Hub's manifest lists is registered here with the listed digest |
 
-`next` is ordered: what unblocks the most comes first. The human view prints the same payload as short tables followed by the `next` list.
+`next` is ordered: what unblocks the most comes first. Orbit, the `PATH` line and each installed tool's own setup come before the workspaces, and the tools a Hub can do without come after them. The human view prints the same payload as short tables followed by the `next` list.
 
 ## Repeat runs, failures and collisions
 
