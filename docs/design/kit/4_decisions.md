@@ -118,28 +118,35 @@ STD-03@3 §R29 says code that deletes must first establish positively that it
 owns the target and that the target holds nothing unrecoverable, and that
 ownership comes from recorded provenance, never from a location or a name.
 `make cleanup-branches` clears the linked worktrees and local branches that
-finished runs leave behind. Its scope is the point: it keeps only the primary
-and invoking checkouts, `main`, `agent-main` and the branches those kept trees
-check out. It is ported unchanged from Orbit, where it is the same sweep.
+finished runs leave behind. The script is Canon's.
+
+Without `CONFIRM=1` it lists what it would remove, marks dirty, unmerged and
+unreadable items, and changes nothing. With `CONFIRM=1` it saves uncommitted
+changes as patches and pins unmerged tips under `refs/cleanup-backups/` before
+it removes anything, reads each target's registration again just before the
+removal, and keeps and reports what it cannot read or save.
 
 ### Decision
 
-Deviation from STD-03@3 §R29 for `make cleanup-branches`: the script runs
-`git worktree remove --force` on every other linked worktree and
-`git branch -D` on every other local branch, with no merged or dirty check, no
-confirmation, no dry run and no preservation of uncommitted work first. The
-target is an explicit operator action, and its help line and script header say
-DESTRUCTIVE. The alternative, an ownership check against recorded provenance
-with a dry run before each removal, changes what the command deletes; the port
-keeps Orbit's behaviour, so the deviation stays.
+Deviation from STD-03@3 §R29 for `make cleanup-branches CONFIRM=1`, in two
+points:
+
+- Nothing records who made a worktree or a branch, so every one outside the
+  kept set is selected: all but the primary and invoking checkouts, `main`,
+  `agent-main` and the branches those trees check out. The operator who read
+  the list and passes `CONFIRM=1` stands in for the record.
+- Files Git ignores in a removed worktree, such as build output or a local
+  `.env`, are neither listed nor saved.
+
+The alternative for the first is an owner record written when a worktree is
+made, which no tool that makes them here writes.
 
 ### Consequences
 
-- Run it only when the indiscriminate scope is intended: a dirty or unmerged
-  worktree or branch outside the kept set is deleted with no record.
-- Cost: uncommitted work and commits that exist nowhere else are lost with no
-  recovery from this command, and no gate runs it, so the operator's choice to
-  run it is the only check.
+- Read the list before `CONFIRM=1`, and move ignored files you need. Do not run
+  it on a host where an Orbit drain is in progress: it would remove live
+  worktrees.
+- Cost: patches and pinned refs stay until somebody deletes them.
 
 ## Environment settings fall back rather than refuse
 
