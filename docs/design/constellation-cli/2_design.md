@@ -676,9 +676,10 @@ The CLI owns exactly what lies under `~/.constellation/tools/` with a receipt wh
 | Owner of an external install | Its own upgrade command |
 |---|---|
 | npm | `npm install --global <package>@latest` |
-| Homebrew | `brew upgrade <formula>` |
+| Homebrew | `brew upgrade constellation-works/tap/orbit`. The tap has no formula for the other tools, and the command says so |
+| cargo | `make install INSTALL_BIN_DIR="$HOME/.cargo/bin"` in the user's checkout: no tool is published on crates.io |
 | The tool's updater | `orbit update`, `scribe update`, `formation update` |
-| Canon by installer or cargo | Reinstall by the channel it came from |
+| Canon by installer | Reinstall by the channel it came from |
 
 ### Safe upgrade and removal
 

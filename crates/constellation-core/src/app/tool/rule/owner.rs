@@ -35,14 +35,24 @@ impl Owner {
         }
     }
 
-    /// The owner's own command that upgrades `recipe`'s tool.
+    /// The owner's own command that upgrades `recipe`'s tool, from a source
+    /// this project publishes. Where it publishes none, the command leaves the
+    /// name to the user and says so after `#`.
     #[must_use]
     pub fn upgrade_command(self, recipe: &Recipe) -> String {
         let tool = recipe.tool.name();
         match self {
             Self::Npm => format!("npm install --global {}@latest", recipe.package),
-            Self::Homebrew => format!("brew upgrade {tool}"),
-            Self::Cargo => format!("cargo install --locked --force {tool}"),
+            Self::Homebrew => match recipe.formula {
+                Some(formula) => format!("brew upgrade {formula}"),
+                None => format!(
+                    "brew upgrade <formula>    # constellation-works publishes none for {tool}"
+                ),
+            },
+            Self::Cargo => format!(
+                "make install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\"    # in your checkout of {}",
+                recipe.repository()
+            ),
             Self::Installer | Self::Other => match recipe.tool {
                 Tool::Canon => String::from("reinstall Canon by the channel it came from"),
                 Tool::Orbit | Tool::Scribe | Tool::Formation => format!("{tool} update"),
