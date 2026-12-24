@@ -40,6 +40,10 @@ constellation status --json
 `constellation`'s own `zsh`, `bash` and `fish` completion scripts in the last
 one. It also writes the guide skill in `skills/constellation-guide/`.
 
+A relative directory is read against the one the command started in, and every
+report shows the absolute path. A directory reached through a symbolic link of
+yours, or with `..` in its path, is refused by the first command that writes.
+
 Each step reports `created`, `unchanged`, `replaced`, `migrated`, `kept` or
 `skipped`. `replaced` covers the guide and `constellation`'s completion
 scripts when they differ from this binary's copy. `migrated` covers the
