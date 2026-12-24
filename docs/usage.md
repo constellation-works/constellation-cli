@@ -4,7 +4,7 @@ summary: "How to run constellation: setting up the home directory, status, the f
 reader: a person using constellation day to day
 question: how do I set up the home directory, run each command, and set its options?
 created_date: 2026-11-22
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 ---
 
 # Using constellation
@@ -332,19 +332,24 @@ and Orbit's workspace stay, so `register` restores the same id.
 
 A template is a tree `init` copies. `constellation-hub` and
 `constellation-node` are built in. `template register <name> <dir>` or
-`git+<url>[#<reference>]` reads the source once into a read-only snapshot under
-`templates/sha256-<hex>/`, named by its digest; a Git reference is pinned to a
-full commit. `--subdir` names the directory inside the source that is the
-template, and `--kind` says what the template makes when its own manifest does
-not. `template show --check-source` reads the source again, a Git one over the
-network, and reports whether it moved. `.git/` and `.orbit/` are left out and
-reported; a `constellation.toml` or a link leaving the tree is refused. Nothing
-in a template runs: its `constellation-template.toml` may list `next` commands,
-which `init` prints. A description or branch goes into one as a literal shell
-word, so write its placeholder unquoted; where that cannot be done safely the
-placeholder stays and the step's `why` gives the value. Every use re-hashes the
-snapshot, and one that no longer matches its digest is refused with
-`template_corrupt`; `--refresh` takes a new snapshot.
+`git+<url>[#<reference>]` reads the source once into a read-only snapshot
+under `templates/sha256-<hex>/`, named by its SHA-256 digest of the tree; a
+Git reference is pinned to a full commit. `--subdir` names the directory
+inside the source that is the template, and `--kind` says what the template
+makes when its own manifest does not.
+
+`.git/` and `.orbit/` are left out and reported; a `constellation.toml` or a
+link leaving the tree is refused. `template show --check-source` reads the
+source again, a Git one over the network, and reports whether it moved. Every
+use re-hashes the snapshot, and one that no longer matches its digest is
+refused with `template_corrupt`; `template register --refresh` takes a new
+snapshot.
+
+Nothing in a template runs: its `constellation-template.toml` may list `next`
+commands, which `init` prints. A description or branch (`{{description}}` or
+`{{branch}}`) goes into one as a literal shell word, so write its placeholder
+unquoted; where that cannot be done safely the placeholder stays and the step's
+`why` gives the value.
 
 `status` lists every Hub with its nodes and their checks: the path exists,
 the id in `constellation.toml` matches, the template snapshot is intact,
