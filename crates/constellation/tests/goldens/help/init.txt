@@ -1,16 +1,16 @@
-Create the home directory, its registry and the guide skill
+Set up Constellation: its home directory, registry and guide skill
 
 Usage: constellation init [OPTIONS]
 
 Options:
-      --skill-dir <DIR>  Also link the guide skill into this skills folder; the only link made under --root [default: none]
+      --skill-dir <DIR>  Also link the guide skill into this skills folder [default: none]
       --dry-run          Report each step and write nothing [default: false]
   -h, --help             Print help
   -V, --version          Print version
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

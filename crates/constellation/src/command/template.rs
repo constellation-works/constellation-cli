@@ -117,7 +117,7 @@ pub(crate) struct TemplateRegisterArgs {
     #[arg(value_name = "SOURCE")]
     pub(crate) source: String,
 
-    /// What it makes, when its manifest does not say [default: its manifest's]
+    /// What it makes [default: its manifest's]
     #[arg(long, value_name = "KIND", value_parser = kind_parser())]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<KindName>")]
@@ -128,7 +128,7 @@ pub(crate) struct TemplateRegisterArgs {
     #[serde(default)]
     pub(crate) summary: Option<String>,
 
-    /// The directory inside the source that is the template [default: the source's root]
+    /// The template's directory in the source [default: the source's root]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) subdir: Option<String>,
@@ -183,7 +183,7 @@ pub(crate) struct TemplateShowArgs {
     #[serde(default)]
     pub(crate) files: bool,
 
-    /// Read the source again, a Git one over the network, to see if it moved [default: false]
+    /// Read the source again to see if it moved [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) check_source: bool,

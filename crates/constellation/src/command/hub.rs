@@ -110,13 +110,13 @@ pub(crate) struct HubInitArgs {
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// The template to copy [default: defaults.hub_template, constellation-hub]
+    /// Its template [default: defaults.hub_template, constellation-hub]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) template: Option<String>,
 
-    /// A tool the Hub uses besides Orbit; repeat for more [default: defaults.tools]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// orbit, canon, scribe or formation; repeatable [default: defaults.tools]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
@@ -187,25 +187,25 @@ pub(crate) struct HubRegisterArgs {
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
 
-    /// The Hub's name [default: its constellation.toml's, else the directory's]
+    /// The Hub's name [default: its manifest's, else the directory's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) name: Option<WorkspaceName>,
 
-    /// The Hub's division [default: its constellation.toml's]
+    /// The Hub's division [default: its manifest's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) division: Option<DivisionName>,
 
-    /// A tool the Hub uses besides Orbit; repeat for more [default: its constellation.toml's]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// orbit, canon, scribe or formation; repeatable [default: its manifest's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
 
-    /// What the Hub is for [default: its constellation.toml's]
+    /// What the Hub is for [default: its manifest's]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
@@ -332,8 +332,8 @@ pub(crate) struct HubUpdateArgs {
     #[schemars(with = "Vec<String>")]
     pub(crate) label: Vec<Label>,
 
-    /// A tool to add; repeat for more [default: none]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// Add orbit, canon, scribe or formation; repeatable [default: none]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,

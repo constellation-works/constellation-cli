@@ -106,7 +106,7 @@ pub(crate) struct NodeInitArgs {
     #[schemars(with = "String")]
     pub(crate) name: WorkspaceName,
 
-    /// The Hub, by name or id [default: the Hub holding the current directory]
+    /// Its name or id [default: the Hub holding the current directory]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,
@@ -116,7 +116,7 @@ pub(crate) struct NodeInitArgs {
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// The template to copy [default: defaults.node_template, constellation-node]
+    /// Its template [default: defaults.node_template, constellation-node]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) template: Option<String>,
@@ -126,8 +126,8 @@ pub(crate) struct NodeInitArgs {
     #[serde(default)]
     pub(crate) dependency: Vec<String>,
 
-    /// A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// orbit, canon, scribe or formation; repeatable [default: the Hub's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
@@ -193,12 +193,12 @@ pub(crate) struct NodeRegisterArgs {
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
 
-    /// The Hub, by name or id [default: the Hub holding the current directory or PATH]
+    /// Its name or id [default: the Hub holding PATH or this directory]
     #[arg(long, value_name = "HUB")]
     #[serde(default)]
     pub(crate) hub: Option<String>,
 
-    /// The node's name [default: its constellation.toml's, else the directory's]
+    /// The node's name [default: its manifest's, else the directory's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
@@ -209,13 +209,13 @@ pub(crate) struct NodeRegisterArgs {
     #[serde(default)]
     pub(crate) dependency: Vec<String>,
 
-    /// A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// orbit, canon, scribe or formation; repeatable [default: the Hub's]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
 
-    /// What the node is for [default: its constellation.toml's]
+    /// What the node is for [default: its manifest's]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
@@ -344,8 +344,8 @@ pub(crate) struct NodeUpdateArgs {
     #[schemars(with = "Vec<String>")]
     pub(crate) label: Vec<Label>,
 
-    /// A tool to add; repeat for more [default: none]
-    #[arg(long, value_name = "TOOL", value_parser = tool_parser())]
+    /// Add orbit, canon, scribe or formation; repeatable [default: none]
+    #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,

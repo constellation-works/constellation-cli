@@ -6,11 +6,11 @@ Arguments:
   <PATH>  The repository to adopt
 
 Options:
-      --hub <HUB>               The Hub, by name or id [default: the Hub holding the current directory or PATH]
-      --name <NAME>             The node's name [default: its constellation.toml's, else the directory's]
+      --hub <HUB>               Its name or id [default: the Hub holding PATH or this directory]
+      --name <NAME>             The node's name [default: its manifest's, else the directory's]
       --dependency <WORKSPACE>  A workspace it needs, by name or id; repeat for more [default: none]
-      --tool <TOOL>             A tool the node uses besides Orbit; repeat for more [default: the Hub's tools] [possible values: orbit, canon, scribe, formation]
-      --description <TEXT>      What the node is for [default: its constellation.toml's]
+      --tool <TOOL>             orbit, canon, scribe or formation; repeatable [default: the Hub's]
+      --description <TEXT>      What the node is for [default: its manifest's]
       --label <KEY=VALUE>       A key=value label; repeat for more [default: none]
       --new-id                  Give a copied directory an id of its own [default: false]
       --without-orbit           Identify the node now and bind Orbit later [default: false]
@@ -20,7 +20,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

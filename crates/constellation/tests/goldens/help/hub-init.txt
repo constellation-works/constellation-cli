@@ -7,8 +7,8 @@ Arguments:
 
 Options:
       --path <DIR>          Where to make it [default: ./<NAME>]
-      --template <NAME>     The template to copy [default: defaults.hub_template, constellation-hub]
-      --tool <TOOL>         A tool the Hub uses besides Orbit; repeat for more [default: defaults.tools] [possible values: orbit, canon, scribe, formation]
+      --template <NAME>     Its template [default: defaults.hub_template, constellation-hub]
+      --tool <TOOL>         orbit, canon, scribe or formation; repeatable [default: defaults.tools]
       --division <NAME>     The Hub's division; an unknown one is created [default: none]
       --without-orbit       Identify the Hub now and bind Orbit later [default: false]
       --description <TEXT>  What the Hub is for [default: empty]
@@ -21,7 +21,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $CONSTELLATION_FORMAT, else auto] [possible values: auto, table, json]
+      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

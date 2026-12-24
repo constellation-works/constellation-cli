@@ -41,11 +41,11 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
     assert!(rendered.contains(
-        "Setup:\n  init         Create the home directory, its registry and the guide skill\n"
+        "Setup:\n  init         Set up Constellation: its home directory, registry and guide skill\n"
     ));
     assert!(rendered.contains("  status       Show what exists and what to do next\n"));
     assert!(rendered.contains("  completions  Print shell completions\n"));
-    assert!(rendered.contains("Help:\n  help         Print this message"));
+    assert!(rendered.contains("\n  help         Print this message"));
 }
 
 #[test]
@@ -375,6 +375,17 @@ fn every_command_and_flag_has_help_text_and_every_flag_its_default() {
                     "`{path}` flag `--{}` help states no default: {help:?}",
                     arg.get_long().unwrap_or(arg.get_id().as_str())
                 );
+                // A list of values the parser does not print is in the words.
+                if arg.is_hide_possible_values_set() {
+                    for value in arg.get_possible_values() {
+                        assert!(
+                            help.contains(value.get_name()),
+                            "`{path}` flag `--{}` hides the value `{}`",
+                            arg.get_long().unwrap_or(arg.get_id().as_str()),
+                            value.get_name()
+                        );
+                    }
+                }
             }
         }
     }

@@ -188,8 +188,9 @@ scripts for `constellation` and every installed tool:
   ```
 
 The command line's behaviour is the cw-kit's (`cw-cli`), shared by every
-Constellation CLI. A command displays a table on a terminal and
-tab-separated lines in a pipe, and writes only its result to stdout;
+Constellation CLI. `--format` picks how a result is written: `table`, `json`
+(one JSON document, also `--json`), or `auto`, a table on a terminal and
+tab-separated lines in a pipe. A command writes only its result to stdout;
 notices, warnings and errors go to stderr. A failure is an `error:` line,
 followed by a `hint:` line when there is a known fix. With `--json`, a
 result is one JSON document on one line of stdout, and a failure is one
@@ -224,6 +225,13 @@ constellation node register ~/workshop/codebases/toolkit --hub workshop
 constellation template register studio-hub ~/templates/studio-hub --kind hub
 constellation hub init studio --template studio-hub
 ```
+
+`--tool` names a tool the Hub or node uses besides Orbit. `--tool`,
+`--dependency` and `--label` can each be given more than once. The manifest
+that `--help` names as a default is the workspace's own
+`constellation.toml`. `node init` without `--hub` takes the Hub that holds the
+current directory, and `node register` the one that holds the current
+directory or the path it is given.
 
 `init` and `register` run the same seven steps: check, reserve the id in
 the registry, create the tree (`init` only: `git init` and the template's
@@ -318,17 +326,19 @@ and Orbit's workspace stay, so `register` restores the same id.
 
 A template is a tree `init` copies. `constellation-hub` and
 `constellation-node` are built in. `template register <name> <dir>` or
-`git+<url>[#<reference>]` reads the source once into a read-only snapshot
-under `templates/sha256-<hex>/`, named by its digest; a Git reference is
-pinned to a full commit. `.git/` and `.orbit/` are left out and reported;
-a `constellation.toml` or a link leaving the tree is refused. Nothing in a
-template runs: its `constellation-template.toml` may list `next` commands,
+`git+<url>[#<reference>]` reads the source once into a read-only snapshot under
+`templates/sha256-<hex>/`, named by its digest; a Git reference is pinned to a
+full commit. `--subdir` names the directory inside the source that is the
+template, and `--kind` says what the template makes when its own manifest does
+not. `template show --check-source` reads the source again, a Git one over the
+network, and reports whether it moved. `.git/` and `.orbit/` are left out and
+reported; a `constellation.toml` or a link leaving the tree is refused. Nothing
+in a template runs: its `constellation-template.toml` may list `next` commands,
 which `init` prints. A description or branch goes into one as a literal shell
 word, so write its placeholder unquoted; where that cannot be done safely the
 placeholder stays and the step's `why` gives the value. Every use re-hashes the
-snapshot, and one that no longer
-matches its digest is refused with `template_corrupt`; `--refresh` takes a
-new snapshot.
+snapshot, and one that no longer matches its digest is refused with
+`template_corrupt`; `--refresh` takes a new snapshot.
 
 `status` lists every Hub with its nodes and their checks: the path exists,
 the id in `constellation.toml` matches, the template snapshot is intact,

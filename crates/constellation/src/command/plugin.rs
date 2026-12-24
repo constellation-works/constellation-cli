@@ -133,7 +133,7 @@ pub(crate) struct PluginShowArgs {
     #[schemars(with = "Option<String>")]
     pub(crate) version: Option<Version>,
 
-    /// Fetch the pinned source into staging/ and compare it with the entry [default: false]
+    /// Fetch the pinned source and compare it with the entry [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) source: bool,
@@ -157,7 +157,7 @@ pub(crate) struct PluginChangeArgs {
     #[schemars(with = "Option<String>")]
     pub(crate) version: Option<Version>,
 
-    /// The digest you inspected, as sha256:<hex>; required with --confirm [default: none]
+    /// The sha256:<hex> you inspected; required with --confirm [default: none]
     #[arg(long, value_name = "DIGEST")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]

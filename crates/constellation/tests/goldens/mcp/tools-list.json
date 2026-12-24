@@ -3,7 +3,7 @@
     "annotations": {
       "readOnlyHint": false
     },
-    "description": "Create the home directory, its registry and the guide skill",
+    "description": "Set up Constellation: its home directory, registry and guide skill",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -15,7 +15,7 @@
         },
         "skill_dir": {
           "default": null,
-          "description": "Also link the guide skill into this skills folder; the only link made under --root\n[default: none]",
+          "description": "Also link the guide skill into this skills folder [default: none]",
           "type": [
             "string",
             "null"
@@ -146,7 +146,7 @@
         },
         "template": {
           "default": null,
-          "description": "The template to copy [default: defaults.hub_template, constellation-hub]",
+          "description": "Its template [default: defaults.hub_template, constellation-hub]",
           "type": [
             "string",
             "null"
@@ -154,7 +154,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool the Hub uses besides Orbit; repeat for more [default: defaults.tools]",
+          "description": "orbit, canon, scribe or formation; repeatable [default: defaults.tools]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -195,7 +195,7 @@
       "properties": {
         "description": {
           "default": null,
-          "description": "What the Hub is for [default: its constellation.toml's]",
+          "description": "What the Hub is for [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -203,7 +203,7 @@
         },
         "division": {
           "default": null,
-          "description": "The Hub's division [default: its constellation.toml's]",
+          "description": "The Hub's division [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -223,7 +223,7 @@
         },
         "name": {
           "default": null,
-          "description": "The Hub's name [default: its constellation.toml's, else the directory's]",
+          "description": "The Hub's name [default: its manifest's, else the directory's]",
           "type": [
             "string",
             "null"
@@ -240,7 +240,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool the Hub uses besides Orbit; repeat for more [default: its constellation.toml's]",
+          "description": "orbit, canon, scribe or formation; repeatable [default: its manifest's]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -388,7 +388,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool to add; repeat for more [default: none]",
+          "description": "Add orbit, canon, scribe or formation; repeatable [default: none]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -484,7 +484,7 @@
         },
         "hub": {
           "default": null,
-          "description": "The Hub, by name or id [default: the Hub holding the current directory]",
+          "description": "Its name or id [default: the Hub holding the current directory]",
           "type": [
             "string",
             "null"
@@ -519,7 +519,7 @@
         },
         "template": {
           "default": null,
-          "description": "The template to copy [default: defaults.node_template, constellation-node]",
+          "description": "Its template [default: defaults.node_template, constellation-node]",
           "type": [
             "string",
             "null"
@@ -527,7 +527,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]",
+          "description": "orbit, canon, scribe or formation; repeatable [default: the Hub's]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -576,7 +576,7 @@
         },
         "description": {
           "default": null,
-          "description": "What the node is for [default: its constellation.toml's]",
+          "description": "What the node is for [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -589,7 +589,7 @@
         },
         "hub": {
           "default": null,
-          "description": "The Hub, by name or id [default: the Hub holding the current directory or PATH]",
+          "description": "Its name or id [default: the Hub holding PATH or this directory]",
           "type": [
             "string",
             "null"
@@ -604,7 +604,7 @@
         },
         "name": {
           "default": null,
-          "description": "The node's name [default: its constellation.toml's, else the directory's]",
+          "description": "The node's name [default: its manifest's, else the directory's]",
           "type": [
             "string",
             "null"
@@ -621,7 +621,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool the node uses besides Orbit; repeat for more [default: the Hub's tools]",
+          "description": "orbit, canon, scribe or formation; repeatable [default: the Hub's]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -777,7 +777,7 @@
         },
         "tool": {
           "default": [],
-          "description": "A tool to add; repeat for more [default: none]",
+          "description": "Add orbit, canon, scribe or formation; repeatable [default: none]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -863,7 +863,7 @@
             }
           ],
           "default": null,
-          "description": "What it makes, when its manifest does not say [default: its manifest's]"
+          "description": "What it makes [default: its manifest's]"
         },
         "name": {
           "description": "The name to register it under; constellation- is reserved",
@@ -888,7 +888,7 @@
         },
         "subdir": {
           "default": null,
-          "description": "The directory inside the source that is the template [default: the source's root]",
+          "description": "The template's directory in the source [default: the source's root]",
           "type": [
             "string",
             "null"
@@ -957,7 +957,7 @@
       "properties": {
         "check_source": {
           "default": false,
-          "description": "Read the source again, a Git one over the network, to see if it moved [default: false]",
+          "description": "Read the source again to see if it moved [default: false]",
           "type": "boolean"
         },
         "files": {
@@ -1365,7 +1365,7 @@
         },
         "source": {
           "default": false,
-          "description": "Fetch the pinned source into staging/ and compare it with the entry [default: false]",
+          "description": "Fetch the pinned source and compare it with the entry [default: false]",
           "type": "boolean"
         },
         "version": {
@@ -1400,7 +1400,7 @@
         },
         "digest": {
           "default": null,
-          "description": "The digest you inspected, as sha256:<hex>; required with --confirm [default: none]",
+          "description": "The sha256:<hex> you inspected; required with --confirm [default: none]",
           "type": [
             "string",
             "null"
@@ -1442,7 +1442,7 @@
         },
         "digest": {
           "default": null,
-          "description": "The digest you inspected, as sha256:<hex>; required with --confirm [default: none]",
+          "description": "The sha256:<hex> you inspected; required with --confirm [default: none]",
           "type": [
             "string",
             "null"
