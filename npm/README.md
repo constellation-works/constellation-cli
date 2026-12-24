@@ -1,8 +1,26 @@
 # Constellation CLI
 
-Install with `npm install --global @orbit-tools/constellation` and run
-`constellation --help`. Requires Node.js 18 or later on macOS or glibc Linux
-for x64 or arm64.
+`constellation` sets up a machine for Orbit, Canon, Scribe and Formation, and the
+repositories your coding agents work in. It shows what is missing and which command
+to run next.
+
+```sh
+npm install --global @orbit-tools/constellation
+constellation init
+constellation status
+```
+
+You need Node.js 18 or later, `git` and `curl`, on macOS or on Linux with glibc 2.35 or
+later (Ubuntu 22.04 or newer), on x64 or arm64. The
+[project page](https://github.com/constellation-works/constellation-cli) has the full
+quick start.
+
+To update, run `npm install --global @orbit-tools/constellation@latest`, then
+`constellation init`, which refreshes the guide skill and the shell completions. To remove
+the command, run `npm uninstall --global @orbit-tools/constellation`. Your
+`~/.constellation` directory, with the tools installed there, stays until you delete it.
+
+## How the install works
 
 Installation downloads the matching native executable from the
 [GitHub release](https://github.com/constellation-works/constellation-cli/releases)
@@ -19,6 +37,8 @@ version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).
 The cache must be writable by the invoking user. To use a local build instead,
 set `CONSTELLATION_BINARY` to its absolute path.
+
+## Signals and cancellation
 
 The wrapper runs the native executable (and the lazy installer) in its own
 process group. A `SIGINT`, `SIGTERM` or `SIGHUP` sent to the wrapper goes to

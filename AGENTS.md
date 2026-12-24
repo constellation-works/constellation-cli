@@ -1,14 +1,8 @@
 # constellation — agent guide
 
-Loaded as both `AGENTS.md` and `CLAUDE.md` (a symlink). constellation: <one line — what it does and for whom>. Generated from the constellation Rust CLI template, version 57, kind `cli-bare` (recorded in `template.toml`).
+Loaded as both `AGENTS.md` and `CLAUDE.md` (a symlink). constellation sets up a machine for Orbit, Canon, Scribe and Formation, and the Hubs and nodes they work in, for a person or for an agent. Generated from the constellation Rust CLI template, version 57, kind `cli-bare` (recorded in `template.toml`).
 
-## Starting a project from this template
-
-Keep the architecture from the first command, even when the entire first feature would fit in one file. Replace the example domain in place. Follow a command from `main` and the CLI handler through the kit's chokepoint and the core app to the store's record repositories. Use the shared kit for infrastructure and carry the dependency checks and tests into the new project. Keep this guidance when you update the project name and description.
-
-This structure comes from growing Scribe and Orbit. Moving file access, queries and application rules out of handlers after more commands depend on them costs repeated refactors across projects. Starting with the boundaries in place gives the second feature an example it can follow.
-
-Before the first commit, trace one real command against [ARCHITECTURE.md](ARCHITECTURE.md) and run the template gates. The upstream template evolves. Use the integrated revision you generated from as the baseline and check its design decisions when a layout is in transition.
+A new command follows the existing ones: from `main` and the CLI handler through the kit's chokepoint and the core app to the store. [ARCHITECTURE.md](ARCHITECTURE.md) describes the layers.
 
 ## Rules and gates
 
