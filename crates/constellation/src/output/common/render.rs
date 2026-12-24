@@ -96,9 +96,7 @@ pub(crate) fn finish_completions<O: Write, E: Write>(
     matches: &clap::ArgMatches,
     command: &clap::Command,
 ) -> ExitCode {
-    let mut cleaned = command.clone();
-    strip_version_flags(&mut cleaned);
-    cw_cli::completion::handle(matches, &cleaned, sink);
+    cw_cli::completion::handle(matches, command, sink);
     match sink.finish().map_err(error::output_error) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => report(sink, &err),
@@ -108,8 +106,6 @@ pub(crate) fn finish_completions<O: Write, E: Write>(
 /// Render `constellation`'s own shell completion scripts for `zsh`, `bash` and
 /// `fish` using [`cw_cli::completion::handle`].
 pub(crate) fn completion_scripts(command: &clap::Command) -> Vec<CompletionScript> {
-    let mut cleaned = command.clone();
-    strip_version_flags(&mut cleaned);
     Shell::ALL
         .into_iter()
         .filter_map(|shell| {
@@ -124,7 +120,7 @@ pub(crate) fn completion_scripts(command: &clap::Command) -> Vec<CompletionScrip
                 None,
             );
             let mut sink = Sink::new(terminal, Vec::new(), Vec::new());
-            if !cw_cli::completion::handle(&matches, &cleaned, &mut sink) {
+            if !cw_cli::completion::handle(&matches, command, &mut sink) {
                 return None;
             }
             let _ = sink.finish();
@@ -132,17 +128,4 @@ pub(crate) fn completion_scripts(command: &clap::Command) -> Vec<CompletionScrip
             Some(CompletionScript { shell, script })
         })
         .collect()
-}
-
-/// Disable clap's synthetic version flag across `command` and its subcommands
-/// before handing it to `cw_cli::completion::handle`. `cw-cli` 0.1.1 builds
-/// the command (materializing `ArgAction::Version`) and copies arguments onto a
-/// fresh `Command` without `.version(...)`, which trips clap's debug assertion.
-fn strip_version_flags(command: &mut clap::Command) {
-    *command = std::mem::take(command)
-        .disable_version_flag(true)
-        .propagate_version(false);
-    for sub in command.get_subcommands_mut() {
-        strip_version_flags(sub);
-    }
 }

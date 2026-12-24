@@ -81,7 +81,7 @@ jobs:
         if: env.DOCS_ONLY != 'true'
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         if: env.DOCS_ONLY != 'true'
-        with: { tool: "cargo-nextest@0.9.136,cargo-deny@0.19.9" }
+        with: { tool: "cargo-nextest@0.9.148,cargo-deny@0.19.9" }
       - run: make ci
         if: env.DOCS_ONLY != 'true'
         env:
