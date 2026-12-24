@@ -3,7 +3,7 @@ Remove a tool this CLI installed
 Usage: constellation tool uninstall [OPTIONS] <TOOL>
 
 Arguments:
-  <TOOL>  Which tool [possible values: orbit, canon, scribe, formation]
+  <TOOL>  The tool to uninstall [possible values: orbit, canon, scribe, formation]
 
 Options:
       --confirm  Remove the files; required, since they are deleted [default: false]
@@ -13,7 +13,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

@@ -3,7 +3,7 @@ Show one catalog: where it comes from, its commit and its plugins
 Usage: constellation catalog show [OPTIONS] <NAME>
 
 Arguments:
-  <NAME>  Which catalog
+  <NAME>  The catalog to show
 
 Options:
   -h, --help     Print help
@@ -11,7 +11,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

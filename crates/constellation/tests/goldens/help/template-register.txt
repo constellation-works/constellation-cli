@@ -4,22 +4,22 @@ Usage: constellation template register [OPTIONS] <NAME> <SOURCE>
 
 Arguments:
   <NAME>    The name to register it under; constellation- is reserved
-  <SOURCE>  A directory, or git+<url>[#<reference>]
+  <SOURCE>  Where the template is: a directory, or git+<url>[#<reference>]
 
 Options:
-      --kind <KIND>        What it makes [default: its manifest's] [possible values: hub, node]
-      --summary <TEXT>     What it is for [default: its manifest's]
+      --kind <KIND>        Kind of template [default: its manifest's] [possible values: hub, node]
+      --summary <TEXT>     Say what the template is for [default: its manifest's]
       --subdir <DIR>       The template's directory in the source [default: the source's root]
       --revision <COMMIT>  The full commit to pin a Git source to [default: the reference's commit]
       --refresh            Read the source again and take a new snapshot [default: false]
-      --digest <DIGEST>    The digest the tree must have, sha256:<hex> [default: any]
+      --digest <DIGEST>    Require this digest of the tree, sha256:<hex> [default: any]
       --dry-run            Report what would be registered and write nothing [default: false]
   -h, --help               Print help
   -V, --version            Print version
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:
@@ -30,4 +30,5 @@ Examples:
 Reads the source once and keeps a read-only snapshot named by its digest; a
 Git reference is pinned to a full commit, and --digest sha256:<hex> refuses
 any other tree. Nothing in it runs. .git/ and .orbit/ are left out; a
-constellation.toml or a link leaving the tree is refused.
+constellation.toml or a link leaving the tree is refused. The manifest is the
+template's own constellation-template.toml.

@@ -29,7 +29,7 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

@@ -233,7 +233,9 @@ constellation hub init studio --template studio-hub
 `--tool` names a tool the Hub or node uses besides Orbit. `--tool`,
 `--dependency` and `--label` can each be given more than once. The manifest
 that `--help` names as a default is the workspace's own
-`constellation.toml`. `node init` without `--hub` takes the Hub that holds the
+`constellation.toml`, and the config is the `[defaults]` table of the home
+directory's `config.toml`: `tools`, `hub_template`, `node_template` and
+`branch`. `node init` without `--hub` takes the Hub that holds the
 current directory, and `node register` the one that holds the current
 directory or the path it is given.
 

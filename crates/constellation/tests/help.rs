@@ -4,6 +4,9 @@
 //!
 //! Each check is a function from a page to what is wrong with it, so a test
 //! can also show that it finds a fault.
+//!
+//! What no test can see: each line says by itself what the option does, and its
+//! values come after that. The longer truth belongs in `docs/usage.md`.
 #![cfg_attr(
     test,
     allow(

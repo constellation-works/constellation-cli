@@ -151,7 +151,7 @@ pub(crate) struct PluginChangeArgs {
     #[schemars(with = "String")]
     pub(crate) plugin: PluginRef,
 
-    /// The version [default: the newest that suits this machine]
+    /// The version to hand over [default: the newest that suits this machine]
     #[arg(long, value_name = "VERSION")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
@@ -163,7 +163,7 @@ pub(crate) struct PluginChangeArgs {
     #[schemars(with = "Option<String>")]
     pub(crate) digest: Option<Digest>,
 
-    /// Do it; without it the record and the steps are printed [default: false]
+    /// Hand it over; else only print the record and steps [default: false]
     #[arg(long)]
     #[serde(default)]
     pub(crate) confirm: bool,

@@ -90,7 +90,7 @@
       "properties": {
         "branch": {
           "default": null,
-          "description": "Its base branch [default: defaults.branch, main]",
+          "description": "Base branch to record [default: config, else main]",
           "type": [
             "string",
             "null"
@@ -98,7 +98,7 @@
         },
         "description": {
           "default": null,
-          "description": "What the Hub is for [default: empty]",
+          "description": "Say what the Hub is for [default: empty]",
           "type": [
             "string",
             "null"
@@ -106,7 +106,7 @@
         },
         "division": {
           "default": null,
-          "description": "The Hub's division; an unknown one is created [default: none]",
+          "description": "Put the Hub in a division, made if unknown [default: none]",
           "type": [
             "string",
             "null"
@@ -118,7 +118,7 @@
           "type": "boolean"
         },
         "label": {
-          "description": "A key=value label; repeat for more [default: none]",
+          "description": "Add a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -130,7 +130,7 @@
         },
         "path": {
           "default": null,
-          "description": "Where to make it [default: ./<NAME>]",
+          "description": "Where to make the Hub [default: ./<NAME>]",
           "type": [
             "string",
             "null"
@@ -138,7 +138,7 @@
         },
         "remote": {
           "default": null,
-          "description": "Its Git remote [default: empty]",
+          "description": "Git remote to record [default: empty]",
           "type": [
             "string",
             "null"
@@ -146,7 +146,7 @@
         },
         "template": {
           "default": null,
-          "description": "Its template [default: defaults.hub_template, constellation-hub]",
+          "description": "Template to copy [default: config, else constellation-hub]",
           "type": [
             "string",
             "null"
@@ -154,7 +154,7 @@
         },
         "tool": {
           "default": [],
-          "description": "orbit, canon, scribe or formation; repeatable [default: defaults.tools]",
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: config]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -195,7 +195,7 @@
       "properties": {
         "description": {
           "default": null,
-          "description": "What the Hub is for [default: its manifest's]",
+          "description": "Say what the Hub is for [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -203,7 +203,7 @@
         },
         "division": {
           "default": null,
-          "description": "The Hub's division [default: its manifest's]",
+          "description": "Put the Hub in this division [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -215,7 +215,7 @@
           "type": "boolean"
         },
         "label": {
-          "description": "A key=value label; repeat for more [default: none]",
+          "description": "Add a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -223,7 +223,7 @@
         },
         "name": {
           "default": null,
-          "description": "The Hub's name [default: its manifest's, else the directory's]",
+          "description": "Name the Hub [default: its manifest's, else the directory's]",
           "type": [
             "string",
             "null"
@@ -240,7 +240,7 @@
         },
         "tool": {
           "default": [],
-          "description": "orbit, canon, scribe or formation; repeatable [default: its manifest's]",
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: manifest]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -324,7 +324,7 @@
       "properties": {
         "branch": {
           "default": null,
-          "description": "A new base branch [default: unchanged]",
+          "description": "Change the base branch [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -332,7 +332,7 @@
         },
         "description": {
           "default": null,
-          "description": "A new description [default: unchanged]",
+          "description": "Change the description [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -340,7 +340,7 @@
         },
         "division": {
           "default": null,
-          "description": "A new division [default: unchanged]",
+          "description": "Move the Hub to this division [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -356,7 +356,7 @@
           "type": "string"
         },
         "label": {
-          "description": "A key=value label to set; repeat for more [default: none]",
+          "description": "Set a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -364,7 +364,7 @@
         },
         "name": {
           "default": null,
-          "description": "A new name; the id is unchanged [default: unchanged]",
+          "description": "Change the name; the id stays [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -372,7 +372,7 @@
         },
         "path": {
           "default": null,
-          "description": "Where the Hub now sits [default: unchanged]",
+          "description": "Record where the Hub now sits [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -380,7 +380,7 @@
         },
         "remote": {
           "default": null,
-          "description": "A new remote [default: unchanged]",
+          "description": "Change the recorded Git remote [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -455,7 +455,7 @@
       "properties": {
         "branch": {
           "default": null,
-          "description": "Its base branch [default: the Hub's branch]",
+          "description": "Base branch to record [default: the Hub's branch]",
           "type": [
             "string",
             "null"
@@ -463,7 +463,7 @@
         },
         "dependency": {
           "default": [],
-          "description": "A workspace it needs, by name or id; repeat for more [default: none]",
+          "description": "Add a workspace it needs, by name or id; repeatable [default: none]",
           "items": {
             "type": "string"
           },
@@ -471,7 +471,7 @@
         },
         "description": {
           "default": null,
-          "description": "What the node is for [default: empty]",
+          "description": "Say what the node is for [default: empty]",
           "type": [
             "string",
             "null"
@@ -484,14 +484,14 @@
         },
         "hub": {
           "default": null,
-          "description": "Its name or id [default: the Hub holding the current directory]",
+          "description": "Hub name or id [default: the Hub holding the current directory]",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "A key=value label; repeat for more [default: none]",
+          "description": "Add a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -503,7 +503,7 @@
         },
         "path": {
           "default": null,
-          "description": "Where to make it [default: <hub>/codebases/<NAME>]",
+          "description": "Where to make the node [default: <hub>/codebases/<NAME>]",
           "type": [
             "string",
             "null"
@@ -511,7 +511,7 @@
         },
         "remote": {
           "default": null,
-          "description": "Its Git remote [default: empty]",
+          "description": "Git remote to record [default: empty]",
           "type": [
             "string",
             "null"
@@ -519,7 +519,7 @@
         },
         "template": {
           "default": null,
-          "description": "Its template [default: defaults.node_template, constellation-node]",
+          "description": "Template to copy [default: config, else constellation-node]",
           "type": [
             "string",
             "null"
@@ -527,7 +527,7 @@
         },
         "tool": {
           "default": [],
-          "description": "orbit, canon, scribe or formation; repeatable [default: the Hub's]",
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: Hub's]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -568,7 +568,7 @@
       "properties": {
         "dependency": {
           "default": [],
-          "description": "A workspace it needs, by name or id; repeat for more [default: none]",
+          "description": "Add a workspace it needs, by name or id; repeatable [default: none]",
           "items": {
             "type": "string"
           },
@@ -576,7 +576,7 @@
         },
         "description": {
           "default": null,
-          "description": "What the node is for [default: its manifest's]",
+          "description": "Say what the node is for [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -589,14 +589,14 @@
         },
         "hub": {
           "default": null,
-          "description": "Its name or id [default: the Hub holding PATH or this directory]",
+          "description": "Hub name or id [default: the Hub holding PATH or this directory]",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "A key=value label; repeat for more [default: none]",
+          "description": "Add a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -604,7 +604,7 @@
         },
         "name": {
           "default": null,
-          "description": "The node's name [default: its manifest's, else the directory's]",
+          "description": "Name the node [default: its manifest's, else the directory's]",
           "type": [
             "string",
             "null"
@@ -621,7 +621,7 @@
         },
         "tool": {
           "default": [],
-          "description": "orbit, canon, scribe or formation; repeatable [default: the Hub's]",
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: Hub's]",
           "items": {
             "$ref": "#/$defs/Tool"
           },
@@ -705,7 +705,7 @@
       "properties": {
         "branch": {
           "default": null,
-          "description": "A new base branch [default: unchanged]",
+          "description": "Change the base branch [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -713,7 +713,7 @@
         },
         "dependency": {
           "default": [],
-          "description": "A workspace to add as a dependency; repeat for more [default: none]",
+          "description": "Add a workspace it needs, by name or id; repeatable [default: none]",
           "items": {
             "type": "string"
           },
@@ -721,7 +721,7 @@
         },
         "description": {
           "default": null,
-          "description": "A new description [default: unchanged]",
+          "description": "Change the description [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -734,14 +734,14 @@
         },
         "hub": {
           "default": null,
-          "description": "Move it to this Hub, by name or id [default: unchanged]",
+          "description": "Move the node to this Hub, by name or id [default: unchanged]",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "A key=value label to set; repeat for more [default: none]",
+          "description": "Set a key=value label; repeat for more [default: none]",
           "items": {
             "type": "string"
           },
@@ -749,7 +749,7 @@
         },
         "name": {
           "default": null,
-          "description": "A new name; the id is unchanged [default: unchanged]",
+          "description": "Change the name; the id stays [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -761,7 +761,7 @@
         },
         "path": {
           "default": null,
-          "description": "Where the node now sits [default: unchanged]",
+          "description": "Record where the node now sits [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -769,7 +769,7 @@
         },
         "remote": {
           "default": null,
-          "description": "A new remote [default: unchanged]",
+          "description": "Change the recorded Git remote [default: unchanged]",
           "type": [
             "string",
             "null"
@@ -842,7 +842,7 @@
       "properties": {
         "digest": {
           "default": null,
-          "description": "The digest the tree must have, sha256:<hex> [default: any]",
+          "description": "Require this digest of the tree, sha256:<hex> [default: any]",
           "type": [
             "string",
             "null"
@@ -863,7 +863,7 @@
             }
           ],
           "default": null,
-          "description": "What it makes [default: its manifest's]"
+          "description": "Kind of template [default: its manifest's]"
         },
         "name": {
           "description": "The name to register it under; constellation- is reserved",
@@ -883,7 +883,7 @@
           ]
         },
         "source": {
-          "description": "A directory, or git+<url>[#<reference>]",
+          "description": "Where the template is: a directory, or git+<url>[#<reference>]",
           "type": "string"
         },
         "subdir": {
@@ -896,7 +896,7 @@
         },
         "summary": {
           "default": null,
-          "description": "What it is for [default: its manifest's]",
+          "description": "Say what the template is for [default: its manifest's]",
           "type": [
             "string",
             "null"
@@ -1042,7 +1042,7 @@
       "properties": {
         "tool": {
           "$ref": "#/$defs/Tool",
-          "description": "Which tool"
+          "description": "The tool to show"
         }
       },
       "required": [
@@ -1079,7 +1079,7 @@
         },
         "tool": {
           "$ref": "#/$defs/Tool",
-          "description": "Which tool"
+          "description": "The tool to install"
         },
         "version": {
           "default": null,
@@ -1119,7 +1119,7 @@
       "properties": {
         "all": {
           "default": false,
-          "description": "Every managed tool; without --confirm only the plan is printed [default: false]",
+          "description": "Upgrade every managed tool; without --confirm only print the plan [default: false]",
           "type": "boolean"
         },
         "confirm": {
@@ -1142,7 +1142,7 @@
             }
           ],
           "default": null,
-          "description": "Which tool to upgrade; give it or --all [default: none]"
+          "description": "The tool to upgrade; give it or --all [default: none]"
         }
       },
       "type": "object"
@@ -1181,7 +1181,7 @@
         },
         "tool": {
           "$ref": "#/$defs/Tool",
-          "description": "Which tool"
+          "description": "The tool to uninstall"
         }
       },
       "required": [
@@ -1206,11 +1206,11 @@
           "type": "boolean"
         },
         "name": {
-          "description": "Its name here: lowercase letters, digits and hyphens; not official",
+          "description": "The name to give the catalog: lowercase letters, digits and hyphens; not official",
           "type": "string"
         },
         "url": {
-          "description": "Its Git address, or an absolute path to a local repository",
+          "description": "The catalog's Git address, or an absolute path to a local repository",
           "type": "string"
         }
       },
@@ -1233,7 +1233,7 @@
       "properties": {
         "listed": {
           "default": false,
-          "description": "The official catalog's directory of third-party catalogs instead [default: false]",
+          "description": "List the third-party catalogs the official one names instead [default: false]",
           "type": "boolean"
         }
       },
@@ -1251,7 +1251,7 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "Which catalog",
+          "description": "The catalog to show",
           "type": "string"
         }
       },
@@ -1278,7 +1278,7 @@
         },
         "name": {
           "default": null,
-          "description": "Which catalog [default: every known catalog]",
+          "description": "The catalog to fetch [default: every known catalog]",
           "type": [
             "string",
             "null"
@@ -1309,7 +1309,7 @@
           "type": "boolean"
         },
         "name": {
-          "description": "Which catalog",
+          "description": "The catalog to remove",
           "type": "string"
         }
       },
@@ -1395,7 +1395,7 @@
       "properties": {
         "confirm": {
           "default": false,
-          "description": "Do it; without it the record and the steps are printed [default: false]",
+          "description": "Hand it over; else only print the record and steps [default: false]",
           "type": "boolean"
         },
         "digest": {
@@ -1412,7 +1412,7 @@
         },
         "version": {
           "default": null,
-          "description": "The version [default: the newest that suits this machine]",
+          "description": "The version to hand over [default: the newest that suits this machine]",
           "type": [
             "string",
             "null"
@@ -1437,7 +1437,7 @@
       "properties": {
         "confirm": {
           "default": false,
-          "description": "Do it; without it the record and the steps are printed [default: false]",
+          "description": "Hand it over; else only print the record and steps [default: false]",
           "type": "boolean"
         },
         "digest": {
@@ -1454,7 +1454,7 @@
         },
         "version": {
           "default": null,
-          "description": "The version [default: the newest that suits this machine]",
+          "description": "The version to hand over [default: the newest that suits this machine]",
           "type": [
             "string",
             "null"

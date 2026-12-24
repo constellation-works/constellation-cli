@@ -3,13 +3,13 @@ List the known catalogs, or the official catalog's listed directory
 Usage: constellation catalog list [OPTIONS]
 
 Options:
-      --listed   The official catalog's directory of third-party catalogs instead [default: false]
+      --listed   List the third-party catalogs the official one names instead [default: false]
   -h, --help     Print help
   -V, --version  Print version
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:

@@ -6,11 +6,11 @@ Arguments:
   <PATH>  The directory to adopt
 
 Options:
-      --name <NAME>         The Hub's name [default: its manifest's, else the directory's]
-      --division <NAME>     The Hub's division [default: its manifest's]
-      --tool <TOOL>         orbit, canon, scribe or formation; repeatable [default: its manifest's]
-      --description <TEXT>  What the Hub is for [default: its manifest's]
-      --label <KEY=VALUE>   A key=value label; repeat for more [default: none]
+      --name <NAME>         Name the Hub [default: its manifest's, else the directory's]
+      --division <NAME>     Put the Hub in this division [default: its manifest's]
+      --tool <TOOL>         Use orbit, canon, scribe or formation; repeatable [default: manifest]
+      --description <TEXT>  Say what the Hub is for [default: its manifest's]
+      --label <KEY=VALUE>   Add a key=value label; repeat for more [default: none]
       --new-id              Give a copied directory an id of its own [default: false]
       --without-orbit       Identify the Hub now and bind Orbit later [default: false]
       --dry-run             Report what would be written and write nothing [default: false]
@@ -19,15 +19,15 @@ Options:
 
 Global options:
       --root <DIR>       Home directory [default: $CONSTELLATION_ROOT, else ~/.constellation]
-      --format <FORMAT>  auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
+      --format <FORMAT>  Print as auto, table or json [default: $CONSTELLATION_FORMAT, else auto]
       --json             Shorthand for --format json [default: false]
 
 Examples:
   constellation hub register ~/fieldnotes --dry-run
   constellation hub register ~/workshop
 
-Writes constellation.toml, creating it when missing and rewriting it
-when the adopted values differ, and adopts Orbit's workspace at the path.
+Writes the manifest, constellation.toml, creating it when missing and
+rewriting it when the adopted values differ, and adopts Orbit's workspace at the path.
 The managed INDEX.md block is synchronized when the file carries the
 markers; a missing INDEX.md is left alone. A listed node is registered
 automatically only when its path resolves inside the Hub to an existing

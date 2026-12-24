@@ -31,15 +31,17 @@ Examples:
 
 Makes the directory, runs git init, copies the template, writes
 constellation.toml and binds Orbit. Nothing is committed. Run again to finish
-a Hub that stopped part-way.";
+a Hub that stopped part-way.
+
+The config is config.toml in the home directory, its [defaults] table.";
 
 const REGISTER_EXAMPLES: &str = "\
 Examples:
   constellation hub register ~/fieldnotes --dry-run
   constellation hub register ~/workshop
 
-Writes constellation.toml, creating it when missing and rewriting it
-when the adopted values differ, and adopts Orbit's workspace at the path.
+Writes the manifest, constellation.toml, creating it when missing and
+rewriting it when the adopted values differ, and adopts Orbit's workspace at the path.
 The managed INDEX.md block is synchronized when the file carries the
 markers; a missing INDEX.md is left alone. A listed node is registered
 automatically only when its path resolves inside the Hub to an existing
@@ -105,23 +107,23 @@ pub(crate) struct HubInitArgs {
     #[schemars(with = "String")]
     pub(crate) name: WorkspaceName,
 
-    /// Where to make it [default: ./<NAME>]
+    /// Where to make the Hub [default: ./<NAME>]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// Its template [default: defaults.hub_template, constellation-hub]
+    /// Template to copy [default: config, else constellation-hub]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) template: Option<String>,
 
-    /// orbit, canon, scribe or formation; repeatable [default: defaults.tools]
+    /// Use orbit, canon, scribe or formation; repeatable [default: config]
     #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
 
-    /// The Hub's division; an unknown one is created [default: none]
+    /// Put the Hub in a division, made if unknown [default: none]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
@@ -132,22 +134,22 @@ pub(crate) struct HubInitArgs {
     #[serde(default)]
     pub(crate) without_orbit: bool,
 
-    /// What the Hub is for [default: empty]
+    /// Say what the Hub is for [default: empty]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// Its Git remote [default: empty]
+    /// Git remote to record [default: empty]
     #[arg(long, value_name = "URL")]
     #[serde(default)]
     pub(crate) remote: Option<String>,
 
-    /// Its base branch [default: defaults.branch, main]
+    /// Base branch to record [default: config, else main]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) branch: Option<String>,
 
-    /// A key=value label; repeat for more [default: none]
+    /// Add a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]
@@ -187,30 +189,30 @@ pub(crate) struct HubRegisterArgs {
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
 
-    /// The Hub's name [default: its manifest's, else the directory's]
+    /// Name the Hub [default: its manifest's, else the directory's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) name: Option<WorkspaceName>,
 
-    /// The Hub's division [default: its manifest's]
+    /// Put the Hub in this division [default: its manifest's]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) division: Option<DivisionName>,
 
-    /// orbit, canon, scribe or formation; repeatable [default: its manifest's]
+    /// Use orbit, canon, scribe or formation; repeatable [default: manifest]
     #[arg(long, value_name = "TOOL", value_parser = tool_parser(), hide_possible_values = true)]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<ToolName>")]
     pub(crate) tool: Vec<Tool>,
 
-    /// What the Hub is for [default: its manifest's]
+    /// Say what the Hub is for [default: its manifest's]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// A key=value label; repeat for more [default: none]
+    /// Add a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]
@@ -294,39 +296,39 @@ pub(crate) struct HubUpdateArgs {
     #[arg(value_name = "HUB")]
     pub(crate) hub: String,
 
-    /// A new name; the id is unchanged [default: unchanged]
+    /// Change the name; the id stays [default: unchanged]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) name: Option<WorkspaceName>,
 
-    /// Where the Hub now sits [default: unchanged]
+    /// Record where the Hub now sits [default: unchanged]
     #[arg(long, value_name = "DIR")]
     #[serde(default)]
     pub(crate) path: Option<String>,
 
-    /// A new description [default: unchanged]
+    /// Change the description [default: unchanged]
     #[arg(long, value_name = "TEXT")]
     #[serde(default)]
     pub(crate) description: Option<String>,
 
-    /// A new remote [default: unchanged]
+    /// Change the recorded Git remote [default: unchanged]
     #[arg(long, value_name = "URL")]
     #[serde(default)]
     pub(crate) remote: Option<String>,
 
-    /// A new base branch [default: unchanged]
+    /// Change the base branch [default: unchanged]
     #[arg(long, value_name = "NAME")]
     #[serde(default)]
     pub(crate) branch: Option<String>,
 
-    /// A new division [default: unchanged]
+    /// Move the Hub to this division [default: unchanged]
     #[arg(long, value_name = "NAME")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]
     pub(crate) division: Option<DivisionName>,
 
-    /// A key=value label to set; repeat for more [default: none]
+    /// Set a key=value label; repeat for more [default: none]
     #[arg(long, value_name = "KEY=VALUE")]
     #[serde(default, deserialize_with = "input::parsed_list")]
     #[schemars(with = "Vec<String>")]

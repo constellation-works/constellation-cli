@@ -236,7 +236,7 @@ fn root_help() -> String {
 /// `docs/usage.md` says what each does.
 fn format_help() -> String {
     format!(
-        "auto, table or json [default: ${}, else auto]",
+        "Print as auto, table or json [default: ${}, else auto]",
         FORMAT.name_for(APP)
     )
 }
