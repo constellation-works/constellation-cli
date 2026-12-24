@@ -151,12 +151,19 @@ impl Fixture {
 
 /// A command whose output is collected with a deadline.
 pub trait CommandDeadline {
+    /// Run with an empty standard input: a child that reads it, such as `mcp`,
+    /// ends instead of waiting on the terminal the tests run in. A test that
+    /// writes to its child spawns it and hands it to a [`ChildGuard`].
     fn output_with_deadline(&mut self) -> std::io::Result<Output>;
 }
 
 impl CommandDeadline for Command {
     fn output_with_deadline(&mut self) -> std::io::Result<Output> {
-        let child = self.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let child = self
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
         Ok(ChildGuard::new(child).finish())
     }
 }
