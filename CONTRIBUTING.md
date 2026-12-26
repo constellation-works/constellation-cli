@@ -23,7 +23,7 @@ gates on Node.js 26.14.0 (the package itself requires Node.js 18 or later).
 
 ## Required checks
 
-A pull request targets `agent-main` and must pass CI. Linux runs on every eligible open pull request. The pull-request `changes` classifier may skip macOS for a portable diff: Markdown, or pure core-module and test Rust with no risky path or content tokens on either side. Classification uncertainty keeps macOS.
+A pull request targets `agent-main` and must pass CI. Linux runs on every eligible open pull request. The pull-request `changes` classifier may skip macOS for a portable diff: Markdown at the repository root, under `docs/` or directly in `npm/`, or pure Rust under `crates/` in a `*-core` crate's `src/app/` or `src/format/` directory, under `crates/cw-base/src/`, or in a crate's `tests/` or `src/tests/` directory, with no risky path or content tokens on either side. Classification uncertainty keeps macOS.
 
 An `agent-main` push cannot use the pull-request portability rule. Docs-only coverage applies only when all files and both diff versions meet `.github/ci_docs.py`'s allowlist and the previous tip has a successful push run of this workflow.
 
