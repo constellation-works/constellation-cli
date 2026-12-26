@@ -4,7 +4,7 @@ summary: How to set up a checkout of constellation, the checks a change must pas
 reader: a contributor preparing a change for review
 question: what setup, checks and agent rules should I follow?
 created_date: 2026-11-22
-updated_date: 2026-12-15
+updated_date: 2026-12-26
 ---
 
 # Contributing
