@@ -2,7 +2,7 @@
 title: Kit — Decisions
 owner: claude
 created_date: 2026-11-27
-updated_date: 2026-12-21
+updated_date: 2026-12-25
 last_validated: 2026-11-27
 status: Accepted
 feature: kit
@@ -120,33 +120,33 @@ ownership comes from recorded provenance, never from a location or a name.
 `make cleanup-branches` clears the linked worktrees and local branches that
 finished runs leave behind. The script is Canon's.
 
-Without `CONFIRM=1` it lists what it would remove, marks dirty, unmerged and
-unreadable items, and changes nothing. With `CONFIRM=1` it saves uncommitted
-changes as patches and pins unmerged tips under `refs/cleanup-backups/` before
-it removes anything, reads each target's registration again just before the
-removal, and keeps and reports what it cannot read or save.
+Without `CONFIRM=1` it lists what it would remove, marks among others dirty,
+ignored-file, unmerged, locked and unreadable items, and changes nothing. With
+`CONFIRM=1` it saves uncommitted changes as patches and the files Git ignores as
+an archive beside them, and pins unmerged tips under `refs/cleanup-backups/`,
+before it removes anything. A directory tagged as build output is named and not
+saved. It reads each target's registration again just before the removal, and
+keeps and reports what it cannot read or save, among others a locked worktree, a
+worktree with edits to tracked files that Git is told to hide, and a worktree
+whose submodules hold unsaved work.
 
 ### Decision
 
-Deviation from STD-03@3 §R29 for `make cleanup-branches CONFIRM=1`, in two
-points:
+Deviation from STD-03@3 §R29 for `make cleanup-branches CONFIRM=1`: nothing
+records who made a worktree or a branch, so every one outside the kept set is
+selected: all but the primary and invoking checkouts, `main`, `agent-main` and
+the branches those trees check out. The operator who read the list and passes
+`CONFIRM=1` stands in for the record.
 
-- Nothing records who made a worktree or a branch, so every one outside the
-  kept set is selected: all but the primary and invoking checkouts, `main`,
-  `agent-main` and the branches those trees check out. The operator who read
-  the list and passes `CONFIRM=1` stands in for the record.
-- Files Git ignores in a removed worktree, such as build output or a local
-  `.env`, are neither listed nor saved.
-
-The alternative for the first is an owner record written when a worktree is
-made, which no tool that makes them here writes.
+The alternative is an owner record written when a worktree is made, which no
+tool that makes them here writes.
 
 ### Consequences
 
-- Read the list before `CONFIRM=1`, and move ignored files you need. Do not run
-  it on a host where an Orbit drain is in progress: it would remove live
-  worktrees.
-- Cost: patches and pinned refs stay until somebody deletes them.
+- Read the list before `CONFIRM=1`. Do not run it on a host where an Orbit drain
+  is in progress: it would remove live worktrees.
+- Cost: patches, archives of ignored files, which can hold a local secret, and
+  pinned refs stay until somebody deletes them.
 
 ## Environment settings fall back rather than refuse
 
