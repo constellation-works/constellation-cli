@@ -18,9 +18,8 @@ quick start.
 To update, run `npm install --global @orbit-tools/constellation@latest`, then
 `constellation init`, which refreshes the guide skill and the shell completions. The keys
 that check a tool's signed release are part of the program, so an update is also how you get
-a changed key. To remove
-the command, run `npm uninstall --global @orbit-tools/constellation`. Your
-`~/.constellation` directory, with the tools installed there, stays until you delete it.
+a changed key. To remove the command, run `npm uninstall --global @orbit-tools/constellation`.
+Your `~/.constellation` directory, with the tools installed there, stays until you delete it.
 
 ## How the install works
 
