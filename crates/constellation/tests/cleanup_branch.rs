@@ -6161,6 +6161,92 @@ fn confirm_keeps_branches_held_by_a_rebase_or_bisect_in_a_worktree_that_stays_wi
 }
 
 #[test]
+fn dry_run_marks_every_selected_branch_when_rebase_state_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = setup_repo_fixture();
+    let stuck = fixture.temp.elsewhere("wt-unreadable-state");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "unreadable-topic",
+            stuck.to_str().unwrap(),
+            "refs/heads/main",
+        ],
+    );
+    commit_file(&fixture.temp, &stuck, "stuck.txt", "s\n", "unreadable work");
+    git_stops(
+        &fixture.temp,
+        &stuck,
+        &["rebase", "--exec", "false", "refs/heads/agent-main"],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", stuck.to_str().unwrap()],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", fixture.wt_merged.to_str().unwrap()],
+    );
+    let head_name = worktree_git_dir(&fixture.temp, &stuck).join("rebase-merge/head-name");
+    let _guard = ModeGuard(vec![head_name.clone()]);
+    fs::set_permissions(&head_name, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let dry = run_cleanup(&fixture, &fixture.wt_invoking, &[]);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert_eq!(dry.status.code(), Some(0), "{stderr}");
+    let plan = String::from_utf8_lossy(&dry.stdout);
+    for branch in [
+        "unmerged-local",
+        "merged-topic",
+        "unreadable-topic",
+        "orbit/branch-only",
+        "orbit/task-1",
+    ] {
+        let line = plan
+            .lines()
+            .find(|line| line.starts_with(&format!("  {branch}  [")))
+            .unwrap_or_else(|| panic!("missing branch {branch} in:\n{plan}"));
+        assert!(line.contains("IN_KEPT_WORKTREE"), "{line}\n{plan}");
+    }
+}
+
+#[test]
+fn dry_run_marks_every_selected_branch_when_a_staying_worktree_git_dir_cannot_be_found() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = setup_repo_fixture();
+    let worktrees_dir = fixture.primary.join(".git/worktrees");
+    let moved_worktrees_dir = fixture.primary.join(".git/worktrees-saved");
+    fs::rename(&worktrees_dir, &moved_worktrees_dir).unwrap();
+    symlink(&moved_worktrees_dir, &worktrees_dir).unwrap();
+
+    let dry = run_cleanup(&fixture, &fixture.wt_invoking, &[]);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert_eq!(dry.status.code(), Some(0), "{stderr}");
+    let plan = String::from_utf8_lossy(&dry.stdout);
+    for branch in [
+        "unmerged-local",
+        "merged-topic",
+        "orbit/branch-only",
+        "orbit/task-1",
+    ] {
+        let line = plan
+            .lines()
+            .find(|line| line.starts_with(&format!("  {branch}  [")))
+            .unwrap_or_else(|| panic!("missing branch {branch} in:\n{plan}"));
+        assert!(line.contains("IN_KEPT_WORKTREE"), "{line}\n{plan}");
+    }
+}
+
+#[test]
 fn confirm_pins_and_keeps_a_branch_whose_holder_state_cannot_be_read() {
     use std::os::unix::fs::PermissionsExt as _;
 
