@@ -2053,8 +2053,10 @@ fn confirm_keeps_dirty_worktree_with_untracked_symlink_to_directory() {
     fs::create_dir(wt.join("sub")).unwrap();
     fs::write(wt.join("sub").join("f.txt"), "in sub\n").unwrap();
     std::os::unix::fs::symlink("sub", wt.join("dir_link")).unwrap();
+    let tip = head_rev(&fixture.temp, wt);
 
     let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("dir_link"), "{stderr}");
@@ -2066,6 +2068,75 @@ fn confirm_keeps_dirty_worktree_with_untracked_symlink_to_directory() {
     assert_eq!(
         fs::read_to_string(wt.join("tracked.txt")).unwrap(),
         "v2 uncommitted\n"
+    );
+
+    // The branch checked out in this late-kept UNSAVABLE worktree is kept and
+    // counted as a failed removal without a second branch-step pin, while the
+    // single heads/orbit/task-1 ref written during the worktree step remains.
+    let kept_branch_tip = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &["rev-parse", "refs/heads/orbit/task-1"],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(kept_branch_tip.trim(), tip, "{stderr}");
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.contains("keeping branch orbit/task-1: checked out in worktree")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.lines().any(|line| line == "  branch: orbit/task-1"),
+        "{stderr}"
+    );
+    let (pinned_ref, pinned_sha) = reported_tip(&stdout, "branch: orbit/task-1, worktree: ");
+    assert!(
+        pinned_ref.ends_with("/heads/orbit/task-1"),
+        "unexpected backup ref: {pinned_ref}"
+    );
+    assert_eq!(pinned_sha, tip);
+    let tip_lines: Vec<_> = stdout
+        .lines()
+        .filter(|line| {
+            line.starts_with("Preserved unmerged tip: ") && line.contains("/heads/orbit/task-1 ")
+        })
+        .collect();
+    assert_eq!(tip_lines.len(), 1, "expected one pin report:\n{stdout}");
+    let matching_refs: Vec<_> = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/cleanup-backups/",
+            ],
+        )
+        .stdout,
+    )
+    .unwrap()
+    .lines()
+    .filter(|line| line.contains("/heads/orbit/task-1 "))
+    .map(str::to_string)
+    .collect();
+    assert_eq!(
+        matching_refs,
+        vec![format!("{pinned_ref} {tip}")],
+        "expected only the worktree-phase pin for orbit/task-1\nstdout:\n{stdout}"
+    );
+
+    let help_out = run_cleanup(&fixture, &fixture.wt_invoking, &["--help"]);
+    assert_eq!(help_out.status.code(), Some(0));
+    let help_stdout = String::from_utf8_lossy(&help_out.stdout);
+    assert!(
+        help_stdout.contains("no backup ref written during the branch")
+            && help_stdout.contains("heads/<branch> ref written")
+            && help_stdout.contains("during the worktree step stays"),
+        "help text omits worktree-phase pin exception:\n{help_stdout}"
     );
 
     // Other selected worktrees are still removed.
@@ -2119,12 +2190,18 @@ fn write_below(dir: &Path, path: &str, body: &str) {
     fs::write(file, body).unwrap();
 }
 
-/// The dry run's line for the worktree `name`.
-fn listed(fixture: &RepoFixture, name: &str) -> String {
+/// What the dry run prints. A run costs seconds, so a test looks every line of one
+/// state up in one plan.
+fn dry_run_plan(fixture: &RepoFixture) -> String {
     let out = run_cleanup(fixture, &fixture.wt_invoking, &[]);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let mut lines = stdout.lines();
-    lines.find(|line| line.contains(name)).unwrap().to_owned()
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The line of `plan` for the worktree `name`.
+fn listed<'plan>(plan: &'plan str, name: &str) -> &'plan str {
+    plan.lines()
+        .find(|line| line.contains(name))
+        .unwrap_or_else(|| panic!("no line for {name} in:\n{plan}"))
 }
 
 #[test]
@@ -2136,7 +2213,8 @@ fn ignored_files_are_marked_saved_and_recoverable_but_build_output_is_not() {
     let clean_path = clean.canonicalize().unwrap();
     write_below(clean, "target/CACHEDIR.TAG", TAG);
     write_below(clean, "target/debug/out", "rebuildable\n");
-    let line = listed(&fixture, "wt-merged");
+    let plan = dry_run_plan(&fixture);
+    let line = listed(&plan, "wt-merged");
     assert!(line.contains("[clean]"), "build output alone: {line}");
 
     let kept = [
@@ -2150,9 +2228,10 @@ fn ignored_files_are_marked_saved_and_recoverable_but_build_output_is_not() {
         write_below(clean, path, body);
     }
     write_below(&fixture.wt_dirty, "beside.local", "beside an edit\n");
-    let line = listed(&fixture, "wt-merged");
+    let plan = dry_run_plan(&fixture);
+    let line = listed(&plan, "wt-merged");
     assert!(line.contains("[IGNORED]"), "{line}");
-    let line = listed(&fixture, "wt-dirty");
+    let line = listed(&plan, "wt-dirty");
     assert!(line.contains("DIRTY, IGNORED"), "{line}");
     assert_eq!(fs::read_dir(&fixture.tmpdir).unwrap().count(), 0);
 
@@ -2278,12 +2357,13 @@ fn add_submodule(fixture: &RepoFixture, dir: &Path, source: &Path) -> PathBuf {
 /// The dry run marks each of `held` and `--confirm` keeps it, naming the
 /// submodule, while each of `removed` is still cleaned up.
 fn assert_submodule_work_is_kept(fixture: &RepoFixture, held: &[(&Path, &str)], removed: &[&Path]) {
+    let plan = dry_run_plan(fixture);
     for (wt, _) in held {
-        let line = listed(fixture, wt.file_name().unwrap().to_str().unwrap());
+        let line = listed(&plan, wt.file_name().unwrap().to_str().unwrap());
         assert!(line.contains("SUBMODULE"), "{line}");
     }
     for wt in removed {
-        let line = listed(fixture, wt.file_name().unwrap().to_str().unwrap());
+        let line = listed(&plan, wt.file_name().unwrap().to_str().unwrap());
         assert!(!line.contains("SUBMODULE"), "{line}");
     }
     let held: Vec<_> = held
@@ -2516,11 +2596,12 @@ fn confirm_keeps_unpushed_submodule_commits_in_worktree_modules_gitdirs() {
     );
     assert!(!wt_nested.join("m").exists());
 
+    let plan = dry_run_plan(&fixture);
     for wt in [wt_deinit, wt_absent, wt_nested] {
-        let line = listed(&fixture, wt.file_name().unwrap().to_str().unwrap());
+        let line = listed(&plan, wt.file_name().unwrap().to_str().unwrap());
         assert!(line.contains("[SUBMODULE]"), "{line}");
     }
-    let clean_line = listed(&fixture, "wt-clean-deinit");
+    let clean_line = listed(&plan, "wt-clean-deinit");
     assert!(clean_line.contains("[clean]"), "{clean_line}");
 
     let deinit_gitdir = worktree_git_dir(&fixture.temp, wt_deinit).join("modules/m");
@@ -2662,8 +2743,9 @@ fn unreadable_module_gitdir_is_marked_unreadable_and_kept_on_confirm() {
     fs::set_permissions(&dir_mod_gitdir, fs::Permissions::from_mode(0o000)).unwrap();
     fs::set_permissions(&refs_heads, fs::Permissions::from_mode(0o000)).unwrap();
 
+    let plan = dry_run_plan(&fixture);
     for wt in [wt_chmod_dir, wt_chmod_refs] {
-        let line = listed(&fixture, wt.file_name().unwrap().to_str().unwrap());
+        let line = listed(&plan, wt.file_name().unwrap().to_str().unwrap());
         assert!(line.contains("UNREADABLE"), "{line}");
         assert!(!line.contains("[clean]"), "{line}");
     }
@@ -2811,21 +2893,22 @@ fn missing_worktree_submodule_commits_and_unreadable_gitdirs_are_kept() {
     fs::set_permissions(&unreadable_mod_gitdir, fs::Permissions::from_mode(0o000)).unwrap();
 
     // Dry run marks MISSING + SUBMODULE / UNREADABLE / PRUNABLE accurately.
-    let sub_line = listed(&fixture, "wt-merged");
+    let plan = dry_run_plan(&fixture);
+    let sub_line = listed(&plan, "wt-merged");
     assert!(
         sub_line.contains("MISSING") && sub_line.contains("SUBMODULE"),
         "{sub_line}"
     );
     assert!(!sub_line.contains("PRUNABLE"), "{sub_line}");
 
-    let unreadable_line = listed(&fixture, "wt-detached");
+    let unreadable_line = listed(&plan, "wt-detached");
     assert!(
         unreadable_line.contains("MISSING") && unreadable_line.contains("UNREADABLE"),
         "{unreadable_line}"
     );
     assert!(!unreadable_line.contains("PRUNABLE"), "{unreadable_line}");
 
-    let clean_line = listed(&fixture, "wt-missing-clean");
+    let clean_line = listed(&plan, "wt-missing-clean");
     assert!(
         clean_line.contains("MISSING") && clean_line.contains("PRUNABLE"),
         "{clean_line}"
@@ -2898,14 +2981,15 @@ fn missing_detached_worktree_tip_is_pinned_before_pruning_and_clean_missing_is_p
     fs::remove_dir_all(&fixture.wt_detached).unwrap();
     fs::remove_dir_all(&fixture.wt_merged).unwrap();
 
-    let detached_line = listed(&fixture, "wt-detached");
+    let plan = dry_run_plan(&fixture);
+    let detached_line = listed(&plan, "wt-detached");
     assert!(
         detached_line.contains("MISSING")
             && detached_line.contains("PRUNABLE")
             && detached_line.contains("UNMERGED"),
         "{detached_line}"
     );
-    let merged_line = listed(&fixture, "wt-merged");
+    let merged_line = listed(&plan, "wt-merged");
     assert!(
         merged_line.contains("MISSING") && merged_line.contains("PRUNABLE"),
         "{merged_line}"
@@ -3110,7 +3194,8 @@ fn worktree_with_missing_git_file_keeps_detached_tip_and_submodule_gitdir() {
     );
 
     // Dry run inspects each damaged worktree from its own admin git directory.
-    let detached_line = listed(&fixture, "wt-detached");
+    let plan = dry_run_plan(&fixture);
+    let detached_line = listed(&plan, "wt-detached");
     assert!(
         detached_line.contains("UNREADABLE") && detached_line.contains("UNMERGED"),
         "{detached_line}"
@@ -3120,7 +3205,7 @@ fn worktree_with_missing_git_file_keeps_detached_tip_and_submodule_gitdir() {
         "{detached_line}"
     );
 
-    let sub_line = listed(&fixture, "wt-merged");
+    let sub_line = listed(&plan, "wt-merged");
     assert!(
         sub_line.contains("UNREADABLE") && sub_line.contains("SUBMODULE"),
         "{sub_line}"
@@ -3295,7 +3380,8 @@ fn dry_run_reports_missing_git_file_worktree_from_own_git_dir_not_enclosing_repo
     );
 
     // Dry run must read each worktree's own admin gitdir, never the enclosing repo.
-    let detached_line = listed(&fixture, "nested-detached");
+    let plan = dry_run_plan(&fixture);
+    let detached_line = listed(&plan, "nested-detached");
     assert!(
         detached_line.contains("UNREADABLE") && detached_line.contains("UNMERGED"),
         "expected own UNMERGED state, not primary's clean/merged state: {detached_line}"
@@ -3307,7 +3393,7 @@ fn dry_run_reports_missing_git_file_worktree_from_own_git_dir_not_enclosing_repo
         "{detached_line}"
     );
 
-    let merged_line = listed(&fixture, "nested-merged");
+    let merged_line = listed(&plan, "nested-merged");
     assert!(merged_line.contains("[UNREADABLE]"), "{merged_line}");
     assert!(
         !merged_line.contains("DIRTY")
@@ -3755,12 +3841,13 @@ fn confirm_keeps_worktrees_with_skip_worktree_or_assume_unchanged_edits() {
     );
 
     // Dry run marks hidden edits (never [clean]) and leaves unedited flagged worktrees [clean].
+    let plan = dry_run_plan(&fixture);
     for name in ["wt-merged", "wt-detached", "wt-assume-deleted"] {
-        let line = listed(&fixture, name);
+        let line = listed(&plan, name);
         assert!(line.contains("HIDDEN_EDITS"), "{name}: {line}");
         assert!(!line.contains("[clean]"), "{name}: {line}");
     }
-    let unedited_line = listed(&fixture, "wt-flags-unedited");
+    let unedited_line = listed(&plan, "wt-flags-unedited");
     assert!(unedited_line.contains("[clean]"), "{unedited_line}");
 
     let wt_skip_canon = wt_skip.canonicalize().unwrap();
@@ -3959,18 +4046,19 @@ fn confirm_checks_hidden_mode_symlink_and_filtered_content() {
     );
     fs::write(wt_filter_edited.join("eol_lf.txt"), "edited text\r\n").unwrap();
 
+    let plan = dry_run_plan(&fixture);
     for name in [
         "wt-mode-kept",
         "wt-link-kept",
         "wt-link-type-kept",
         "wt-filter-edited",
     ] {
-        let line = listed(&fixture, name);
+        let line = listed(&plan, name);
         assert!(line.contains("HIDDEN_EDITS"), "{name}: {line}");
         assert!(!line.contains("[clean]"), "{name}: {line}");
     }
     for name in ["wt-mode-ignored", "wt-no-symlinks", "wt-filter-clean"] {
-        let line = listed(&fixture, name);
+        let line = listed(&plan, name);
         assert!(line.contains("[clean]"), "{name}: {line}");
     }
 
@@ -4157,11 +4245,12 @@ fn sparse_checkout_with_absent_skip_worktree_files_is_removed() {
     );
     assert!(!mod_dir.join("deep/file.txt").exists());
 
+    let plan = dry_run_plan(&fixture);
     for name in ["wt-sparse", "wt-sparse-both"] {
-        let line = listed(&fixture, name);
+        let line = listed(&plan, name);
         assert!(line.contains("[clean]"), "{name}: {line}");
     }
-    let sub_line = listed(&fixture, "wt-sub-sparse");
+    let sub_line = listed(&plan, "wt-sub-sparse");
     assert!(
         !sub_line.contains("SUBMODULE") && !sub_line.contains("HIDDEN_EDITS"),
         "{sub_line}"
@@ -5621,9 +5710,8 @@ fn dry_run_marks_branches_held_by_a_rebase_or_bisect_in_a_checkout_that_stays() 
     }
 }
 
-#[test]
-fn dry_run_ignores_removable_inner_worktrees_inside_submodules() {
-    const FILE_OK: &str = "protocol.file.allow=always";
+/// A fixture whose `agent-main` holds the submodule `m`, which holds the submodule `m/m`.
+fn setup_nested_submodule_fixture() -> RepoFixture {
     let fixture = setup_repo_fixture();
     let leaf_source = submodule_source(&fixture, "sub-leaf-source");
     let outer_source = submodule_source(&fixture, "sub-outer-source");
@@ -5635,33 +5723,23 @@ fn dry_run_ignores_removable_inner_worktrees_inside_submodules() {
         &["commit", "-q", "-m", "track directory in submodule"],
     );
     add_submodule(&fixture, &outer_source, &leaf_source);
-
-    // Put submodule `m` (with nested submodule `m/m`) on `agent-main` so outer
-    // worktrees branched from `agent-main` start merged.
     add_submodule(&fixture, &fixture.wt_agent, &outer_source);
+    fixture
+}
 
-    let add_wt = |path: &Path, branch: &str, base: &str| {
+/// Adds a merged outer worktree on the branch `outer-<name>`, with its submodules
+/// populated if asked, and returns its directory.
+fn add_outer(fixture: &RepoFixture, name: &str, populated: bool) -> PathBuf {
+    let branch = format!("outer-{name}");
+    let outer = fixture.temp.elsewhere(&branch);
+    add_worktree(fixture, &outer, &branch, "refs/heads/agent-main");
+    if populated {
         git_in(
             &fixture.temp,
-            &fixture.primary,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "-b",
-                branch,
-                path.to_str().unwrap(),
-                base,
-            ],
-        );
-    };
-    let populate_submodules = |wt: &Path| {
-        git_in(
-            &fixture.temp,
-            wt,
+            &outer,
             &[
                 "-c",
-                FILE_OK,
+                "protocol.file.allow=always",
                 "submodule",
                 "update",
                 "-q",
@@ -5669,228 +5747,100 @@ fn dry_run_ignores_removable_inner_worktrees_inside_submodules() {
                 "--recursive",
             ],
         );
-        for sub in [wt.join("m"), wt.join("m/m")] {
+        for module in [outer.join("m"), outer.join("m/m")] {
             let exclude = git_in(
                 &fixture.temp,
-                &sub,
+                &module,
                 &["rev-parse", "--git-path", "info/exclude"],
             );
             let exclude = String::from_utf8(exclude.stdout).unwrap();
-            write_below(&sub, exclude.trim(), "ign/\n*.local\n");
+            write_below(&module, exclude.trim(), "ign/\n*.local\n");
         }
-    };
+    }
+    outer
+}
 
-    // 1. Populated submodule whose only content is a removable inner worktree.
-    let outer_direct = fixture.temp.elsewhere("a-outer-direct");
-    add_wt(&outer_direct, "outer-direct", "refs/heads/agent-main");
-    populate_submodules(&outer_direct);
-    let inner_direct = outer_direct.join("m/in");
-    add_wt(&inner_direct, "inner-direct", "refs/heads/main");
+/// Adds a removable worktree at `inner` on the branch `inner-<name>`.
+fn add_inner(fixture: &RepoFixture, name: &str, inner: PathBuf) -> PathBuf {
+    add_worktree(fixture, &inner, &format!("inner-{name}"), "refs/heads/main");
+    inner
+}
 
-    // 2. Removable inner worktree inside an ignored directory of a populated submodule.
-    let outer_ign_dir = fixture.temp.elsewhere("b-outer-ign-dir");
-    add_wt(&outer_ign_dir, "outer-ign-dir", "refs/heads/agent-main");
-    populate_submodules(&outer_ign_dir);
-    let inner_ign_dir = outer_ign_dir.join("m/ign/in");
-    add_wt(&inner_ign_dir, "inner-ign-dir", "refs/heads/main");
-
-    // 3. Removable inner worktree inside a nested submodule (`m/m/in`).
-    let outer_nested = fixture.temp.elsewhere("c-outer-nested");
-    add_wt(&outer_nested, "outer-nested", "refs/heads/agent-main");
-    populate_submodules(&outer_nested);
-    let inner_nested = outer_nested.join("m/m/in");
-    add_wt(&inner_nested, "inner-nested", "refs/heads/main");
-
-    // 4. Removable inner worktree inside an unpopulated submodule (`m/in`).
-    let outer_unpop = fixture.temp.elsewhere("d-outer-unpop");
-    add_wt(&outer_unpop, "outer-unpop", "refs/heads/agent-main");
-    let inner_unpop = outer_unpop.join("m/in");
-    add_wt(&inner_unpop, "inner-unpop", "refs/heads/main");
-
-    // 5. Control: populated submodule with removable inner worktree + untracked file.
-    let outer_untracked = fixture.temp.elsewhere("e-outer-untracked");
-    add_wt(&outer_untracked, "outer-untracked", "refs/heads/agent-main");
-    populate_submodules(&outer_untracked);
-    let inner_untracked = outer_untracked.join("m/in");
-    add_wt(&inner_untracked, "inner-untracked", "refs/heads/main");
-    write_below(&outer_untracked, "m/extra.txt", "keep me\n");
-
-    // 6. Control: populated submodule with removable inner worktree + ignored file.
-    let outer_ignored = fixture.temp.elsewhere("f-outer-ignored");
-    add_wt(&outer_ignored, "outer-ignored", "refs/heads/agent-main");
-    populate_submodules(&outer_ignored);
-    let inner_ignored = outer_ignored.join("m/ign/in");
-    add_wt(&inner_ignored, "inner-ignored", "refs/heads/main");
-    write_below(&outer_ignored, "m/ign/secret.local", "keep ignored\n");
-
-    // 7. Control: removable inner worktree replacing a tracked directory in the submodule.
-    let outer_replaced = fixture.temp.elsewhere("g-outer-replaced");
-    add_wt(&outer_replaced, "outer-replaced", "refs/heads/agent-main");
-    populate_submodules(&outer_replaced);
-    fs::remove_dir_all(outer_replaced.join("m/tracked")).unwrap();
-    let inner_replaced = outer_replaced.join("m/tracked");
-    add_wt(&inner_replaced, "inner-replaced", "refs/heads/main");
-
-    // 8. Control: populated submodule with removable inner worktree + unpushed commit.
-    let outer_unpushed = fixture.temp.elsewhere("h-outer-unpushed");
-    add_wt(&outer_unpushed, "outer-unpushed", "refs/heads/agent-main");
-    populate_submodules(&outer_unpushed);
-    commit_file(
-        &fixture.temp,
-        &outer_unpushed.join("m"),
-        "f",
-        "local submodule commit\n",
-        "local unpushed",
-    );
-    let inner_unpushed = outer_unpushed.join("m/in");
-    add_wt(&inner_unpushed, "inner-unpushed", "refs/heads/main");
-
-    // 9. Control: populated submodule holding a contained worktree kept by --confirm (locked).
-    let outer_locked = fixture.temp.elsewhere("i-outer-locked");
-    add_wt(&outer_locked, "outer-locked", "refs/heads/agent-main");
-    populate_submodules(&outer_locked);
-    let inner_locked = outer_locked.join("m/in");
-    add_wt(&inner_locked, "inner-locked", "refs/heads/main");
+fn add_worktree(fixture: &RepoFixture, dir: &Path, branch: &str, base: &str) {
+    let dir = dir.to_str().unwrap();
     git_in(
         &fixture.temp,
         &fixture.primary,
-        &["worktree", "lock", inner_locked.to_str().unwrap()],
+        &["worktree", "add", "-q", "-b", branch, dir, base],
     );
+}
 
-    // 10. Control: unpopulated submodule with removable inner worktree + stray file.
-    let outer_unpop_stray = fixture.temp.elsewhere("j-outer-unpop-stray");
-    add_wt(
-        &outer_unpop_stray,
-        "outer-unpop-stray",
-        "refs/heads/agent-main",
-    );
-    let inner_unpop_stray = outer_unpop_stray.join("m/in");
-    add_wt(&inner_unpop_stray, "inner-unpop-stray", "refs/heads/main");
-    write_below(&outer_unpop_stray, "m/stray.txt", "stray\n");
+/// The dry run marks each of `removed` clean and each of `kept` with its marks, for the
+/// worktree and its branch, and changes nothing. `--confirm` then does what the plan says.
+/// Returns the plan.
+fn assert_plan_holds(
+    fixture: &RepoFixture,
+    removed: &[&Path],
+    kept: &[(&Path, &[&str])],
+) -> String {
+    let branch_of = |dir: &Path| {
+        let out = git_in(&fixture.temp, dir, &["symbolic-ref", "--short", "HEAD"]);
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let removed: Vec<(&Path, String)> = removed.iter().map(|dir| (*dir, branch_of(dir))).collect();
+    let kept: Vec<(&Path, &[&str], String)> = kept
+        .iter()
+        .map(|(dir, marks)| (*dir, *marks, branch_of(dir)))
+        .collect();
 
     let branches_before = list_branches(&fixture.temp, &fixture.primary);
     let worktrees_before = list_worktree_paths(&fixture.temp, &fixture.primary);
-    let watched_indexes: Vec<(PathBuf, Vec<u8>)> = [
-        outer_direct.clone(),
-        outer_direct.join("m"),
-        outer_direct.join("m/m"),
-        inner_direct.clone(),
-        outer_ign_dir.clone(),
-        outer_ign_dir.join("m"),
-        outer_nested.clone(),
-        outer_nested.join("m"),
-        outer_nested.join("m/m"),
-        outer_unpop.clone(),
-        outer_untracked.clone(),
-        outer_ignored.clone(),
-        outer_replaced.clone(),
-        outer_unpushed.clone(),
-        outer_locked.clone(),
-        outer_unpop_stray.clone(),
-    ]
-    .iter()
-    .map(|dir| {
-        let idx = index_file(&fixture.temp, dir);
-        let bytes = fs::read(&idx).unwrap();
-        (idx, bytes)
-    })
-    .collect();
+    let indexes_before: Vec<(PathBuf, Vec<u8>)> = removed
+        .iter()
+        .map(|(dir, _)| *dir)
+        .chain(kept.iter().map(|(dir, ..)| *dir))
+        .flat_map(|dir| [dir.to_path_buf(), dir.join("m"), dir.join("m/m")])
+        .filter(|dir| dir.join(".git").exists())
+        .map(|dir| {
+            let index = index_file(&fixture.temp, &dir);
+            let bytes = fs::read(&index).unwrap();
+            (index, bytes)
+        })
+        .collect();
 
-    let dry = run_cleanup(&fixture, &fixture.wt_invoking, &[]);
-    let dry_stderr = String::from_utf8_lossy(&dry.stderr);
-    assert_eq!(dry.status.code(), Some(0), "{dry_stderr}");
-    assert!(
-        dry_stderr.is_empty(),
-        "unexpected dry-run stderr:\n{dry_stderr}"
-    );
+    let dry = run_cleanup(fixture, &fixture.wt_invoking, &[]);
+    let stderr = String::from_utf8_lossy(&dry.stderr);
+    assert_eq!(dry.status.code(), Some(0), "{stderr}");
+    assert!(stderr.is_empty(), "unexpected dry-run stderr:\n{stderr}");
+    let plan = String::from_utf8_lossy(&dry.stdout).into_owned();
 
-    let plan = String::from_utf8_lossy(&dry.stdout);
-    let line_for = |path: &Path| {
-        let canon = path.canonicalize().unwrap();
-        let prefix = format!("  {}  ", canon.display());
+    let line_for = |dir: &Path| {
+        let prefix = format!("  {}  ", dir.canonicalize().unwrap().display());
         plan.lines()
             .find(|line| line.starts_with(&prefix))
             .unwrap_or_else(|| panic!("missing dry-run line {prefix:?} in:\n{plan}"))
     };
-
-    for clean_wt in [
-        &outer_direct,
-        &inner_direct,
-        &outer_ign_dir,
-        &inner_ign_dir,
-        &outer_nested,
-        &inner_nested,
-        &outer_unpop,
-        &inner_unpop,
-        &inner_untracked,
-        &inner_ignored,
-        &inner_replaced,
-        &inner_unpushed,
-        &inner_unpop_stray,
-    ] {
-        let line = line_for(clean_wt);
-        assert!(
-            line.contains("[clean]"),
-            "expected [clean] on dry-run line for {}: {line}",
-            clean_wt.display()
-        );
-    }
-
-    for (kept_wt, required_marks) in [
-        (&outer_untracked, &["DIRTY", "SUBMODULE"][..]),
-        (&outer_ignored, &["SUBMODULE"][..]),
-        (&outer_replaced, &["DIRTY", "SUBMODULE"][..]),
-        (&outer_unpushed, &["SUBMODULE"][..]),
-        (&outer_locked, &["SUBMODULE", "CONTAINS_KEPT"][..]),
-        (&inner_locked, &["LOCKED"][..]),
-        (&outer_unpop_stray, &["SUBMODULE"][..]),
-    ] {
-        let line = line_for(kept_wt);
-        for mark in required_marks {
-            assert!(
-                line.contains(mark),
-                "expected {mark} on dry-run line for {}: {line}",
-                kept_wt.display()
-            );
-        }
-        assert!(!line.contains("[clean]"), "{line}");
-    }
-    assert!(
-        !line_for(&outer_ignored).contains("DIRTY"),
-        "ignored-only submodule unexpectedly marked DIRTY: {}",
-        line_for(&outer_ignored)
-    );
-
-    for (branch, marks) in [
-        ("outer-direct", "merged"),
-        ("inner-direct", "merged"),
-        ("outer-ign-dir", "merged"),
-        ("inner-ign-dir", "merged"),
-        ("outer-nested", "merged"),
-        ("inner-nested", "merged"),
-        ("outer-unpop", "merged"),
-        ("inner-unpop", "merged"),
-        ("outer-untracked", "merged, IN_KEPT_WORKTREE"),
-        ("inner-untracked", "merged"),
-        ("outer-ignored", "merged, IN_KEPT_WORKTREE"),
-        ("inner-ignored", "merged"),
-        ("outer-replaced", "merged, IN_KEPT_WORKTREE"),
-        ("inner-replaced", "merged"),
-        ("outer-unpushed", "merged, IN_KEPT_WORKTREE"),
-        ("inner-unpushed", "merged"),
-        ("outer-locked", "merged, IN_KEPT_WORKTREE"),
-        ("inner-locked", "merged, IN_KEPT_WORKTREE"),
-        ("outer-unpop-stray", "merged, IN_KEPT_WORKTREE"),
-        ("inner-unpop-stray", "merged"),
-    ] {
+    let assert_branch = |branch: &str, marks: &str| {
         let expected = format!("  {branch}  [{marks}]");
         assert!(
             plan.lines().any(|line| line == expected),
             "missing dry-run branch line {expected:?} in:\n{plan}"
         );
+    };
+    for (dir, branch) in &removed {
+        let line = line_for(dir);
+        assert!(line.contains("[clean]"), "{line}");
+        assert_branch(branch, "merged");
+    }
+    for (dir, marks, branch) in &kept {
+        let line = line_for(dir);
+        for mark in *marks {
+            assert!(line.contains(mark), "expected {mark}: {line}");
+        }
+        assert!(!line.contains("[clean]"), "{line}");
+        assert_branch(branch, "merged, IN_KEPT_WORKTREE");
     }
 
-    // Dry run changed nothing on disk, in Git refs, in indexes, or in TMPDIR.
     assert_eq!(
         branches_before,
         list_branches(&fixture.temp, &fixture.primary)
@@ -5900,93 +5850,770 @@ fn dry_run_ignores_removable_inner_worktrees_inside_submodules() {
         list_worktree_paths(&fixture.temp, &fixture.primary)
     );
     assert_eq!(fs::read_dir(&fixture.tmpdir).unwrap().count(), 0);
-    for (idx, before) in watched_indexes {
+    for (index, before) in indexes_before {
         assert_eq!(
-            fs::read(&idx).unwrap(),
+            fs::read(&index).unwrap(),
             before,
             "dry run modified index {}",
-            idx.display()
+            index.display()
         );
     }
 
-    // --confirm matches the dry run: removes every removable pair and every
-    // removable inner worktree, while keeping every held outer worktree and
-    // the locked inner worktree.
-    let confirm = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
-    let confirm_stderr = String::from_utf8_lossy(&confirm.stderr);
-    assert_eq!(confirm.status.code(), Some(1), "{confirm_stderr}");
-
-    for removed in [
-        &outer_direct,
-        &inner_direct,
-        &outer_ign_dir,
-        &inner_ign_dir,
-        &outer_nested,
-        &inner_nested,
-        &outer_unpop,
-        &inner_unpop,
-        &inner_untracked,
-        &inner_ignored,
-        &inner_replaced,
-        &inner_unpushed,
-        &inner_unpop_stray,
-    ] {
-        assert!(
-            !removed.exists(),
-            "{} was not removed:\n{confirm_stderr}",
-            removed.display()
-        );
-    }
-
-    for kept in [
-        &outer_untracked,
-        &outer_ignored,
-        &outer_replaced,
-        &outer_unpushed,
-        &outer_locked,
-        &inner_locked,
-        &outer_unpop_stray,
-    ] {
-        assert!(
-            kept.is_dir(),
-            "{} was wrongly removed:\n{confirm_stderr}",
-            kept.display()
-        );
-    }
-
+    let confirm = run_cleanup(fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&confirm.stderr);
+    let expected_code = i32::from(!kept.is_empty());
+    assert_eq!(confirm.status.code(), Some(expected_code), "{stderr}");
     let branches_after = list_branches(&fixture.temp, &fixture.primary);
-    for gone_branch in [
-        "outer-direct",
-        "inner-direct",
-        "outer-ign-dir",
-        "inner-ign-dir",
-        "outer-nested",
-        "inner-nested",
-        "outer-unpop",
-        "inner-unpop",
-        "inner-untracked",
-        "inner-ignored",
-        "inner-replaced",
-        "inner-unpushed",
-        "inner-unpop-stray",
-    ] {
-        assert!(
-            !branches_after.iter().any(|name| name == gone_branch),
-            "{gone_branch} was not deleted: {branches_after:?}"
-        );
+    for (dir, branch) in &removed {
+        assert!(!dir.exists(), "{} was kept:\n{stderr}", dir.display());
+        assert!(!branches_after.contains(branch), "{branch} was kept");
     }
-    for kept_branch in [
-        "outer-untracked",
-        "outer-ignored",
-        "outer-replaced",
-        "outer-unpushed",
-        "outer-locked",
-        "inner-locked",
-        "outer-unpop-stray",
-    ] {
-        assert!(
-            branches_after.iter().any(|name| name == kept_branch),
-            "{kept_branch} was wrongly deleted: {branches_after:?}"
-        );
+    for (dir, _, branch) in &kept {
+        assert!(dir.is_dir(), "{} was removed:\n{stderr}", dir.display());
+        assert!(branches_after.contains(branch), "{branch} was deleted");
     }
+    plan
+}
+
+#[test]
+fn dry_run_ignores_removable_inner_worktrees_inside_submodules() {
+    let fixture = setup_nested_submodule_fixture();
+
+    // In a populated submodule, in an ignored directory of one, in a nested submodule,
+    // and in a submodule that was never populated.
+    let direct = add_outer(&fixture, "direct", true);
+    let direct_in = add_inner(&fixture, "direct", direct.join("m/in"));
+    let ignored_dir = add_outer(&fixture, "ignored-dir", true);
+    let ignored_dir_in = add_inner(&fixture, "ignored-dir", ignored_dir.join("m/ign/in"));
+    let nested = add_outer(&fixture, "nested", true);
+    let nested_in = add_inner(&fixture, "nested", nested.join("m/m/in"));
+    let unpopulated = add_outer(&fixture, "unpopulated", false);
+    let unpopulated_in = add_inner(&fixture, "unpopulated", unpopulated.join("m/in"));
+
+    assert_plan_holds(
+        &fixture,
+        &[
+            &direct,
+            &direct_in,
+            &ignored_dir,
+            &ignored_dir_in,
+            &nested,
+            &nested_in,
+            &unpopulated,
+            &unpopulated_in,
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn files_beside_a_removable_inner_worktree_in_a_submodule_keep_the_outer_one() {
+    let fixture = setup_nested_submodule_fixture();
+
+    let untracked = add_outer(&fixture, "untracked", true);
+    let untracked_in = add_inner(&fixture, "untracked", untracked.join("m/in"));
+    write_below(&untracked, "m/extra.txt", "keep me\n");
+    let ignored = add_outer(&fixture, "ignored", true);
+    let ignored_in = add_inner(&fixture, "ignored", ignored.join("m/ign/in"));
+    write_below(&ignored, "m/ign/secret.local", "keep ignored\n");
+    let stray = add_outer(&fixture, "stray", false);
+    let stray_in = add_inner(&fixture, "stray", stray.join("m/in"));
+    write_below(&stray, "m/stray.txt", "stray\n");
+
+    let plan = assert_plan_holds(
+        &fixture,
+        &[&untracked_in, &ignored_in, &stray_in],
+        &[
+            (&untracked, &["DIRTY", "SUBMODULE"]),
+            (&ignored, &["SUBMODULE"]),
+            (&stray, &["SUBMODULE"]),
+        ],
+    );
+    let line = listed(&plan, "/outer-ignored  ");
+    assert!(!line.contains("DIRTY"), "only ignored files: {line}");
+}
+
+#[test]
+fn submodule_work_or_a_locked_inner_worktree_keeps_the_outer_one() {
+    let fixture = setup_nested_submodule_fixture();
+
+    // The inner worktree stands where the submodule tracks a directory.
+    let replaced = add_outer(&fixture, "replaced", true);
+    fs::remove_dir_all(replaced.join("m/tracked")).unwrap();
+    let replaced_in = add_inner(&fixture, "replaced", replaced.join("m/tracked"));
+    let unpushed = add_outer(&fixture, "unpushed", true);
+    commit_file(
+        &fixture.temp,
+        &unpushed.join("m"),
+        "f",
+        "local submodule commit\n",
+        "local unpushed",
+    );
+    let unpushed_in = add_inner(&fixture, "unpushed", unpushed.join("m/in"));
+    let locked = add_outer(&fixture, "locked", true);
+    let locked_in = add_inner(&fixture, "locked", locked.join("m/in"));
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", locked_in.to_str().unwrap()],
+    );
+
+    assert_plan_holds(
+        &fixture,
+        &[&replaced_in, &unpushed_in],
+        &[
+            (&replaced, &["DIRTY", "SUBMODULE"]),
+            (&unpushed, &["SUBMODULE"]),
+            (&locked, &["SUBMODULE", "CONTAINS_KEPT"]),
+            (&locked_in, &["LOCKED"]),
+        ],
+    );
+}
+
+/// Asserts that `--confirm` kept `branch`, still at `tip`, because the worktree
+/// `holder` (which stays) holds it: the branch was not deleted, no backup ref was
+/// written for it, it counts as one failed removal, and stderr names the holder.
+fn assert_branch_kept_by_holder(
+    fixture: &RepoFixture,
+    holder: &Path,
+    branch: &str,
+    tip: &str,
+    stderr: &str,
+) {
+    let holder = holder.canonicalize().unwrap();
+    assert!(
+        holder.is_dir(),
+        "{} was removed:\n{stderr}",
+        holder.display()
+    );
+    let branch_tip = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &["rev-parse", &format!("refs/heads/{branch}")],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        branch_tip.trim(),
+        tip,
+        "{branch} moved or was deleted:\n{stderr}"
+    );
+    let backups = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/cleanup-backups/",
+            ],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert!(
+        !backups
+            .lines()
+            .any(|name| name.ends_with(&format!("/heads/{branch}"))),
+        "a backup ref was written for {branch}:\n{backups}"
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == format!("  branch: {branch}")),
+        "{branch} is not counted as a failed removal:\n{stderr}"
+    );
+    let kept = stderr
+        .lines()
+        .find(|line| line.contains(&format!("keeping branch {branch}:")))
+        .unwrap_or_else(|| panic!("no keeping line for {branch} in:\n{stderr}"));
+    assert!(kept.contains(holder.to_str().unwrap()), "{kept}");
+}
+
+#[test]
+fn confirm_keeps_the_unmerged_branch_of_a_locked_worktree_without_pinning_it() {
+    let fixture = setup_repo_fixture();
+    let locked = fixture.temp.elsewhere("wt-locked");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "locked-topic",
+            locked.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    commit_file(
+        &fixture.temp,
+        &locked,
+        "locked.txt",
+        "locked\n",
+        "locked work",
+    );
+    let tip = head_rev(&fixture.temp, &locked);
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", locked.to_str().unwrap()],
+    );
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+
+    assert_branch_kept_by_holder(&fixture, &locked, "locked-topic", &tip, &stderr);
+    assert_eq!(
+        fs::read_to_string(locked.join("locked.txt")).unwrap(),
+        "locked\n"
+    );
+    // The unrelated unmerged branch of a removed worktree is still pinned and deleted.
+    assert!(!list_branches(&fixture.temp, &fixture.primary).contains(&"orbit/task-1".to_string()));
+}
+
+#[test]
+fn confirm_keeps_branches_held_by_a_rebase_or_bisect_in_a_worktree_that_stays_without_pinning_them()
+{
+    let fixture = setup_repo_fixture();
+
+    // A rebase stopped by `--exec false` leaves its branch held and the checkout clean.
+    let rebasing = fixture.temp.elsewhere("wt-rebasing");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "rebasing-topic",
+            rebasing.to_str().unwrap(),
+            "refs/heads/main",
+        ],
+    );
+    commit_file(
+        &fixture.temp,
+        &rebasing,
+        "rebasing.txt",
+        "r\n",
+        "rebasing work",
+    );
+    let rebasing_tip = head_rev(&fixture.temp, &rebasing);
+    git_stops(
+        &fixture.temp,
+        &rebasing,
+        &["rebase", "--exec", "false", "refs/heads/agent-main"],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", rebasing.to_str().unwrap()],
+    );
+
+    // A bisect started on its branch holds that branch while the checkout is detached.
+    let bisecting = fixture.temp.elsewhere("wt-bisecting");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "bisect-topic",
+            bisecting.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    commit_file(
+        &fixture.temp,
+        &bisecting,
+        "bisect.txt",
+        "b\n",
+        "bisect work",
+    );
+    let bisect_tip = head_rev(&fixture.temp, &bisecting);
+    git_in(&fixture.temp, &bisecting, &["bisect", "start"]);
+    git_in(&fixture.temp, &bisecting, &["checkout", "-q", "--detach"]);
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", bisecting.to_str().unwrap()],
+    );
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+
+    assert_branch_kept_by_holder(
+        &fixture,
+        &rebasing,
+        "rebasing-topic",
+        &rebasing_tip,
+        &stderr,
+    );
+    assert_branch_kept_by_holder(&fixture, &bisecting, "bisect-topic", &bisect_tip, &stderr);
+}
+
+#[test]
+fn confirm_pins_and_keeps_a_branch_whose_holder_state_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = setup_repo_fixture();
+    let stuck = fixture.temp.elsewhere("wt-unreadable-state");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "unreadable-topic",
+            stuck.to_str().unwrap(),
+            "refs/heads/main",
+        ],
+    );
+    commit_file(&fixture.temp, &stuck, "stuck.txt", "s\n", "unreadable work");
+    let tip = head_rev(&fixture.temp, &stuck);
+    git_stops(
+        &fixture.temp,
+        &stuck,
+        &["rebase", "--exec", "false", "refs/heads/agent-main"],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", stuck.to_str().unwrap()],
+    );
+    // The rebase names its branch in this file; the script cannot tell which branch it holds.
+    let head_name = worktree_git_dir(&fixture.temp, &stuck).join("rebase-merge/head-name");
+    let _guard = ModeGuard(vec![head_name.clone()]);
+    fs::set_permissions(&head_name, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+
+    assert!(stuck.is_dir(), "the locked worktree was removed:\n{stderr}");
+    let branch_tip = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &["rev-parse", "refs/heads/unreadable-topic"],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(branch_tip.trim(), tip, "{stderr}");
+    let (pinned_ref, pinned_sha) = reported_tip(&stdout, "branch: unreadable-topic");
+    assert!(
+        pinned_ref.starts_with("refs/cleanup-backups/"),
+        "{pinned_ref}"
+    );
+    assert_eq!(pinned_sha, tip);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.contains("keeping branch unreadable-topic: cannot establish")),
+        "{stderr}"
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == "  branch: unreadable-topic"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn confirm_keeps_readable_update_refs_and_later_holders_despite_unreadable_head_name() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = setup_repo_fixture();
+    // Create the unreadable worktree first so its git-dir entry is scanned before wt-late.
+    let early = fixture.temp.elsewhere("wt-01-unreadable");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "early-head",
+            early.to_str().unwrap(),
+            "refs/heads/main",
+        ],
+    );
+    commit_file(&fixture.temp, &early, "agent.txt", "ours\n", "conflict");
+    git_in(&fixture.temp, &early, &["branch", "early-stacked"]);
+    let stacked_tip = head_rev(&fixture.temp, &early);
+    commit_file(&fixture.temp, &early, "more.txt", "more\n", "more");
+    let early_head_tip = head_rev(&fixture.temp, &early);
+    git_stops(
+        &fixture.temp,
+        &early,
+        &[
+            "rebase",
+            "--merge",
+            "--update-refs",
+            "refs/heads/agent-main",
+        ],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", early.to_str().unwrap()],
+    );
+
+    let late = fixture.temp.elsewhere("wt-02-known-late");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "late-known",
+            late.to_str().unwrap(),
+            "refs/heads/main",
+        ],
+    );
+    commit_file(&fixture.temp, &late, "late.txt", "l\n", "late work");
+    let late_tip = head_rev(&fixture.temp, &late);
+    git_stops(
+        &fixture.temp,
+        &late,
+        &["rebase", "--exec", "false", "refs/heads/agent-main"],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", late.to_str().unwrap()],
+    );
+
+    let head_name = worktree_git_dir(&fixture.temp, &early).join("rebase-merge/head-name");
+    let _guard = ModeGuard(vec![head_name.clone()]);
+    fs::set_permissions(&head_name, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+
+    // Readable update-refs in the unreadable worktree and the later worktree's rebase
+    // are both identified as holders without writing backup refs.
+    assert_branch_kept_by_holder(&fixture, &early, "early-stacked", &stacked_tip, &stderr);
+    assert_branch_kept_by_holder(&fixture, &late, "late-known", &late_tip, &stderr);
+
+    // The branch whose name is in the unreadable head-name remains unknown: pinned and kept.
+    let (pinned_ref, pinned_sha) = reported_tip(&stdout, "branch: early-head");
+    assert!(
+        pinned_ref.starts_with("refs/cleanup-backups/"),
+        "{pinned_ref}"
+    );
+    assert_eq!(pinned_sha, early_head_tip);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.contains("keeping branch early-head: cannot establish")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.lines().any(|line| line == "  branch: early-head"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn confirm_keeps_later_holder_when_earlier_worktree_admin_dir_is_unlocatable() {
+    let fixture = setup_repo_fixture();
+    let unlocatable = fixture.temp.elsewhere("wt-01-unlocatable");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            unlocatable.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", unlocatable.to_str().unwrap()],
+    );
+    // Duplicate its admin gitdir pointer so find_worktree_git_dir sees two matches and fails.
+    let orig_git_dir = worktree_git_dir(&fixture.temp, &unlocatable);
+    let dup_git_dir = orig_git_dir.parent().unwrap().join("wt-01-unlocatable-dup");
+    fs::create_dir_all(&dup_git_dir).unwrap();
+    fs::copy(orig_git_dir.join("gitdir"), dup_git_dir.join("gitdir")).unwrap();
+
+    let late = fixture.temp.elsewhere("wt-02-late-bisect");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "late-bisect",
+            late.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    commit_file(&fixture.temp, &late, "bisect.txt", "b\n", "bisect work");
+    let late_tip = head_rev(&fixture.temp, &late);
+    git_in(&fixture.temp, &late, &["bisect", "start"]);
+    git_in(&fixture.temp, &late, &["checkout", "-q", "--detach"]);
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", late.to_str().unwrap()],
+    );
+
+    let unmerged_tip = String::from_utf8(
+        git_in(
+            &fixture.temp,
+            &fixture.primary,
+            &["rev-parse", "refs/heads/unmerged-local"],
+        )
+        .stdout,
+    )
+    .unwrap();
+    let unmerged_tip = unmerged_tip.trim();
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+
+    // The later worktree's bisect holder is still found without pinning a backup ref.
+    assert_branch_kept_by_holder(&fixture, &late, "late-bisect", &late_tip, &stderr);
+
+    // A branch with no known holder is still pinned and kept fail-closed.
+    let (pinned_ref, pinned_sha) = reported_tip(&stdout, "branch: unmerged-local");
+    assert!(
+        pinned_ref.starts_with("refs/cleanup-backups/"),
+        "{pinned_ref}"
+    );
+    assert_eq!(pinned_sha, unmerged_tip);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.contains("keeping branch unmerged-local: cannot establish")),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn confirm_preserves_byte_0x01_in_worktree_paths_during_live_rechecks() {
+    let fixture = setup_repo_fixture();
+    let wt_soh_remove = fixture.temp.elsewhere("wt\x01remove");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "soh-remove",
+            wt_soh_remove.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    // Keep a locked worktree whose path also contains 0x01 so branch_holder
+    // reports the holder path from the live registration recheck.
+    let wt_soh_kept = fixture.temp.elsewhere("wt\x01kept");
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "soh-kept",
+            wt_soh_kept.to_str().unwrap(),
+            "refs/heads/agent-main",
+        ],
+    );
+    git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "lock", wt_soh_kept.to_str().unwrap()],
+    );
+    let wt_soh_kept_canon = wt_soh_kept.canonicalize().unwrap();
+
+    let out = run_cleanup(&fixture, &fixture.wt_invoking, &["--confirm"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        !stderr.contains("its registration is gone"),
+        "0x01 path was truncated during registration recheck:\n{stderr}"
+    );
+    assert!(!wt_soh_remove.exists());
+    assert!(
+        !list_branches(&fixture.temp, &fixture.primary).contains(&"soh-remove".to_string()),
+        "branch of eligible 0x01 worktree should be deleted:\n{stderr}"
+    );
+    let expected_holder = format!(
+        "keeping branch soh-kept: checked out in worktree {}",
+        wt_soh_kept_canon.display()
+    );
+    assert!(
+        stderr.lines().any(|line| line.contains(&expected_holder)),
+        "expected untruncated 0x01 holder path `{expected_holder}` in:\n{stderr}"
+    );
+    assert!(wt_soh_kept.exists());
+}
+
+#[test]
+fn confirm_keeps_worktrees_when_registration_recheck_fails_after_output() {
+    let fixture = setup_repo_fixture();
+    let inherited = fixture
+        .temp
+        .command("true")
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value.map(ToOwned::to_owned))
+        .unwrap_or_default();
+    let real_git = std::env::split_paths(&inherited)
+        .map(|dir| dir.join("git"))
+        .find(|candidate| candidate.is_file())
+        .expect("a git on the PATH");
+    let shim_dir = fixture.temp.elsewhere("recheck-fail-shim");
+    fs::create_dir_all(&shim_dir).unwrap();
+    let marker = shim_dir.join("after-discovery");
+    let git_shim = shim_dir.join("git");
+    support::write_executable(
+        &git_shim,
+        format!(
+            "#!/bin/sh\n\
+if [ \"$1\" = worktree ] && [ \"$2\" = prune ]; then\n\
+  : > '{marker}'\n\
+elif [ -e '{marker}' ] && [ \"$1\" = worktree ] && [ \"$2\" = list ]; then\n\
+  '{real}' \"$@\"\n\
+  exit 128\n\
+fi\n\
+exec '{real}' \"$@\"\n",
+            marker = marker.display(),
+            real = real_git.display(),
+        ),
+    );
+    let mut path = shim_dir.as_os_str().to_owned();
+    path.push(":");
+    path.push(&inherited);
+
+    let out = fixture
+        .temp
+        .command(&fixture.script)
+        .arg("--confirm")
+        .current_dir(&fixture.wt_invoking)
+        .env("TMPDIR", &fixture.tmpdir)
+        .env("PATH", &path)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .output_with_deadline()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("cannot re-read worktree registrations"),
+        "{stderr}"
+    );
+    assert!(fixture.wt_merged.exists());
+    assert!(fixture.wt_detached.exists());
+    assert!(fixture.wt_dirty.exists());
+}
+
+#[test]
+fn confirm_keeps_worktrees_when_registration_listing_lacks_final_record_terminator() {
+    let fixture = setup_repo_fixture();
+    // Git ends each `-z` record with an empty NUL-terminated field. Dropping the
+    // final NUL leaves the last record open while the producer still exits 0.
+    let mut listing = git_in(
+        &fixture.temp,
+        &fixture.primary,
+        &["worktree", "list", "--porcelain", "-z"],
+    )
+    .stdout;
+    assert!(listing.ends_with(b"\0\0"), "{listing:?}");
+    listing.truncate(listing.len() - 1);
+    let inherited = fixture
+        .temp
+        .command("true")
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value.map(ToOwned::to_owned))
+        .unwrap_or_default();
+    let real_git = std::env::split_paths(&inherited)
+        .map(|dir| dir.join("git"))
+        .find(|candidate| candidate.is_file())
+        .expect("a git on the PATH");
+    let shim_dir = fixture.temp.elsewhere("truncated-listing-shim");
+    fs::create_dir_all(&shim_dir).unwrap();
+    let marker = shim_dir.join("after-discovery");
+    let listing_file = shim_dir.join("listing.bin");
+    fs::write(&listing_file, &listing).unwrap();
+    let git_shim = shim_dir.join("git");
+    support::write_executable(
+        &git_shim,
+        format!(
+            "#!/bin/sh\n\
+if [ \"$1\" = worktree ] && [ \"$2\" = prune ]; then\n\
+  : > '{marker}'\n\
+elif [ -e '{marker}' ] && [ \"$1\" = worktree ] && [ \"$2\" = list ]; then\n\
+  cat '{listing}'\n\
+  exit 0\n\
+fi\n\
+exec '{real}' \"$@\"\n",
+            marker = marker.display(),
+            listing = listing_file.display(),
+            real = real_git.display(),
+        ),
+    );
+    let mut path = shim_dir.as_os_str().to_owned();
+    path.push(":");
+    path.push(&inherited);
+
+    let out = fixture
+        .temp
+        .command(&fixture.script)
+        .arg("--confirm")
+        .current_dir(&fixture.wt_invoking)
+        .env("TMPDIR", &fixture.tmpdir)
+        .env("PATH", &path)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .output_with_deadline()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("cannot re-read worktree registrations"),
+        "a listing whose final record lacks its terminator must be unreadable:\n{stderr}"
+    );
+    assert!(fixture.wt_merged.exists());
+    assert!(fixture.wt_detached.exists());
+    assert!(fixture.wt_dirty.exists());
 }

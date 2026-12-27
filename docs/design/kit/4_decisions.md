@@ -2,7 +2,7 @@
 title: Kit — Decisions
 owner: claude
 created_date: 2026-11-27
-updated_date: 2026-12-25
+updated_date: 2026-12-27
 last_validated: 2026-11-27
 status: Accepted
 feature: kit
@@ -132,14 +132,15 @@ whose submodules hold unsaved work.
 
 ### Decision
 
-Deviation from STD-03@3 §R29 for `make cleanup-branches CONFIRM=1`: nothing
-records who made a worktree or a branch, so every one outside the kept set is
-selected: all but the primary and invoking checkouts, `main`, `agent-main` and
-the branches those trees check out. The operator who read the list and passes
-`CONFIRM=1` stands in for the record.
+Proposed deviation from STD-03@3 §R29 for `make cleanup-branches CONFIRM=1`,
+repair by 2027-01-31: nothing records who made a worktree or a branch, so every
+one outside the kept set is selected: all but the primary and invoking
+checkouts, `main`, `agent-main` and the branches those trees check out. Until
+the repair, the operator who read the list and passes `CONFIRM=1` stands in for
+the record.
 
-The alternative is an owner record written when a worktree is made, which no
-tool that makes them here writes.
+The repair is an owner record written when a worktree is made. No tool that
+makes them here writes one yet.
 
 ### Consequences
 
