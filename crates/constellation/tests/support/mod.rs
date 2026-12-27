@@ -273,6 +273,51 @@ fn reap(child: &mut Child) {
     }
 }
 
+/// Publish an executable without ever opening its inode for writing in the
+/// multithreaded test process. The single-purpose `cp` child creates the inode;
+/// an inherited writer to the input or an older destination cannot hold it busy.
+/// The copy is owned by a [`ChildGuard`] and waited on for [`CHILD_TIMEOUT`], so
+/// a stalled copy fails the test instead of blocking it (STD-03 R18, R22).
+#[cfg(unix)]
+pub fn write_executable(path: &Path, contents: impl AsRef<[u8]>) {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let temp = TempRoot::new(PREFIX).expect("create executable input root");
+    let input = temp.path().join("input");
+    std::fs::write(&input, contents).expect("write executable input");
+    let name = format!(
+        ".constellation-executable-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let staged = path.parent().expect("executable has parent").join(name);
+    let mut copy = ChildGuard::new(
+        temp.command("cp")
+            .arg(&input)
+            .arg(&staged)
+            .spawn()
+            .expect("launch executable copy"),
+    );
+    let deadline = Instant::now() + CHILD_TIMEOUT;
+    let status = loop {
+        if let Some(status) = copy.child().try_wait().expect("poll executable copy") {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "executable copy did not finish within {CHILD_TIMEOUT:?}: {}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "copy executable: {status}");
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o700))
+        .expect("set executable mode");
+    std::fs::rename(&staged, path).expect("publish executable");
+}
+
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("utf-8 output")
 }
