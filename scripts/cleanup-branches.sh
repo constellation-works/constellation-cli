@@ -1955,8 +1955,8 @@ visit_contained_worktree() {
   for ((candidate_index = 0; candidate_index < rem_count; candidate_index++)); do
     [[ "$candidate_index" -ne "$current_index" ]] || continue
     [[ "${rem_state[candidate_index]}" -eq 0 ]] || continue
-    if rem_entry_contains "$current_index" "$candidate_index" \
-      && ! rem_entry_contains "$candidate_index" "$current_index"; then
+    if rem_entry_contains "$current_index" "$candidate_index" &&
+      ! rem_entry_contains "$candidate_index" "$current_index"; then
       visit_contained_worktree "$candidate_index"
     fi
   done
@@ -2192,7 +2192,7 @@ add_held_branches() {
   return 0
 }
 
-# Sets `holder_note` to how a worktree that stays holds branch $1 (checked out
+# Sets `holder_reason` to how a worktree that stays holds branch $1 (checked out
 # there, or held by an in-progress rebase or bisect there), or to empty when none
 # does, and returns 1 when that cannot be established. Decided from Git's current
 # registrations, so a worktree removed earlier in this run no longer counts.
@@ -2200,13 +2200,13 @@ branch_holder() {
   local branch=$1
   local idx git_dir held unreadable=0
   local -a wt_rec_paths=() wt_rec_heads=() wt_rec_branches=() wt_rec_locked=() wt_rec_prunable=()
-  holder_note=""
+  holder_reason=""
   if ! read_live_worktree_records; then
     return 1
   fi
   for ((idx = 0; idx < ${#wt_rec_paths[@]}; idx++)); do
     if [[ "${wt_rec_branches[idx]}" == "$branch" ]]; then
-      holder_note="checked out in worktree ${wt_rec_paths[idx]}"
+      holder_reason="checked out in worktree ${wt_rec_paths[idx]}"
       return 0
     fi
   done
@@ -2224,7 +2224,7 @@ branch_holder() {
     add_held_branches "$git_dir"
     for held in ${held_branches[@]+"${held_branches[@]}"}; do
       if [[ "$held" == "$branch" ]]; then
-        holder_note="held by an in-progress rebase or bisect in worktree ${wt_rec_paths[idx]}"
+        holder_reason="held by an in-progress rebase or bisect in worktree ${wt_rec_paths[idx]}"
         return 0
       fi
     done
@@ -2264,8 +2264,8 @@ for ((wt_idx = 0; wt_idx < ${#wt_paths[@]}; wt_idx++)); do
       kept_branches+=("$branch")
     fi
     if [[ "$wt_path" != "$primary_path" && "$locked" -eq 0 ]] &&
-      [[ "$prunable" -eq 1 || ! -e "$wt_path" \
-        || (! -e "$wt_path/.git" && ! -L "$wt_path/.git") ]]; then
+      [[ "$prunable" -eq 1 || ! -e "$wt_path" ||
+        (! -e "$wt_path/.git" && ! -L "$wt_path/.git") ]]; then
       has_unselected_missing=1
     fi
     continue
@@ -2274,8 +2274,8 @@ for ((wt_idx = 0; wt_idx < ${#wt_paths[@]}; wt_idx++)); do
   # Skip if branch is main or agent-main (detached worktrees have no branch)
   if [[ "$branch" == "main" || "$branch" == "agent-main" ]]; then
     if [[ "$locked" -eq 0 ]] &&
-      [[ "$prunable" -eq 1 || ! -e "$wt_path" \
-        || (! -e "$wt_path/.git" && ! -L "$wt_path/.git") ]]; then
+      [[ "$prunable" -eq 1 || ! -e "$wt_path" ||
+        (! -e "$wt_path/.git" && ! -L "$wt_path/.git") ]]; then
       has_unselected_missing=1
     fi
     continue
@@ -2770,8 +2770,8 @@ for branch in ${selected_branches[@]+"${selected_branches[@]}"}; do
     record_kept_item branch "$branch"
     continue
   fi
-  if [[ -n "$holder_note" ]]; then
-    record_kept_item branch "$branch" "keeping branch $branch: $holder_note"
+  if [[ -n "$holder_reason" ]]; then
+    record_kept_item branch "$branch" "keeping branch $branch: $holder_reason"
     continue
   fi
   if ! preserve_unmerged_tip "heads/$branch" "$branch_tip" "branch: $branch"; then
