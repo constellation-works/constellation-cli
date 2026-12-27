@@ -6,7 +6,7 @@ Arguments:
   <PATH>  The repository to adopt
 
 Options:
-      --hub <HUB>               Hub name or id [default: the Hub holding PATH or this directory]
+      --hub <HUB>               Hub name or id [default: the Hub of this directory, else PATH's]
       --name <NAME>             Name the node [default: its manifest's, else the directory's]
       --dependency <WORKSPACE>  Add a workspace it needs, by name or id; repeatable [default: none]
       --tool <TOOL>             Use orbit, canon, scribe or formation; repeatable [default: Hub's]
