@@ -186,6 +186,101 @@ fn init_leaves_a_guide_file_alone_when_its_bytes_cannot_be_saved() {
 }
 
 #[test]
+fn init_saves_and_replaces_a_guide_file_up_to_1_mib_and_keeps_a_larger_one() {
+    let world = World::new();
+    init(&world, None, false);
+    let skill_home = world.home.join("skills/constellation-guide");
+    let saved_dir = world.home.join("skills/constellation-guide.saved");
+    let mid = skill_home.join("SKILL.md");
+    let mid_held = vec![b'm'; 128 * 1024];
+    world.fakes.tree.put_file(&mid, &mid_held, false);
+    let large = skill_home.join("references/setup.md");
+    let large_held = vec![b'x'; 1024 * 1024 + 1];
+    world.fakes.tree.put_file(&large, &large_held, false);
+    let shipped_skill = skill::FILES
+        .iter()
+        .find(|(name, _)| *name == "SKILL.md")
+        .unwrap()
+        .1;
+
+    let report = init(&world, None, false);
+    assert_eq!(result_of(&report, &mid), StepResult::Replaced);
+    assert_eq!(
+        world.fakes.tree.file(&mid).unwrap(),
+        shipped_skill.as_bytes()
+    );
+    let copies: Vec<PathBuf> = world
+        .fakes
+        .tree
+        .describe()
+        .into_keys()
+        .filter(|path| path.parent() == Some(saved_dir.as_path()))
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("SKILL.md."))
+        })
+        .collect();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert_eq!(world.fakes.tree.file(&copies[0]).unwrap(), mid_held);
+
+    assert_eq!(result_of(&report, &large), StepResult::Kept);
+    assert_eq!(world.fakes.tree.file(&large).unwrap(), large_held);
+}
+
+#[test]
+fn a_guide_folder_that_is_a_link_or_a_file_keeps_each_shipped_file() {
+    for as_link in [true, false] {
+        let world = World::new();
+        let guide = world.home.join("skills/constellation-guide");
+        if as_link {
+            world.fakes.tree.put_link(&guide, &world.home.join("mine"));
+        } else {
+            world.fakes.tree.put_file(&guide, b"my own guide", false);
+        }
+        let occupant = world.fakes.tree.describe().get(&guide).cloned();
+        let skills = world.temp.path().join("skills");
+
+        for dry_run in [true, false] {
+            let before = world.fakes.tree.describe();
+            let report = init(&world, Some(skills.clone()), dry_run);
+            for (name, _text) in skill::FILES {
+                let path = guide.join(name);
+                let step = report.steps.iter().find(|step| step.path == path).unwrap();
+                assert_eq!(
+                    step.result,
+                    StepResult::Kept,
+                    "{name}, as_link = {as_link}, dry_run = {dry_run}"
+                );
+                let detail = step.detail.as_deref().unwrap_or_default();
+                assert!(
+                    detail.starts_with(&guide.display().to_string()),
+                    "{name}: {detail:?}"
+                );
+            }
+            assert_eq!(
+                world.fakes.tree.describe().get(&guide).cloned(),
+                occupant,
+                "the obstruction changed, as_link = {as_link}, dry_run = {dry_run}"
+            );
+            assert_eq!(
+                result_of(&report, &skills.join("constellation-guide")),
+                StepResult::Created
+            );
+            assert_eq!(
+                result_of(&report, &world.home.join("completions/zsh/_constellation")),
+                StepResult::Created
+            );
+            if dry_run {
+                assert_eq!(world.fakes.tree.describe(), before, "a dry run wrote");
+            }
+        }
+        if !as_link {
+            assert_eq!(world.fakes.tree.file(&guide).unwrap(), b"my own guide");
+        }
+    }
+}
+
+#[test]
 fn a_dry_run_writes_nothing() {
     let world = World::new();
     let report = init(&world, None, true);

@@ -770,13 +770,17 @@ pub(crate) fn inspect(
         let Some(command) = &status.next else {
             continue;
         };
+        // A Hub works with Orbit alone, so the other tools can wait.
+        let program = match status.tool {
+            Tool::Orbit => Rank::ToolProgram,
+            Tool::Canon | Tool::Scribe | Tool::Formation => Rank::OptionalTool,
+        };
         let (rank, why) = match status.state {
-            ToolState::Absent if status.manageable => (
-                Rank::ToolProgram,
-                format!("{} is not installed", status.tool),
-            ),
+            ToolState::Absent if status.manageable => {
+                (program, format!("{} is not installed", status.tool))
+            }
             ToolState::Absent => (
-                Rank::ToolProgram,
+                program,
                 format!(
                     "{} is not installed, and not yet manageable by this CLI",
                     status.tool

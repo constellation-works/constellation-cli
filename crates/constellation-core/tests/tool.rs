@@ -1599,6 +1599,51 @@ fn an_external_install_is_reported_and_never_touched() {
     assert_eq!(world.downloads(), 0);
 }
 
+#[test]
+fn an_external_install_is_upgraded_from_a_source_of_this_project() {
+    let cargo = |tool: Tool| {
+        format!(
+            "make install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\"    \
+             # in your checkout of https://github.com/constellation-works/{tool}"
+        )
+    };
+    let brew = |tool: Tool| match tool {
+        Tool::Orbit => String::from("brew upgrade constellation-works/tap/orbit"),
+        Tool::Canon | Tool::Scribe | Tool::Formation => {
+            format!("brew upgrade <formula>    # constellation-works publishes none for {tool}")
+        }
+    };
+    for tool in [Tool::Orbit, Tool::Canon, Tool::Scribe, Tool::Formation] {
+        let world = World::new();
+        let cargo_bin = world.user_home.join(".cargo/bin").join(tool.name());
+        let cellar = PathBuf::from("/opt/homebrew/Cellar/tool/1.0.0/bin").join(tool.name());
+        for (program, owner, expected) in [
+            (cargo_bin, "cargo", cargo(tool)),
+            (cellar, "homebrew", brew(tool)),
+        ] {
+            let link = world.path_dir.join(tool.name());
+            world.put_program(&program, Some(&link), &format!("{tool} 0.5.0"));
+            let plan = Command::Upgrade {
+                target: Target::All,
+                confirm: false,
+                dry_run: true,
+            };
+            let Outcome::Upgraded(report) = run(&world, plan).unwrap() else {
+                panic!()
+            };
+            let item = report.items.iter().find(|item| item.tool == tool).unwrap();
+            assert_eq!(
+                item.action,
+                UpgradeAction::SkippedExternal {
+                    owner,
+                    command: expected,
+                },
+                "{tool} from {owner}"
+            );
+        }
+    }
+}
+
 fn refused_text_names_owner(text: &str) -> bool {
     text.contains("npm") && text.contains("npm install --global @orbit-tools/cli@latest")
 }

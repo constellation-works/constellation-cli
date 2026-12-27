@@ -35,12 +35,13 @@ impl Next {
 pub enum Rank {
     /// The home directory: nothing else works without it.
     Home,
-    /// A tool program: Hubs and the tool's own setup need it.
+    /// Orbit's program: Hubs and its own setup need it.
     ToolProgram,
+    /// The managed tools' links on `PATH`: a tool's own setup is a command
+    /// run by the tool's name.
+    Path,
     /// A tool's own first-run setup.
     ToolSetup,
-    /// The managed tools' links on `PATH`.
-    Path,
     /// A plugin catalog's fetched data.
     Catalog,
     /// A workspace whose setup stopped part-way: resuming it binds Orbit
@@ -48,6 +49,8 @@ pub enum Rank {
     Workspace,
     /// A node or template a Hub's manifest lists that this machine lacks.
     Missing,
+    /// A tool program a Hub can do without.
+    OptionalTool,
     /// A tool's step in one workspace.
     WorkspaceTool,
     /// A new tree for the user to review and commit.

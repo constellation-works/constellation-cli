@@ -90,13 +90,15 @@ fn after_init_and_install_status_moves_on_to_first_run_setup() {
                 .any(|command| command.starts_with("orbit init")),
         "{commands:?}"
     );
-    assert!(
-        commands
-            .contains(&"orbit init --non-interactive --machine-name <name> --task-prefix <ABC>")
-    );
-    assert!(
-        commands.last().unwrap().starts_with("export PATH="),
-        "{commands:?}"
+    assert!(commands[0].starts_with("export PATH="), "{commands:?}");
+    assert_eq!(
+        commands[1..],
+        [
+            "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
+            "npm install --global @orbit-tools/canon",
+            "npm install --global @orbit-tools/scribe",
+            "npm install --global @orbit-tools/formation",
+        ]
     );
 
     let orbit_home = world.user_home.join(".orbit/config.toml");

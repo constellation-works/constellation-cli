@@ -589,7 +589,7 @@
         },
         "hub": {
           "default": null,
-          "description": "Hub name or id [default: the Hub holding PATH or this directory]",
+          "description": "Hub name or id [default: the Hub of this directory, else PATH's]",
           "type": [
             "string",
             "null"
