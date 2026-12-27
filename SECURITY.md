@@ -2,7 +2,7 @@
 type: policy
 summary: How to report a security problem in constellation privately, what the report may cover, and the limits the tool knowingly has.
 created_date: 2026-11-25
-updated_date: 2026-12-21
+updated_date: 2026-12-27
 ---
 
 # Security
@@ -42,6 +42,11 @@ A change that knowingly leaves a limit lists it here in the same change.
   download runs `git` or `curl` as a child process. On Unix, its data
   directory is checked to be owner-only on every read and write; it is not
   built for a directory other users can write.
+- **A signed release list is not tied to one version.** If the download is
+  replaced with another signed Orbit release, the CLI notices only after
+  running that program once for its version, and does not link it.
+- **The trusted release keys are built in.** A withdrawn key is learned only by
+  updating the CLI.
 - **No encryption at rest.** The database and the audit log are plain
   files; anyone who can read the data directory can read them.
 - **The MCP server trusts its client.** It serves whatever process launched

@@ -40,7 +40,7 @@ Examples:
 const INSTALL_EXAMPLES: &str = "\
 Examples:
   constellation tool install orbit
-  constellation tool install orbit --version 0.60.0
+  constellation tool install orbit --version 0.62.0
   constellation tool install orbit --dry-run
 
 Only a release whose checksum list is signed is installed; it is verified
@@ -112,7 +112,7 @@ pub(crate) struct InstallArgs {
     #[schemars(with = "ToolName")]
     pub(crate) tool: Tool,
 
-    /// The release to install, such as 0.60.0 [default: the latest release]
+    /// The release to install, such as 0.62.0 [default: the latest release]
     #[arg(long, value_name = "VERSION")]
     #[serde(default, deserialize_with = "input::parsed_option")]
     #[schemars(with = "Option<String>")]

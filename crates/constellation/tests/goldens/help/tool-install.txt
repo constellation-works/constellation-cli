@@ -6,7 +6,7 @@ Arguments:
   <TOOL>  The tool to install [possible values: orbit, canon, scribe, formation]
 
 Options:
-      --version <VERSION>  The release to install, such as 0.60.0 [default: the latest release]
+      --version <VERSION>  The release to install, such as 0.62.0 [default: the latest release]
       --dry-run            Report what would be installed and write nothing [default: false]
   -h, --help               Print help
 
@@ -17,7 +17,7 @@ Global options:
 
 Examples:
   constellation tool install orbit
-  constellation tool install orbit --version 0.60.0
+  constellation tool install orbit --version 0.62.0
   constellation tool install orbit --dry-run
 
 Only a release whose checksum list is signed is installed; it is verified

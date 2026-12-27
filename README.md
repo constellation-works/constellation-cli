@@ -10,65 +10,83 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence"></a>
 </div>
 
-`constellation` keeps a home directory, installs Orbit from its signed releases, reports Canon, Scribe and Formation however they were installed, makes and adopts Hubs and their nodes from templates kept as verified snapshots, finds and installs Orbit plugins from catalogs verified by digest, and says what to run next, for a person or an agent through its guide skill and MCP server.
-This project is pre-1.0.
+`constellation` sets up the programs that run AI coding agents on your machine, and the repositories those agents work in. It shows what is missing and which command to run next, to you or to your agent.
+
+This project is pre-1.0. It runs on macOS and on Linux with glibc, on x64 and arm64.
 
 ## Quick start
 
-Install the packaged binary (recommended for users):
+You need Node.js 18 or later, `git` and `curl`. On Linux you also need glibc 2.35 or later, as in Ubuntu 22.04.
 
 ```sh
 npm install --global @orbit-tools/constellation
 ```
 
-This downloads the matching native executable from the GitHub release and
-checks it against the SHA-256 pinned inside the npm package before installing.
-The [npm guide](npm/README.md) describes what that trusts. This is separate
-from Orbit's own releases, which stay signed and are verified by
-`constellation tool install orbit`.
+1. Make the home directory. `init` prints a line that puts its programs on `PATH`: add it to your shell profile and open a new terminal.
 
-Or build from source with Cargo (for contributors working from a checkout).
-Prerequisites: a Rust toolchain with Cargo and a checkout of this repository.
+   ```sh
+   constellation init
+   ```
+
+2. Install Orbit, then run its own setup and answer its questions.
+
+   ```sh
+   constellation tool install orbit
+   orbit init
+   ```
+
+3. Make a Hub with one node.
+
+   ```sh
+   constellation hub init workshop
+   constellation node init toolkit --hub workshop
+   ```
+
+4. See what is there and what comes next, at any point.
+
+   ```sh
+   constellation status
+   ```
+
+The package downloads the program from the GitHub release and installs it only if it matches the SHA-256 inside the package; the [npm guide](npm/README.md) says what that trusts, and how to remove the CLI.
+
+To update, install `@orbit-tools/constellation@latest` the same way and run `constellation init` again. The keys that check Orbit's signature are part of the program, so an update is also how you get a changed key.
+
+<details>
+<summary>Build from source</summary>
+
+With a Rust toolchain and a checkout of this repository:
 
 ```sh
 cargo install --path crates/constellation --locked
 ```
 
-Create the home directory, then ask what is missing.
+</details>
 
-```sh
-constellation init
-constellation status
-```
+## Features
 
-Install Orbit and run its own setup (`orbit init`), then make a Hub and a node in it.
-
-```sh
-constellation tool install orbit
-constellation hub init workshop
-constellation node init toolkit --hub workshop
-```
-
-## Starting point
-Generated from the constellation Rust CLI template, version 57, kind `cli-bare`; [`template.toml`](template.toml) records both.
-Its template baseline and kind are recorded in [`template.toml`](template.toml).
+- **One place to look.** `constellation status` shows what is installed, what is missing and the next command, with the reason. It changes nothing.
+- **Verified installs.** Orbit comes from its signed release, and the signature is checked before the program first runs. Canon, Scribe and Formation are recognised however you installed them, and `status` names their install command.
+- **Workspaces from a template.** A Hub is a repository that coordinates other repositories, its nodes. Make new ones or adopt those you have.
+- **Plugins you can check.** Orbit plugins come from Git catalogs and are installed only when their content matches the digest you confirm.
+- **Made for agents too.** Every command can print JSON, an MCP server offers the same commands, and a guide skill tells Claude Code and Codex how to use them.
 
 ## Learn more
 
 - [Documentation index](docs/INDEX.md) for the documentation home.
-
 - [User guide](docs/usage.md) for commands and troubleshooting.
 - [Configuration](docs/usage.md#configuration) for flags, environment variables and defaults.
 - [Architecture](ARCHITECTURE.md) for the crate layout and dependency rules.
 - [Feature board](docs/design/FEATURES.md) for design documents and their delivery stages.
 - [Release guide](RELEASING.md) for GitHub and npm distribution.
 - [Changelog](CHANGELOG.md) for release history.
+- The four tools: [Orbit](https://github.com/constellation-works/orbit) runs agents' tasks, [Canon](https://github.com/constellation-works/canon) keeps your engineering standards, [Scribe](https://github.com/constellation-works/scribe) records what you ask it to remember, and [Formation](https://github.com/constellation-works/formation) coordinates several agent sessions.
 
 ## Contributing
 
 See the [contributing guide](CONTRIBUTING.md) for the development gates and test workflow, and [SECURITY.md](SECURITY.md) to report a security problem.
 
-This repository follows the constellation standards vendored in [`docs/standards/`](docs/standards/). Outside the constellation umbrella the standards are plain vendored files that `docs/standards/check.sh` only verifies.
+This repository follows the constellation standards vendored in [`docs/standards/`](docs/standards/).
 
 ## Licence
 
