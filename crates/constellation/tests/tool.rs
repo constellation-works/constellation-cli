@@ -28,6 +28,40 @@ fn json(bytes: &[u8]) -> serde_json::Value {
 }
 
 #[test]
+fn kept_paths_survive_install_and_upgrade_in_both_views() {
+    for json_view in [false, true] {
+        let fx = Fixture::new();
+        fx.ok(&["init"]);
+        let incoming = fx.root().join("tools/orbit/.incoming");
+        std::fs::create_dir_all(&incoming).unwrap();
+        let notes = incoming.join("notes");
+        std::fs::write(&notes, "keep").unwrap();
+        for (version, verb) in [("0.59.0", "install"), ("0.60.0", "upgrade")] {
+            fx.publish_orbit(version);
+            let mut args = vec!["tool", verb, "orbit"];
+            if json_view {
+                args.push("--json");
+            }
+            let out = fx.ok(&args);
+            if json_view {
+                let value = json(&out.stdout);
+                let row = if verb == "install" {
+                    &value
+                } else {
+                    &value["tools"][0]
+                };
+                assert_eq!(row["kept"], serde_json::json!([incoming]));
+            } else {
+                let text = support::text(&out.stdout);
+                assert!(text.to_lowercase().contains("kept"), "{text}");
+                assert!(text.contains(incoming.to_str().unwrap()), "{text}");
+            }
+            assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep");
+        }
+    }
+}
+
+#[test]
 fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     let fx = Fixture::new();
     fx.publish_orbit("0.60.0");

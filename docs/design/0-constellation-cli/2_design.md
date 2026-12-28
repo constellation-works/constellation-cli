@@ -650,12 +650,12 @@ formation  absent     -        -               -          constellation tool ins
 `tool install` puts a release binary under the home directory, verified before it is ever run.
 
 1. Resolve the version: `--version`, else the tool's latest release.
-2. Download the release asset for this platform, the release's checksum list and that list's signature into `tools/<tool>/.incoming/` using `curl`.
+2. Download the release asset for this platform, the release's checksum list and that list's signature into a fresh private `tools/<tool>/.incoming-<id>/` using `curl`.
 3. Verify the signature on the checksum list with the tool's compiled-in release key. Verify the asset's SHA-256 against the list. On any failure delete the download and stop.
-4. Place the executable in `tools/<tool>/<version>/`. Unpack Orbit's archive into a sibling staging directory, refusing any entry that would land outside it, and rename that directory to the version directory when every entry is in. Write and sync a standalone binary as `<tool>` with mode `0700` in `tools/<tool>/.incoming/stage/`, then rename that directory to the version directory. Publication refuses a destination that already exists, so the tree this attempt publishes is whole or absent either way: a failed placement leaves no partial tree at the version directory.
-5. Run the new binary once with `--version`, under a deadline and a cleared environment. It must report the version asked for.
-6. Write `receipt.json` beside it: the tool, version, the binary's digest, the address it came from, how it was verified and when.
-7. Point `bin/<tool>` at the new version by renaming a new link over the old one.
+4. Unpack Orbit's archive into the attempt's version directory, refusing entries outside it, or write the standalone executable there with mode `0700`. Inventory the payload.
+5. Run the staged binary with `--version` under a deadline and a cleared environment. It must report the requested version.
+6. Write `receipt.json` beside it. Record the tool, version, binary digest, release address, verification method, key and time. The `files` map covers every payload file by relative path and SHA-256. The `tree` digest also covers directories and execute bits. Recheck the completed inventory before publication.
+7. Rename the whole version directory into an absent `tools/<tool>/<version>/`, then switch `bin/<tool>` by renaming a new link over the old one.
 8. Record the registry row, prune superseded versions, and write the completion scripts.
 
 If a step fails before the link switch in step 7 succeeds, the previous version remains active. A later failure while recording the installation, pruning old versions, or writing completion scripts is reported but leaves the new version linked. After clearing the cause of a completion-write failure, rerun `constellation tool upgrade <tool>` to reconcile completions with the active version; the tool may report that its version is unchanged.
@@ -671,7 +671,7 @@ Each list has a detached `.sig` file. The CLI trusts only the keys for the reque
 
 ### Ownership
 
-The CLI owns exactly what lies under `~/.constellation/tools/` with a receipt whose digest matches the binary beside it. It owns nothing else, whatever the registry says.
+A matching binary receipt identifies a managed executable. Pruning requires a complete matching payload inventory as well. Old receipts, unreadable or altered trees, and abandoned attempts are kept and reported. An occupied destination without a matching receipt blocks installation. Ordinary failures clean up only the current attempt. After a hard stop a fresh attempt bypasses leftover stages. After publication a retry can relink the verified version.
 
 | Found on the machine | Shown as | `install` | `upgrade` and `uninstall` |
 |---|---|---|---|

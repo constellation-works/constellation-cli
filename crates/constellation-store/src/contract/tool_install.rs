@@ -2,6 +2,7 @@
 //! [`Receipt`] (the `receipt.json` beside the binary).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
@@ -44,6 +45,12 @@ pub struct Receipt {
     pub version: Version,
     /// The binary's digest.
     pub digest: Digest,
+    /// Each payload file by relative path. Older receipts record only the binary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<BTreeMap<String, Digest>>,
+    /// Digest of the payload including directories and executable bits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Digest>,
     /// The address the release asset came from.
     pub source_url: String,
     /// How it was verified: `signature`.

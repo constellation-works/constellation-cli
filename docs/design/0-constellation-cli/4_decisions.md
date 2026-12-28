@@ -58,7 +58,11 @@ Cost: Each publisher must sign each release. A new signing key requires a CLI up
 
 ## The CLI owns only what it can prove it installed
 
-Ownership is a receipt beside the file whose digest matches the file. The CLI upgrades and removes only what it owns. A tool installed any other way, npm included, is reported and left exactly as it is, and still satisfies every prerequisite. The alternative is to adopt or replace existing installs so that every machine looks the same. That is tidier, and it means a setup tool modifying software it did not put there.
+A receipt beside the binary identifies that binary by digest. Pruning a superseded version requires evidence for the whole directory. Each new receipt records every payload file and a tree digest. A binary-only receipt remains readable for rollback. It cannot establish who wrote other files in the directory, so the installer retains that version during pruning.
+
+Publish the receipt and payload together after checking the version in a private attempt directory. An interruption before publication can leave staging data that a later invocation cannot attribute safely. Each retry uses a fresh directory and reports leftovers. The cost is disk space until the user inspects and clears them.
+
+The CLI upgrades and removes only what it owns. A tool installed any other way, npm included, is reported and left exactly as it is, and still satisfies every prerequisite. The alternative is to adopt or replace existing installs so that every machine looks the same. That is tidier, and it means a setup tool modifying software it did not put there.
 
 **Principles:** CP-1: never alter what belongs to another owner. CP-7: one job, installing its own copies, and nothing at the edges.
 

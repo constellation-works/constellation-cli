@@ -87,6 +87,38 @@ impl Session {
 }
 
 #[test]
+fn kept_paths_in_tool_install_and_upgrade_replies() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    let incoming = fx.root().join("tools/orbit/.incoming");
+    std::fs::create_dir_all(&incoming).unwrap();
+    let notes = incoming.join("notes");
+    std::fs::write(&notes, "keep").unwrap();
+    let home = fx.home();
+    let search = std::env::join_paths([fx.bin(), "/usr/bin".into(), "/bin".into()]).unwrap();
+    let env = Env::from_vars([("HOME", home.as_os_str()), ("PATH", search.as_os_str())]);
+    let runtime = constellation_core::start(&env, Some(&fx.root())).unwrap();
+    let mut harness = Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+    harness.initialize(CLIENT).unwrap();
+    let mut session = Session {
+        harness,
+        next_id: 2,
+    };
+    for (version, verb) in [("0.59.0", "tool_install"), ("0.60.0", "tool_upgrade")] {
+        fx.publish_orbit(version);
+        let value = structured(&session.call(verb, &json!({"tool":"orbit"})));
+        let row = if verb == "tool_install" {
+            &value
+        } else {
+            &value["tools"][0]
+        };
+        assert_eq!(row["kept"], json!([incoming]));
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep");
+    }
+    session.close();
+}
+
+#[test]
 fn status_returns_what_json_prints() {
     // STD-01 R6, R10.
     let fx = Fixture::new();

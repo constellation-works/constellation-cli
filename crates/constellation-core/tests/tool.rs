@@ -383,6 +383,175 @@ fn a_changed_byte_a_bad_signature_or_a_wrong_version_leaves_the_linked_version_r
 }
 
 #[test]
+fn unknown_version_is_kept_on_install_and_upgrade() {
+    for upgrade in [false, true] {
+        let world = World::new();
+        if upgrade {
+            world.publish("0.59.0");
+            install(&world, Some("0.59.0")).unwrap();
+        }
+        world.publish("0.60.0");
+        let unknown = world.home.join("tools/orbit/0.60.0/notes");
+        world.fakes.tree.put_file(&unknown, b"mine", false);
+        let before = relative_tree(&world);
+        let rows = world.rows();
+        let err = if upgrade {
+            run(
+                &world,
+                Command::Upgrade {
+                    target: Target::One(Tool::Orbit),
+                    confirm: false,
+                    dry_run: false,
+                },
+            )
+        } else {
+            install(&world, Some("0.60.0"))
+        }
+        .unwrap_err();
+        assert_eq!(err.code(), "path_occupied");
+        assert_eq!(relative_tree(&world), before);
+        assert_eq!(world.rows(), rows);
+    }
+}
+
+#[test]
+fn pruning_keeps_unknown_versions_and_extra_files() {
+    let world = World::new();
+    let root = world.home.join("tools/orbit");
+    world.publish("0.58.0");
+    install(&world, Some("0.58.0")).unwrap();
+    for version in ["0.57.0", "0.58.0"] {
+        world
+            .fakes
+            .tree
+            .put_file(&root.join(version).join("notes"), b"mine", false);
+    }
+    for version in ["0.59.0", "0.60.0"] {
+        world.publish(version);
+        install(&world, Some(version)).unwrap();
+    }
+    for version in ["0.57.0", "0.58.0"] {
+        assert_eq!(
+            world
+                .fakes
+                .tree
+                .file(&root.join(version).join("notes"))
+                .unwrap(),
+            b"mine"
+        );
+    }
+}
+
+#[test]
+fn pruning_requires_a_complete_matching_inventory() {
+    for change in [
+        "none",
+        "legacy",
+        "missing",
+        "modified",
+        "wrong tool",
+        "wrong version",
+        "incomplete",
+        "broken",
+    ] {
+        let world = World::new();
+        let root = world.home.join("tools/orbit");
+        let old = root.join("0.58.0");
+        let tree = &world.fakes.tree;
+        for version in ["0.58.0", "0.59.0"] {
+            world.publish(version);
+            install(&world, Some(version)).unwrap();
+        }
+        let path = old.join("receipt.json");
+        let mut receipt: serde_json::Value =
+            serde_json::from_slice(&tree.file(&path).unwrap()).unwrap();
+        assert_eq!(receipt["files"]["orbit"], receipt["digest"]);
+        assert!(receipt["files"]["NOTICE"].is_string());
+        match change {
+            "legacy" => {
+                receipt.as_object_mut().unwrap().remove("files");
+                receipt.as_object_mut().unwrap().remove("tree");
+            }
+            "missing" => {
+                tree.remove_file(&old.join("NOTICE")).unwrap();
+            }
+            "modified" => tree.put_file(&old.join("NOTICE"), b"changed", false),
+            "wrong tool" => receipt["tool"] = serde_json::json!("canon"),
+            "wrong version" => receipt["version"] = serde_json::json!("0.57.0"),
+            "incomplete" => {
+                receipt["files"].as_object_mut().unwrap().remove("NOTICE");
+            }
+            "broken" => receipt = serde_json::Value::Null,
+            "none" => {}
+            _ => unreachable!(),
+        }
+        tree.put_file(&path, &serde_json::to_vec_pretty(&receipt).unwrap(), false);
+        let before = tree.walk(&old, &[]).unwrap();
+        if !matches!(change, "none" | "legacy") {
+            let err = install(&world, Some("0.58.0")).unwrap_err();
+            assert_eq!(err.code(), "path_occupied", "{change}");
+            assert_eq!(tree.walk(&old, &[]).unwrap(), before, "{change}");
+        }
+        world.publish("0.60.0");
+        let Outcome::Upgraded(report) = run(
+            &world,
+            Command::Upgrade {
+                target: Target::One(Tool::Orbit),
+                confirm: false,
+                dry_run: false,
+            },
+        )
+        .unwrap() else {
+            panic!()
+        };
+        let kept = &report.items[0].kept;
+        if change == "none" {
+            assert_eq!(tree.entry(&old).unwrap(), Entry::Missing);
+            assert!(kept.is_empty());
+        } else {
+            assert_eq!(kept, std::slice::from_ref(&old), "{change}");
+            assert_eq!(tree.walk(&old, &[]).unwrap(), before, "{change}");
+        }
+    }
+}
+
+#[test]
+fn interruptions_before_publication_preserve_the_active_version_and_retry() {
+    for step in ["unpack", "receipt", "publish"] {
+        let world = World::new();
+        world.publish("0.59.0");
+        install(&world, Some("0.59.0")).unwrap();
+        let root = world.home.join("tools/orbit");
+        let leftover = root.join(".incoming-abandoned");
+        world
+            .fakes
+            .tree
+            .put_file(&leftover.join("partial"), b"unfinished", false);
+        let before = relative_tree(&world);
+        world.publish("0.60.0");
+        world.runtime.state().interrupt_once(step);
+        let failure = install(&world, Some("0.60.0")).unwrap_err();
+        assert_eq!(failure.code(), "interrupted_step");
+        assert_eq!(relative_tree(&world), before, "{step}");
+        let Outcome::Installed(report) = install(&world, Some("0.60.0")).unwrap() else {
+            panic!()
+        };
+        assert_eq!(report.kept, std::slice::from_ref(&leftover));
+        assert_eq!(
+            world.fakes.tree.file(&leftover.join("partial")).unwrap(),
+            b"unfinished"
+        );
+        assert!(
+            world
+                .fakes
+                .tree
+                .file(&root.join("0.60.0/receipt.json"))
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn each_failed_step_resumes_to_the_same_end_as_a_clean_run() {
     let clean = World::new();
     clean.publish("0.60.0");
@@ -447,7 +616,7 @@ fn each_failed_step_resumes_to_the_same_end_as_a_clean_run() {
             }),
         ),
     ];
-    let interrupts = ["unpack", "receipt", "link", "registry", "prune"]
+    let interrupts = ["unpack", "receipt", "publish", "link", "registry", "prune"]
         .into_iter()
         .map(|step| {
             let inject: Failure = Box::new(move |world| world.runtime.state().interrupt_once(step));
@@ -1825,9 +1994,11 @@ fn a_failed_standalone_placement_publishes_nothing_and_retries_cleanly() {
                 b"not the installer's",
                 "{case}"
             );
+            assert_eq!(report.kept, [tool_dir.join(".incoming")], "{case}");
             assert_eq!(
-                tree.entry(&tool_dir.join(".incoming")).unwrap(),
-                Entry::Missing,
+                tree.file(&tool_dir.join(".incoming/stage").join(tool.name()))
+                    .unwrap(),
+                b"torn",
                 "{case}"
             );
         }

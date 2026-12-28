@@ -2,10 +2,12 @@
 //! runs, who owns it, its version and whether its own setup is done. Reads
 //! only, and runs nothing but `<tool> --version`.
 
-use constellation_store::contract::{Tool, Version};
+use constellation_store::contract::{Digest, Receipt, Tool, Version};
+use constellation_store::digest;
 use constellation_store::receipt::{self, RECEIPT_FILE};
-use constellation_store::tree::{Entry, Program};
+use constellation_store::tree::{Entry, Program, WalkedKind};
 use constellation_system::Call;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -146,7 +148,7 @@ fn managed_in(
         return Ok(None);
     };
     let row = snapshot.tool_installs().get(tool)?;
-    let receipt_ok = receipt_matches(host, version_dir, &target)?;
+    let receipt_ok = matched(host, tool, &version, version_dir, &target).map(|receipt| receipt.key);
     Ok(Some(Managed {
         version,
         path: target.clone(),
@@ -157,25 +159,84 @@ fn managed_in(
     }))
 }
 
-/// The key id of the receipt in `dir` when it describes `binary` as it is
-/// now; `None` when the receipt is missing, unreadable or the digest
-/// differs.
-pub(super) fn receipt_matches(
+/// Describe the payload only. A receipt cannot vouch for its own bytes.
+pub(super) fn inventory(
     host: &Host,
     dir: &Path,
+) -> Result<(BTreeMap<String, Digest>, Digest), Error> {
+    let walk = host.tree().walk(dir, &[RECEIPT_FILE])?;
+    let mut files = BTreeMap::new();
+    for entry in &walk.entries {
+        match &entry.kind {
+            WalkedKind::File { sha256, .. } => {
+                files.insert(entry.path.clone(), Digest::from_bytes(*sha256));
+            }
+            WalkedKind::Dir => {}
+            WalkedKind::Link { .. } => {
+                return Err(Error::Occupied {
+                    path: dir.join(&entry.path),
+                });
+            }
+        }
+    }
+    Ok((files, digest::of_entries(walk.entries)))
+}
+
+/// Read the binary evidence used by status and rollback, including old receipts.
+fn matched(
+    host: &Host,
+    tool: Tool,
+    version: &Version,
+    dir: &Path,
     binary: &Path,
-) -> Result<Option<String>, Error> {
+) -> Option<Receipt> {
+    let tree = host.tree();
     let path = dir.join(RECEIPT_FILE);
-    let Ok(Some(text)) = host.tree().read_file(&path, RECEIPT_LIMIT) else {
-        return Ok(None);
+    if tree.entry(dir).ok()? != Entry::Dir
+        || !matches!(tree.entry(&path).ok()?, Entry::File { .. })
+        || !matches!(tree.entry(binary).ok()?, Entry::File { executable: true })
+        || binary != dir.join(tool.name())
+    {
+        return None;
+    }
+    let text = tree.read_file(&path, RECEIPT_LIMIT).ok()??;
+    let receipt = receipt::parse_receipt(&path, &text).ok()?;
+    (receipt.tool == tool
+        && receipt.version == *version
+        && receipt.verified == "signature"
+        && !receipt.key.is_empty()
+        && tree.file_digest(binary).ok()? == receipt.digest)
+        .then_some(receipt)
+}
+
+/// The signing key of a matching binary receipt.
+pub(super) fn receipt_matches(
+    host: &Host,
+    tool: Tool,
+    version: &Version,
+    dir: &Path,
+    binary: &Path,
+) -> Option<String> {
+    let receipt = matched(host, tool, version, dir, binary)?;
+    if receipt.files.is_none() && receipt.tree.is_none() {
+        return Some(receipt.key);
+    }
+    inventory_matches(host, dir, &receipt).then_some(receipt.key)
+}
+
+/// Only a matching full inventory permits deletion. Incomplete reads fail closed.
+pub(super) fn owns_tree(host: &Host, tool: Tool, version: &Version, dir: &Path) -> bool {
+    let Some(receipt) = matched(host, tool, version, dir, &dir.join(tool.name())) else {
+        return false;
     };
-    let Ok(receipt) = receipt::parse_receipt(&path, &text) else {
-        return Ok(None);
+    inventory_matches(host, dir, &receipt)
+}
+
+fn inventory_matches(host: &Host, dir: &Path, receipt: &Receipt) -> bool {
+    let (Some(files), Some(tree)) = (&receipt.files, &receipt.tree) else {
+        return false;
     };
-    let Ok(digest) = host.tree().file_digest(binary) else {
-        return Ok(None);
-    };
-    Ok((digest == receipt.digest).then_some(receipt.key))
+    inventory(host, dir).is_ok_and(|(found, digest)| &found == files && &digest == tree)
 }
 
 /// The version `path --version` reports, run with a cleared environment.
