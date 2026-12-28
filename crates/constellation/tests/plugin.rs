@@ -1606,6 +1606,29 @@ fn orbit_failure_reads_pretty_json_on_stderr_after_tracing() {
 }
 
 #[test]
+fn orbit_failure_reads_pretty_json_on_stderr_with_surrounding_plain_lines() {
+    for marker in [
+        "fail-plugin-list-json-stderr-trailing",
+        "fail-plugin-list-json-stderr-surrounded",
+    ] {
+        let fx = Fixture::new();
+        let state = ready(&fx);
+        fs::write(state.join(marker), "").unwrap();
+        let output = fx.run(&["plugin", "list", "--json"]);
+        assert!(!output.status.success(), "{marker}");
+        let error = json(&output.stderr);
+        assert_eq!(error["code"], "orbit_failed", "{marker}: {error}");
+        let message = error["error"].as_str().unwrap();
+        assert!(
+            message.ends_with("Cannot open task index"),
+            "{marker}: {message}"
+        );
+        assert!(!message.contains("leading note"), "{marker}: {message}");
+        assert!(!message.contains("trailing note"), "{marker}: {message}");
+    }
+}
+
+#[test]
 fn unscoped_uninitialized_orbit_is_not_contacted() {
     let fx = Fixture::new();
     fx.publish_catalogs();

@@ -83,6 +83,14 @@ case "$1 $2" in
       printf '%s\n' '{' '  "code": "store_error",' '  "error": "Cannot open task index"' '}' >&2
       exit 1
     fi
+    if [ -f "$state/fail-plugin-list-json-stderr-trailing" ]; then
+      printf '%s\n' '{' '  "code": "store_error",' '  "error": "Cannot open task index"' '}' 'trailing note' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-plugin-list-json-stderr-surrounded" ]; then
+      printf '%s\n' 'leading note' '{' '  "code": "store_error",' '  "error": "Cannot open task index"' '}' 'trailing note' >&2
+      exit 1
+    fi
     if [ -f "$state/fail-plugin-list-configuration-error" ]; then
       echo 'Configuration ERROR missing workspace' >&2
       exit 1
@@ -116,6 +124,15 @@ case "$1 $2" in
     esac ;;
   "workspace list")
     if [ -f "$state/fail-list" ]; then echo "error: workspace registry unavailable" >&2; exit 1; fi
+    if [ -f "$state/fail-list-json-stderr" ]; then
+      printf '%s\n' '{' '  "code": "store_error",' '  "error": "workspace registry unavailable"' '}' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-list-json-stderr-surrounded" ]; then
+      printf '%s\n' 'leading note' '{' '  "code": "store_error",' '  "error": "workspace registry unavailable"' '}' 'trailing note' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-list-empty" ]; then exit 7; fi
     printf '['; sep=''
     if [ -f "$workspace_state/workspaces.tsv" ]; then
       while IFS='	' read -r name root; do
@@ -126,6 +143,11 @@ case "$1 $2" in
     echo ']' ;;
   "workspace init")
     if [ -f "$state/fail-init" ]; then echo "error: base branch main does not exist" >&2; exit 1; fi
+    if [ -f "$state/fail-init-json-stderr" ]; then
+      printf '%s\n' '{' '  "code": "init_failed",' '  "error": "base branch main does not exist"' '}' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-init-empty" ]; then exit 7; fi
     name=''
     while [ $# -gt 0 ]; do [ "$1" = '--name' ] && name="$2"; shift; done
     printf '%s\t%s\n' "$name" "$PWD" >> "$workspace_state/workspaces.tsv" ;;
