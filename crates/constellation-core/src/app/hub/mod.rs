@@ -34,6 +34,7 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::PathBuf;
 
+use crate::app::Listing;
 use crate::app::template;
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
@@ -205,7 +206,7 @@ pub enum Outcome {
     /// What `init` or `register` did or would do.
     Set(Box<SetupReport>),
     /// Every Hub.
-    Listed(crate::app::Listing<Vec<HubInfo>>),
+    Listed(Listing<Vec<HubInfo>>),
     /// One Hub.
     Shown(Box<WorkspaceDetail>),
     /// What `update` did or would do.
@@ -1029,9 +1030,7 @@ impl App for HubApp {
             Command::List { division } => {
                 let snapshot = ctx.state().store().read()?;
                 let items = report::list_hubs(ctx, division.as_ref(), &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::Show { hub } => {
                 report::show(ctx, Role::Hub, &hub).map(|detail| Outcome::Shown(Box::new(detail)))

@@ -2,14 +2,14 @@
 type: architecture
 summary: "The constellation-system library as it is: other programs under a deadline, Git, random bits and the release signature check."
 created_date: 2026-12-12
-updated_date: 2026-12-22
+updated_date: 2026-12-28
 ---
 
 # constellation-system
 
 The [shared rules](../../ARCHITECTURE.md#module-rules) and [dependency table](../../ARCHITECTURE.md#crates) apply to this component.
 Why it is shaped this way is in the
-[CLI design](../design/constellation-cli/2_design.md).
+[CLI design](../design/0-constellation-cli/2_design.md).
 
 ## What it owns
 

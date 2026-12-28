@@ -1,8 +1,9 @@
 ---
 title: "The Constellation CLI"
+id: DS-00
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-13
+updated_date: 2026-12-28
 status: Accepted
 feature: constellation-cli
 type: design
@@ -17,6 +18,8 @@ summary: "One Rust command that sets up a machine, its Hubs and nodes, manages s
 `constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, detects externally installed Canon, Scribe and Formation, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
 
 The operator accepted the implemented defaults for S1 through S4 on 2026-12-13. All four stages shipped on the integration branch. Release signing and official catalog publication remain separate. The CLI can manage signed Orbit releases and detect external Scribe, Canon and Formation installations. Each additional managed tool needs its own verified release. A user can test a private catalog locally while publication of the official catalog remains separate.
+
+The [vision](3_vision.md) describes where the project could go next.
 
 ## The first ten minutes
 

@@ -21,6 +21,7 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::{Component, Path, PathBuf};
 
+use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
 use crate::next::{Next, Rank};
@@ -93,7 +94,7 @@ impl Command {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Every tool.
-    Listed(crate::app::Listing<Vec<ToolStatus>>),
+    Listed(Listing<Vec<ToolStatus>>),
     /// One tool.
     Shown(Box<ToolStatus>),
     /// What `install` did or would do.
@@ -599,9 +600,7 @@ impl App for ToolApp {
             Command::List => {
                 let snapshot = ctx.state().store().read()?;
                 let items = list_in(ctx.state(), &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::Show { tool } => {
                 Ok(Outcome::Shown(Box::new(probe::probe(ctx.state(), tool)?)))

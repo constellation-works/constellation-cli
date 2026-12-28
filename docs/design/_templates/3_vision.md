@@ -26,20 +26,7 @@ related_artifacts: []
 
 1. <Open question.>
 
-## 2. Prior Work
-
-<!-- Subsections by category. Prior art that informs this direction. -->
-
-### <Category>
-
-<Prior art and how it relates.>
-
-## 3. What May Be Distinctive
-
-<!-- What, if anything, is novel about this project's approach here. Honest "nothing
-     yet" is acceptable. -->
-
-## 4. References
+## 2. References
 
 **Project-internal**
 

@@ -8,6 +8,7 @@
 //! `rusqlite`. Production builds never enable the feature.
 
 use crate::Store;
+use crate::driver::sqlite;
 use crate::error::Error;
 
 /// Run `sql` (one or more statements) in one write transaction on the
@@ -19,7 +20,7 @@ use crate::error::Error;
 /// The store's typed `Error`, translated into `cw_base::Error`.
 pub fn execute(store: &Store, sql: &str) -> std::result::Result<(), cw_base::Error> {
     store.prepare_root()?;
-    let db = crate::driver::sqlite::open(store.root(), std::time::Duration::from_secs(5));
+    let db = sqlite::open(store.root(), std::time::Duration::from_secs(5));
     db.write(|tx| {
         tx.execute_batch(sql).map_err(|err| {
             Error::Sqlite(cw_sqlite::Error::sqlite("run test SQL on", db.path(), err))
@@ -36,7 +37,7 @@ pub fn execute(store: &Store, sql: &str) -> std::result::Result<(), cw_base::Err
 ///
 /// The store's typed `Error`, translated into `cw_base::Error`.
 pub fn checkpoint(store: &Store) -> std::result::Result<(), cw_base::Error> {
-    let db = crate::driver::sqlite::open(store.root(), std::time::Duration::from_secs(5));
+    let db = sqlite::open(store.root(), std::time::Duration::from_secs(5));
     db.checkpoint_truncate()
         .map_err(|err| cw_base::Error::from(Error::Sqlite(err)))
 }

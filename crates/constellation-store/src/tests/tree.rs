@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::error::Error;
 use crate::tree::{self, Change, Entry};
 use crate::{digest, receipt};
 
@@ -757,7 +758,7 @@ fn empty_private_journal(temp: &cw_testkit::TempRoot) -> PathBuf {
 /// The operating system's kind for a failed listing of a journal, or `None`
 /// when the error is anything else.
 fn journal_listing_kind(err: &cw_base::Error) -> Option<io::ErrorKind> {
-    let Some(crate::error::Error::Io {
+    let Some(Error::Io {
         action: "list",
         source,
         ..

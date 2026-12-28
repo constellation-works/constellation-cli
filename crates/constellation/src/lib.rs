@@ -8,7 +8,7 @@
 //! machine's ports),
 //! hand the command to its app through the kit's chokepoint, render the
 //! result, then settle its audit record and print a failed audit write as a
-//! warning. See ARCHITECTURE.md for the layers and docs/design/constellation-cli/
+//! warning. See ARCHITECTURE.md for the layers and docs/design/0-constellation-cli/
 //! for the design.
 
 // Nothing in this crate uses `print!`: the output module writes to locked

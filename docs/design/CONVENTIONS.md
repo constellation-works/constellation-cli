@@ -5,7 +5,7 @@ status: Accepted
 type: design
 summary: How a feature's design docs under docs/design/ are laid out, what their frontmatter carries, and what earns a decision entry.
 created_date: 2026-09-26
-updated_date: 2026-12-21
+updated_date: 2026-12-28
 ---
 
 # Design Doc Conventions
@@ -50,7 +50,13 @@ Every numbered doc keeps the frontmatter from `_templates/` (`title` equals
 the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
 matches the filename; `created_date` stays as first written and
 `updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
-and `next` step. Run `make feature-board` after changing either field.
+and `next` step. Give each design a permanent `id: DS-nn` in its overview
+(STD-06 R18). Assign the next unused number in creation order starting at
+`DS-01`. Keep it out of the folder name and never reuse or change it.
+The project design has `DS-00` and lives in `0-constellation-cli/` with
+a required `3_vision.md`. The board reads the project name from
+`[workspace] name` in `constellation.toml`. Run `make feature-board` after
+changing the entry fields.
 Each numbered document ends with a **Task References** list. Cite completed
 work with a public issue or pull request reference (for example, `#123`),
 followed by a verb phrase describing the work. Private tracker IDs, including

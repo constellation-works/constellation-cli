@@ -6,8 +6,13 @@ from datetime import date
 from pathlib import Path
 import re
 
-DESIGN = Path(__file__).resolve().parent.parent / "docs" / "design"
+ROOT = Path(__file__).resolve().parent.parent
+DESIGN = ROOT / "docs" / "design"
+ARCHIVE = DESIGN / "_archived"
 STAGES = ("idea", "designing", "building", "shipped", "parked")
+DESIGN_ID = re.compile(r"DS-(?:0[0-9]|[1-9][0-9]+)")
+FOLDER_ID = re.compile(r"(?<![A-Za-z0-9])DS-(?:0[0-9]|[1-9][0-9]+)(?![A-Za-z0-9])", re.IGNORECASE)
+PROJECT_ID = "DS-00"
 
 
 def entry_fields(path):
@@ -16,31 +21,87 @@ def entry_fields(path):
         raise ValueError(f"{path.name}: missing frontmatter")
     fields = {}
     for line in lines[1:lines.index("---", 1)]:
-        match = re.fullmatch(r"(owner|next|stage|title):\s*(\S.*)", line)
+        match = re.fullmatch(r"(id|owner|next|stage|title):\s*(\S.*)", line)
         if match:
             key, value = match.groups()
+            if key in fields:
+                raise ValueError(f"{path.parent.name}/{path.name}: repeated {key}")
             value = value.strip()
             if value[0] in {"'", '"'} and value[0] == value[-1]:
                 value = value[1:-1]
             fields[key] = value
-    for key in ("owner", "next", "stage", "title"):
+    for key in ("id", "owner", "next", "stage", "title"):
         if not fields.get(key):
             raise ValueError(f"{path.parent.name}/{path.name}: missing {key}")
+    if not DESIGN_ID.fullmatch(fields["id"]):
+        raise ValueError(f"{path.parent.name}/{path.name}: malformed id {fields['id']!r}, not DS-nn")
     if fields["stage"] not in STAGES:
         raise ValueError(f"{path.parent.name}/{path.name}: unknown stage {fields['stage']!r}")
     return fields
 
 
+def entry_document(directory):
+    """The entry document of a design folder."""
+    path = directory / "1_overview.md"
+    if not path.is_file():
+        raise ValueError(f"{directory.name}: missing 1_overview.md, the entry document (STD-06 R5)")
+    return path
+
+
+def repository_name():
+    """`[workspace] name` of constellation.toml, read without tomllib (Python 3.9 has none)."""
+    path = ROOT / "constellation.toml"
+    if not path.is_file():
+        raise ValueError("constellation.toml: missing, and it names the project design folder (STD-06 R18)")
+    text = path.read_text(encoding="utf-8")
+    match = re.search(r'^\[workspace\]\n(?:(?!\[).*\n)*?name\s*=\s*"([^"]+)"', text, re.M)
+    if not match:
+        raise ValueError("constellation.toml: no [workspace] name")
+    return match.group(1)
+
+
+def check_project_folder(directory, design_id):
+    """STD-06 R18: `DS-00` and `0-<repository>/` name the same folder, which keeps a vision."""
+    numbered = directory.name.startswith("0-")
+    if not numbered and design_id != PROJECT_ID:
+        return
+    project = f"0-{repository_name()}"
+    if directory.name != project:
+        raise ValueError(f"{directory.name}: the project design folder must be {project}")
+    if design_id != PROJECT_ID:
+        raise ValueError(f"{directory.name}: the project design must be {PROJECT_ID}, not {design_id}")
+    if not (directory / "3_vision.md").is_file():
+        raise ValueError(f"{directory.name}: the project design needs 3_vision.md")
+
+
+def folders(parent):
+    if not parent.is_dir():
+        return []
+    return [
+        path for path in sorted(parent.iterdir())
+        if path.is_dir() and not path.name.startswith(("_", "."))
+    ]
+
+
 def render():
     features = {stage: [] for stage in STAGES}
-    for directory in sorted(DESIGN.iterdir()):
-        if not directory.is_dir() or directory.name.startswith(("_", ".")):
-            continue
-        path = directory / "1_overview.md"
-        if not path.is_file():
-            raise ValueError(f"{directory.name}: missing 1_overview.md, the entry document (STD-06 R5)")
+    designs = {}
+    archived = folders(ARCHIVE)
+    for directory in folders(DESIGN) + archived:
+        path = entry_document(directory)
         fields = entry_fields(path)
-        features[fields["stage"]].append((path.relative_to(DESIGN), fields))
+        design_id, link = fields["id"], path.relative_to(DESIGN)
+        found = FOLDER_ID.search(directory.name)
+        if found:
+            raise ValueError(f"{directory.name}: the id {found.group(0).upper()} stays out of the folder's name")
+        if design_id in designs:
+            other = designs[design_id][0].parent.name
+            raise ValueError(f"{directory.name}: id {design_id} is already {other}'s")
+        stage = "archived" if directory in archived else fields["stage"]
+        designs[design_id] = (link, fields, stage)
+        if directory not in archived:
+            check_project_folder(directory, design_id)
+            features[stage].append((link, fields))
 
     lines = [
         "# Feature board",
@@ -56,6 +117,12 @@ def render():
             title, owner, step = (fields[key].replace("|", r"\|") for key in ("title", "owner", "next"))
             lines.append(f"| [{title}]({path.as_posix()}) | {owner} | {step} |")
         lines.append("")
+    lines += ["## By id", "", "| Id | Design | Stage |", "| --- | --- | --- |"]
+    for design_id in sorted(designs, key=lambda value: int(value.removeprefix("DS-"))):
+        path, fields, stage = designs[design_id]
+        title = fields["title"].replace("|", r"\|")
+        lines.append(f"| {design_id} | [{title}]({path.as_posix()}) | {stage} |")
+    lines.append("")
     return "\n".join(lines)
 
 

@@ -26,6 +26,7 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use time::OffsetDateTime;
 
+use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
 use crate::next::{Next, Rank};
@@ -98,9 +99,9 @@ pub enum Outcome {
     /// What `add` did or would do.
     Added(Box<AddReport>),
     /// Every known catalog.
-    Listed(crate::app::Listing<Vec<CatalogStatus>>),
+    Listed(Listing<Vec<CatalogStatus>>),
     /// The official catalog's directory of third-party catalogs.
-    ListedDirectory(crate::app::Listing<Vec<ListedRow>>),
+    ListedDirectory(Listing<Vec<ListedRow>>),
     /// One catalog.
     Shown(Box<CatalogStatus>),
     /// What `fetch` did or would do, catalog by catalog.
@@ -453,16 +454,14 @@ impl App for CatalogApp {
             Command::List { listed: false } => {
                 let snapshot = ctx.state().store().read()?;
                 let items = list::list_in(ctx.state(), &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::List { listed: true } => {
                 let snapshot = ctx.state().store().read()?;
                 let items = list::listed(ctx.state(), &snapshot)?;
-                Ok(Outcome::ListedDirectory(
-                    crate::app::Listing::from_snapshot(items, &snapshot)?,
-                ))
+                Ok(Outcome::ListedDirectory(Listing::from_snapshot(
+                    items, &snapshot,
+                )?))
             }
             Command::Show { name } => {
                 list::show(ctx.state(), &name).map(|status| Outcome::Shown(Box::new(status)))
