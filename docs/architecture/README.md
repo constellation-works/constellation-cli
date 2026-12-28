@@ -47,11 +47,23 @@ One command line, from the arguments to the bytes on stdout:
    settles the audit record. A failure goes to stderr through the kit's
    error report, with the exit code its kind calls for.
 
-`constellation mcp` takes the same path from step 3: each MCP tool's input is
-its command's arguments, and the tool calls the same handler, so it reaches
-the same `exec` and returns what `--json` prints. The one different shape
-is `completions`: the tool returns an object with a `script` field holding
-the script, while the command line prints the raw script even with
-`--json`. The [constellation](constellation.md) page also names the
-deprecated `hub_register`, `node_register` and `template_register` aliases
-and the `warnings` entry their results add.
+`constellation mcp` takes the same path from step 3. Its Model Context
+Protocol (MCP) server offers each command as a tool. A tool's input is its
+command's arguments, and the tool calls the same handler, so it reaches the
+same `exec` and returns what `--json` prints.
+
+## Exceptions
+
+`completions` is the one command whose path differs. On the command line,
+`run` prints the script after parsing, before step 3: it never builds the
+runtime, a `Command`, or a `cw_app::exec` call.
+
+The MCP `completions` tool takes its own `shell` input and generates the
+scripts directly, without the handler, `command::run`, or `cw_app::exec`.
+Its result is an object with a `script` field, while the command line prints
+the raw script even with `--json`.
+
+The [constellation](constellation.md) page also names the deprecated
+`hub_register`, `node_register` and `template_register` aliases, which call
+the same handler as their `*_add` commands, and the `warnings` entry their
+results add.
