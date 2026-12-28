@@ -16,15 +16,17 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 /// Unpack the gzip-compressed tar `archive` into `dest`, which must not
 /// exist. Entries go into `<dest>.partial` first, which is renamed to `dest`
 /// when every entry is in, so `dest` is whole or absent. Only regular files
-/// and directories are accepted, each inside `dest`: an absolute path, a
-/// `..`, a link or a device refuses the whole archive. A file with an
-/// execute bit is written `0700`, any other `0600`.
+/// and directories are accepted, each inside `dest` under a usable relative
+/// name: an absolute path, a `..`, a name that becomes empty after
+/// normalization (such as `.`), a link or a device refuses the whole
+/// archive. A file with an execute bit is written `0700`, any other `0600`.
 ///
 /// # Errors
 ///
 /// `path_occupied` when `dest` exists; `archive_refused` for an entry that
-/// would leave `dest` or is not a file or directory; `archive_too_large`;
-/// `archive_unreadable` when the bytes are not a gzip tar; `io_error`.
+/// would leave `dest`, whose name becomes empty after normalization, or is
+/// not a file or directory; `archive_too_large`; `archive_unreadable` when
+/// the bytes are not a gzip tar; `io_error`.
 pub fn unpack(archive: &[u8], dest: &Path) -> std::result::Result<Change, cw_base::Error> {
     match super::inspect(dest)? {
         Entry::Missing => {}

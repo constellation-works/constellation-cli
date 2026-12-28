@@ -125,9 +125,11 @@ pub enum Error {
         /// The entry.
         path: PathBuf,
     },
-    /// An archive holds an entry that would leave its directory or is not a
-    /// regular file or directory. The destination stays absent; its `.partial`
-    /// sibling is removed on a best-effort basis.
+    /// An archive holds an entry whose name becomes empty after
+    /// normalization (such as `.`, even as a directory), that would leave
+    /// its directory, or that is not a regular file or directory. The
+    /// destination stays absent; its `.partial` sibling is removed on a
+    /// best-effort basis.
     #[error("archive entry '{entry}' {reason}")]
     ArchiveRefused {
         /// The entry's path as the archive names it.
