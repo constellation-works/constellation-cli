@@ -556,6 +556,13 @@ rust-cli            node  registered  git+https://github.com/…/rust-cli-templa
 | What will it write? | `template show --files` lists every file |
 | What could run later? | `template show` marks executables, CI workflow files and agent instruction files, since those act after setup even though nothing runs during it |
 
+`template show <name> --check-source` validates the saved Git address even
+for templates registered by older versions. Embedded credentials cause
+`template_source_invalid` before the check creates a staging directory or
+contacts Git. For an accepted address, the check compares the staged tree
+with the registered digest and discards the temporary copy. It leaves the
+registration and snapshot unchanged.
+
 ```text
 $ constellation template show rust-cli
 TEMPLATE     rust-cli

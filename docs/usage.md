@@ -378,11 +378,17 @@ inside the source that is the template, and `--kind` says what the template
 makes when its own manifest does not.
 
 `.git/` and `.orbit/` are left out and reported; a `constellation.toml` or a
-link leaving the tree is refused. `template show --check-source` reads the
-source again, a Git one over the network, and reports whether it moved. Every
-use re-hashes the snapshot, and one that no longer matches its digest is
-refused with `template_corrupt`; `template add --refresh` takes a new
-snapshot.
+link leaving the tree is refused. Each use checks the snapshot against its
+digest. A mismatch gives `template_corrupt`. Use `template add --refresh`
+to take a new snapshot.
+
+`template list` and `template show` compare local directories by digest.
+For Git, run `constellation template show <name> --check-source` to fetch
+the source and compare it with the snapshot. This leaves the snapshot
+unchanged. If the saved Git address contains embedded credentials, the
+check returns `template_source_invalid` before staging or fetching anything.
+Use a Git credential helper or SSH agent and register a clean address under
+a new name.
 
 Nothing in a template runs: its `constellation-template.toml` may list `next`
 commands, which `init` prints. A description or branch (`{{description}}` or
