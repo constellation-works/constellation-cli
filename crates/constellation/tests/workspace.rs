@@ -3395,6 +3395,83 @@ fn credential_urls_are_refused_before_template_fetch() {
     }
 }
 
+/// Model an older registry without contacting a remote.
+fn save_template_source(world: &World, source: &str) {
+    support::execute(
+        &world.fx.root(),
+        &format!("UPDATE template SET source = '{source}' WHERE name = 'studio'"),
+    );
+}
+
+#[test]
+fn template_reports_preserve_paths_and_ssh_users_without_credentials() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    let local = dir.to_str().unwrap();
+    world.ok(&["template", "add", "studio", local]);
+    let ssh = "git+ssh://git@example.com/node.git";
+    for (saved, expected) in [
+        (None, local),
+        (Some(LEGACY_GIT_REMOTE), "git+https://example.com/node.git"),
+        (Some("git+ssh://git:secret@example.com/node.git"), ssh),
+        (Some(ssh), ssh),
+    ] {
+        if let Some(source) = saved {
+            save_template_source(&world, source);
+        }
+        for args in [&["template", "list"][..], &["template", "show", "studio"]] {
+            let plain = world.run(args);
+            assert!(plain.status.success());
+            assert!(String::from_utf8_lossy(&plain.stdout).contains(expected));
+            assert!(!String::from_utf8_lossy(&plain.stderr).contains("secret"));
+            let report = world.ok(args);
+            let row = match report["templates"].as_array() {
+                Some(rows) => rows.iter().find(|row| row["name"] == "studio").unwrap(),
+                None => &report,
+            };
+            assert_eq!(row["source"], expected);
+            assert!(!report.to_string().contains("secret"));
+            assert!(!String::from_utf8_lossy(&plain.stdout).contains("secret"));
+        }
+    }
+}
+
+#[test]
+fn template_reports_match_cli_over_mcp() {
+    use serde_json::json;
+
+    let world = World::new();
+    let dir = template_dir(&world);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
+    save_template_source(&world, LEGACY_GIT_REMOTE);
+    let home = world.fx.home();
+    let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
+    let runtime = constellation_core::start(&env, Some(&world.fx.root())).unwrap();
+    let mut harness =
+        cw_mcp::testing::Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+    harness.initialize("template-test").unwrap();
+    for (id, name, arguments, args) in [
+        (2, "template_list", json!({}), &["template", "list"][..]),
+        (
+            3,
+            "template_show",
+            json!({"name":"studio"}),
+            &["template", "show", "studio"],
+        ),
+    ] {
+        let reply = harness
+            .request(&json!({
+                "jsonrpc":"2.0", "id":id, "method":"tools/call",
+                "params":{"name":name, "arguments":arguments}
+            }))
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], false);
+        assert!(!reply.to_string().contains("secret"));
+        assert_eq!(reply["result"]["structuredContent"], world.ok(args));
+    }
+    harness.close().unwrap().unwrap();
+}
+
 #[test]
 fn legacy_template_credentials_refuse_init_before_effects() {
     for kind in ["hub", "node"] {
