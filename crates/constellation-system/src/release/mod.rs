@@ -65,25 +65,26 @@ const CANON: &[ReleaseKey] = &[ReleaseKey {
 }];
 
 /// Scribe's release signing key, committed in Scribe's repository as
-/// `release-signing.pub` (`scribe-release-key-1`).
-const SCRIBE_RELEASE_KEY_1: &str = "-----BEGIN PUBLIC KEY-----
-MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxgoIPjO/4SMppEhx1aVp
-k9CxxWBH87BNFeQxlfAEHred5wfUO3DzyOKVLuQBBb9HY/7nISIdNgdGLiLTZTVY
-vR7cbLNlnUbmV3ZJXkVwT06x2+Qku+GcaR7ZslV+H1I1as3wyWeMv/xaGrBWV8kU
-PebBxH4gydiyQcmDRnz15SjXFgY0RgFZVtDiCRuPpMBTSwDrnydgT/tz69QJUrsP
-IOQVPa71ukP9kTHTjwcukScH0K4PzTmWZop6GPFqVw69iNhfH/kyPwNHp7QOKPuo
-YVn6lpyewjEJyI/XKd/ZsaglkITmfYCwiT61lgTsl0BJ4lj4fpOhm3zaOLhU3qai
-Fqt8leyfP02CoSxwcG5si0xSrxuhyCUgFrPTy+sd3hPOFe+N9bF/R3XcHYKqpY9i
-FQ4s+bTySLEG92SufLtkqQh/iy/itraURbxrPrSjuIlAvPdODmSwazuSTmD/ArHk
-WoPdwL+k4gAw1EmSjGt7+OoI6K0k2PxOqruvVuqt8UtPAgMBAAE=
------END PUBLIC KEY-----";
+/// `release-signing.pub` (`scribe-release-key-2`).
+const SCRIBE_RELEASE_KEY_2: &str = "-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA524vl0Mb5eBHF0hYXb9U
+QRJB9zG4sNX75hk2ruuw9fn6PUHSgeVUvAI1pShbBfgaC9oBk9DyTM8NkMOnMKHO
+mYk4+8zvk8N66APtJxpFgtnWTcrBehOqKYP8l1aIAs/Bz9uV95qvlYs7QmK3F9xg
+UrxOzK116z+Fk83OycOVVxzXDPNFMzQH6BEb4AkysQLj2nb8v+FVFg16hiA/XeWu
+TJXauklDZMgGBM8JHryJ2UkfcxcBedYtVsVQ7fNiS65tOIPRAiQmb84BvWcsIY7c
+kJ+A3P2ZJCu0GUxUnMUnZjuOFYp8ECZlIF7kQAYafrFe97vS5N+YmhiVWJUhpBiB
+oAXZZ0QZU+2SsMQZmJyEF6a0QHUUIEFHHCjSfWgaeMGKVNkrmE6EjfV+yUEYGUBn
+deAlohKiM/hVW77SY0F62nUb1FqCfCj+77ZIJpUHfu1gH3QRzHbhatBQ1ml7bLnz
+UK0VccdrcAr9lmMbKrUGJSOxuslLV3YcCieGFTJTIqVbAgMBAAE=
+-----END PUBLIC KEY-----
+";
 
 /// Scribe's release keys.
 const SCRIBE: &[ReleaseKey] = &[ReleaseKey {
-    id: "scribe-release-key-1",
+    id: "scribe-release-key-2",
     not_after: "2029-12-31",
     revoked_at: None,
-    public_key_pem: SCRIBE_RELEASE_KEY_1,
+    public_key_pem: SCRIBE_RELEASE_KEY_2,
 }];
 
 /// Formation's release signing key up to 0.5.0 (`formation-release-key-1`).
