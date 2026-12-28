@@ -1044,82 +1044,129 @@ test('a second signal after the overdue polite signal escalates at once and read
 
 // A preload that holds the supervisor between installing its signal handlers
 // and spawning the native command, as a loaded host can. It announces the stop
-// through a file, then blocks the leader until the test creates `RELEASE_FILE`,
-// so the hold ends on the test's say-so and not on a wall-clock guess.
+// through a file and holds the spawn until the test creates `RELEASE_FILE`,
+// without blocking the leader's event loop: the leader must still be able to
+// record the wrapper's overdue polite signal, which is how the test knows
+// that signal went out before the native existed. The leader's "ready" report
+// is likewise held until the fixture has installed its trap (LEADFILE), so a
+// successful spawn alone never triggers the wrapper's re-sent signal early.
 function pausedLeaderPreload(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-pause-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const preload = path.join(root, 'pause.js');
+  const files = {
+    paused: path.join(root, 'paused'),
+    release: path.join(root, 'release'),
+    overdue: path.join(root, 'overdue'),
+  };
   fs.writeFileSync(
     preload,
     [
       "const cp = require('node:child_process');",
       "const fs = require('node:fs');",
-      'const original = cp.spawn;',
-      // Block this thread until `file` exists. The deadline only turns a test
-      // that never releases the hold into a failure instead of a hang.
-      'function blockUntil(file, what) {',
-      '  const deadline = Date.now() + 15000;',
-      '  const wait = new Int32Array(new SharedArrayBuffer(4));',
-      '  while (!fs.existsSync(file)) {',
-      "    if (Date.now() >= deadline) throw new Error(what + ' did not happen');",
-      '    Atomics.wait(wait, 0, 0, 2);',
-      '  }',
-      '}',
-      'cp.spawn = function (command, ...rest) {',
-      '  if (command === process.env.PAUSE_BEFORE) {',
-      "    fs.writeFileSync(process.env.PAUSED_FILE, 'paused');",
-      "    blockUntil(process.env.RELEASE_FILE, 'the test releasing the supervisor');",
-      '  }',
-      '  const child = original.call(this, command, ...rest);',
+      "const { EventEmitter } = require('node:events');",
+      'const originalSpawn = cp.spawn;',
+      'const originalWriteSync = fs.writeSync;',
+      'let heldReady = false;',
+      'let readyFlushed = false;',
       // Hold the supervisor's ready message until the fixture has installed
-      // its trap. A successful spawn alone does not guarantee that.
-      '  if (command === process.env.PAUSE_BEFORE) blockUntil(process.env.LEADFILE, \'the native trap being installed\');',
-      '  return child;',
+      // its trap. A successful spawn alone does not guarantee that. The line
+      // is flushed by the poll below, not by blocking this thread, so signal
+      // handlers keep running while the hold lasts.
+      'fs.writeSync = function (fd, data, ...rest) {',
+      "  if (fd === 3 && data === 'ready\\n' && !readyFlushed) {",
+      '    heldReady = true;',
+      "    return typeof data === 'string' ? Buffer.byteLength(data) : data.length;",
+      '  }',
+      '  return originalWriteSync.call(this, fd, data, ...rest);',
+      '};',
+      'cp.spawn = function (command, ...rest) {',
+      '  if (command !== process.env.PAUSE_BEFORE) return originalSpawn.call(this, command, ...rest);',
+      '  // Only the leader spawns the native command, so this is the leader:',
+      '  // record any group signal it receives while the native does not exist.',
+      '  for (const signal of [\'SIGINT\', \'SIGTERM\', \'SIGHUP\']) {',
+      "    process.on(signal, () => { try { fs.writeFileSync(process.env.OVERDUE_FILE, signal); } catch {} });",
+      '  }',
+      "  fs.writeFileSync(process.env.PAUSED_FILE, 'paused');",
+      '  const fake = new EventEmitter();',
+      '  let spawned = false;',
+      '  const poll = setInterval(() => {',
+      '    try {',
+      '      if (!spawned && fs.existsSync(process.env.RELEASE_FILE)) {',
+      '        spawned = true;',
+      '        const real = originalSpawn(command, ...rest);',
+      "        real.on('error', (err) => fake.emit('error', err));",
+      "        real.on('exit', (code, signal) => fake.emit('exit', code, signal));",
+      '      }',
+      '      if (heldReady && !readyFlushed && fs.existsSync(process.env.LEADFILE)) {',
+      '        readyFlushed = true;',
+      '        heldReady = false;',
+      "        originalWriteSync.call(fs, 3, 'ready\\n');",
+      '      }',
+      '      if (readyFlushed) clearInterval(poll);',
+      '    } catch {}',
+      '  }, 10);',
+      '  return fake;',
       '};',
       '',
     ].join('\n')
   );
-  return { preload, paused: path.join(root, 'paused'), release: path.join(root, 'release') };
+  return { preload, ...files };
 }
 
-// Under a loaded host any one step can be late, and the wrapper's deadlines
-// are real time. So the steps below are ordered by files, never by sleeping
-// for a guessed duration, and the grace period is long enough that the native's
-// own few file operations fit inside it however slowly the host schedules them.
-// The one remaining wait is a lower bound, never an upper one.
+// The steps below are ordered by files, never by sleeping for a guessed
+// duration: the supervisor is held before spawning, the test cancels the
+// wrapper, waits until the leader itself records the overdue polite signal,
+// and only then releases the supervisor. The wrapper's deadlines are real
+// time, so this test guarantees a bounded claim, not independence from host
+// speed without limit: with grace G, the native's explicit 3 s trap delay,
+// its start-up, and the test's file reactions must fit inside G after the
+// overdue signal, and the cleanup reaction must fit inside G after the
+// re-sent signal. A host that stalls a step past its grace period receives
+// the wrapper's SIGKILL, and this test fails with it.
 test('cancelling while the supervisor is held before spawning the native still ends it politely', async (t) => {
-  const grace = 1500;
-  // The native records the polite signal, then cleans up until the test lets
-  // it finish, and leaves.
+  const grace = 12000;
+  // The native installs its trap 3 s after the supervisor is released, then
+  // records the polite signal, cleans up until the test lets it finish, and
+  // leaves.
   const { root, binary } = fixtureBinary(
     t,
-    'trap \'echo term > "$TERMFILE"; while [ ! -e "$CLEANUPFILE" ]; do sleep 0.02; done; exit 0\' TERM INT HUP\n' +
+    'sleep 3\n' +
+      'trap \'echo term > "$TERMFILE"; while [ ! -e "$CLEANUPFILE" ]; do sleep 0.02; done; exit 0\' TERM INT HUP\n' +
       'echo $$ > "$LEADFILE"\nwhile :; do sleep 0.05; done'
   );
-  const { preload, paused, release } = pausedLeaderPreload(t);
+  const { preload, paused, release, overdue } = pausedLeaderPreload(t);
   const termfile = path.join(root, 'term');
   const leadfile = path.join(root, 'lead');
   const cleanupfile = path.join(root, 'cleanup');
-  const started = startWrapper(t, WRAPPER, [], {
-    CONSTELLATION_BINARY: binary,
-    CONSTELLATION_WRAPPER_GRACE_MS: String(grace),
-    NODE_OPTIONS: `--require ${preload}`,
-    PAUSE_BEFORE: binary,
-    PAUSED_FILE: paused,
-    RELEASE_FILE: release,
-    TERMFILE: termfile,
-    CLEANUPFILE: cleanupfile,
-    LEADFILE: leadfile,
-  });
-  await waitFor('the supervisor to stop before spawning', () => fs.existsSync(paused));
-  const cancelledAt = performance.now();
+  const started = startWrapper(
+    t,
+    WRAPPER,
+    [],
+    {
+      CONSTELLATION_BINARY: binary,
+      CONSTELLATION_WRAPPER_GRACE_MS: String(grace),
+      NODE_OPTIONS: `--require ${preload}`,
+      PAUSE_BEFORE: binary,
+      PAUSED_FILE: paused,
+      RELEASE_FILE: release,
+      OVERDUE_FILE: overdue,
+      TERMFILE: termfile,
+      CLEANUPFILE: cleanupfile,
+      LEADFILE: leadfile,
+    },
+    { deadlineMs: 60000 }
+  );
+  await waitFor('the supervisor to stop before spawning', () => fs.existsSync(paused), 30000);
   started.child.kill('SIGTERM');
-  // Hold past the startup bound, so the polite signal goes out before the
-  // native exists. The wrapper starts that bound after this signal reaches it,
-  // which is no earlier than now: waiting at least `grace` from here only
-  // errs towards a later release.
-  await sleep(grace + 300 - (performance.now() - cancelledAt));
+  // Release only once the leader has recorded the overdue polite signal, so
+  // that signal demonstrably went out before the native existed, however
+  // long the wrapper took to start its startup bound.
+  await waitFor(
+    'the leader to record the overdue polite signal',
+    () => fs.existsSync(overdue) && fs.readFileSync(overdue, 'utf8'),
+    grace + 15000
+  );
   assert.equal(readPid(leadfile), null, 'the native does not exist while the supervisor is held');
   assert.equal(fs.existsSync(termfile), false);
   fs.writeFileSync(release, 'go');
@@ -1127,7 +1174,8 @@ test('cancelling while the supervisor is held before spawning the native still e
   // The shell creates the file before it writes to it, so wait for the text.
   const seen = await waitFor(
     'the native to see the polite signal',
-    () => fs.existsSync(termfile) && fs.readFileSync(termfile, 'utf8')
+    () => fs.existsSync(termfile) && fs.readFileSync(termfile, 'utf8'),
+    grace + 8000
   );
   const lead = readPid(leadfile);
   assert.ok(lead, 'the native started after the startup bound');
