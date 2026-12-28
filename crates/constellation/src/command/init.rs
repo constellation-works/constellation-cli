@@ -22,9 +22,11 @@ Examples:
 A completed non-dry-run init appends a start and an outcome to the audit
 log, audit.jsonl. A second run leaves the setup files and registry records
 unchanged and reports completed steps unchanged. Extra guide entries remain
-in place, and those whose names can be listed are reported kept. An entry
-whose name cannot be listed gets no step, and a scoped run without
---skill-dir reports its guide link skipped.
+in place. A listable extra entry gets its own kept step only when it does not
+obstruct a shipped file. A file or link at a directory prefix of a shipped
+file stays in place, and each blocked shipped file gets a kept step naming
+the obstruction. An entry whose name cannot be listed gets no step, and a
+scoped run without --skill-dir reports its guide link skipped.
 A successful --dry-run reports each step and writes nothing, including audit
 records. If an existing registry lacks registry.db-wal or registry.db-shm,
 it fails with store_wal_unavailable and prints no plan; run a write with the
