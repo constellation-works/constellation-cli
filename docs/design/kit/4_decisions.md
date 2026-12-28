@@ -309,6 +309,53 @@ run does not re-apply the plain-text task-ID rule here.
   private tracker from the doc alone; provenance lives in the tracker and in
   the public issue or pull request it cites.
 
+## Units keep free functions and forwarded names until they are restructured
+
+**Recorded:** 2026-12
+**Code anchors:** `crates/constellation-core/src/app/`, `crates/constellation-store/src/`
+**Principles:** CP-4 over CP-6 because moving the existing operations to
+their owning types can wait until the unit is restructured. CP-5 limits
+the findings to what the review checked.
+
+### Context
+
+Constellation adopted STD-02 before version 19. The adoption rule in
+STD-02@21 allows existing units to record their departures from the Rust
+rules until they are restructured. The owner accepted the assessment of
+25 December, including the additional forwarding in the two rule modules.
+
+### Decision
+
+Keep existing units in place. Apply the rules to each unit when it is
+restructured.
+
+- **R59, deviation.** Other units call free functions for operations that
+  belong on an owning type. In `app/tool` these include `status`, `status_in`,
+  `orbit_root`, `scoped_root`, `orbit_status_in`, `inspect` and `orbit_env`.
+  The same pattern occurs in hub, catalog, home, plugin, template and the
+  store crate. The December review counted about 320 free functions visible
+  beyond their module. Some are pure decisions, which the rule allows.
+  The review did not classify them individually.
+- **R58, deviation.** Parents forward functions of their children.
+  `catalog/mod.rs` forwards `fetch` as `fetch_source` and forwards
+  `staging_dir`. `template/mod.rs` forwards `resolve`, `is_commit`,
+  `normalize` and `subdir_ok`. `hub/mod.rs` forwards functions through
+  `engine`, and both `home/mod.rs` and `hub/mod.rs` forward `inspect`.
+  `catalog/rule/mod.rs` forwards functions from `entry` and `location`,
+  which itself forwards four from `crate::remote`. `plugin/rule/mod.rs`
+  forwards functions from `compat`, `manifest` and `permission`.
+- **R60, no deviation.** The units under `app/` are application units.
+  The rule exempts them, so they may receive the whole `Host`.
+- **R61, nothing to declare.** No unit is split into subdomains. Hub,
+  tool, plugin and the other units have leaf files and a `rule/` folder.
+  The existing gate refuses import cycles between units.
+
+### Consequences
+
+- Retire each deviation when the last affected unit conforms.
+- Cost: a caller can reach these functions without going through a type
+  that owns the subject, and only review catches a new one.
+
 ## Standard rules this template does not exercise
 
 **Recorded:** 2026-09
