@@ -69,6 +69,10 @@ impl FileTree for LocalTree {
         tree::unpack(archive, dest)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        tree::publish_dir(staged, dest)
+    }
+
     fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
         tree::file_digest(path)
     }

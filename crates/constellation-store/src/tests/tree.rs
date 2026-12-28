@@ -228,6 +228,48 @@ fn snapshots_are_owner_only_read_only_and_removable() {
 }
 
 #[test]
+fn publish_dir_moves_a_staged_tree_whole_and_leaves_an_occupied_destination() {
+    use crate::tree::TreeFile;
+    let temp = temp();
+    let staged = temp.path().join("staged");
+    let files = [TreeFile {
+        path: String::from("tool"),
+        bytes: b"#!/bin/sh\n".to_vec(),
+        executable: true,
+    }];
+    tree::materialize(&staged, &files).unwrap();
+    let sibling = temp.path().join("sibling");
+    fs::write(&sibling, b"not ours").unwrap();
+
+    let file = temp.path().join("file");
+    fs::write(&file, b"not ours").unwrap();
+    let empty = temp.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let link = temp.path().join("link");
+    std::os::unix::fs::symlink(temp.path().join("nowhere"), &link).unwrap();
+    for occupied in [&file, &empty, &link] {
+        let before = tree::entry(occupied).unwrap();
+        let err = tree::publish_dir(&staged, occupied).unwrap_err();
+        assert_eq!(err.code(), "path_occupied", "{err}");
+        assert_eq!(tree::entry(occupied).unwrap(), before);
+        assert!(staged.join("tool").exists());
+    }
+
+    let dest = temp.path().join("1.0.0");
+    assert_eq!(tree::publish_dir(&staged, &dest).unwrap(), Change::Created);
+    assert_eq!(tree::entry(&staged).unwrap(), Entry::Missing);
+    assert_eq!(fs::read(dest.join("tool")).unwrap(), b"#!/bin/sh\n");
+    for path in [dest.clone(), dest.join("tool")] {
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{}", path.display());
+    }
+    assert_eq!(fs::read(&sibling).unwrap(), b"not ours");
+
+    let err = tree::publish_dir(&file, &temp.path().join("2.0.0")).unwrap_err();
+    assert_eq!(err.code(), "path_occupied", "{err}");
+}
+
+#[test]
 fn unpack_keeps_execute_bits_and_lands_whole() {
     let temp = temp();
     let dest = temp.path().join("1.0.0");

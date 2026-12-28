@@ -45,7 +45,8 @@ type Failure = Box<dyn Fn(&World)>;
 type FailingWorld = (World, Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicBool>);
 
 /// `FakeTree` wrapper that fails `remove_link` on `target`, `remove_tree`
-/// on `tree` and `remove_file` on `marker` while armed.
+/// on `tree`, `remove_file` on `marker` and `materialize`, once it has
+/// written, while armed.
 #[derive(Debug)]
 struct FailingLinkTree {
     inner: Arc<FakeTree>,
@@ -55,6 +56,7 @@ struct FailingLinkTree {
     fail_tree: Arc<AtomicBool>,
     marker: PathBuf,
     fail_marker: Arc<AtomicBool>,
+    fail_placement: Arc<AtomicBool>,
 }
 
 impl FileTree for FailingLinkTree {
@@ -120,6 +122,10 @@ impl FileTree for FailingLinkTree {
         self.inner.unpack(archive, dest)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.publish_dir(staged, dest)
+    }
+
     fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
         self.inner.file_digest(path)
     }
@@ -133,7 +139,15 @@ impl FileTree for FailingLinkTree {
     }
 
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
-        self.inner.materialize(dest, files)
+        let change = self.inner.materialize(dest, files)?;
+        if self.fail_placement.load(Ordering::Relaxed) {
+            return Err(failure(
+                cw_base::Kind::Io,
+                "io_error",
+                format!("cannot write {}: no space left", dest.display()),
+            ));
+        }
+        Ok(change)
     }
 
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
@@ -239,6 +253,10 @@ fn world_with_failing_unlink() -> (World, Arc<AtomicBool>) {
 }
 
 fn world_with_failing_removals() -> FailingWorld {
+    world_with_failures(Arc::new(AtomicBool::new(false)))
+}
+
+fn world_with_failures(fail_placement: Arc<AtomicBool>) -> FailingWorld {
     let mut world = World::new();
     let fail_unlink = Arc::new(AtomicBool::new(false));
     let fail_tree = Arc::new(AtomicBool::new(false));
@@ -252,6 +270,7 @@ fn world_with_failing_removals() -> FailingWorld {
         fail_tree: Arc::clone(&fail_tree),
         marker: world.home.join("tools/.orbit.uninstalling"),
         fail_marker: Arc::clone(&fail_marker),
+        fail_placement,
     });
     let host = Host::new(
         Store::open(&world.home),
@@ -1751,6 +1770,96 @@ fn altered_lists_and_binaries_are_refused_before_execution_or_linking() {
             assert_eq!(relative_tree(&world), before);
         }
     }
+}
+
+#[test]
+fn a_failed_standalone_placement_publishes_nothing_and_retries_cleanly() {
+    for tool in [Tool::Canon, Tool::Scribe, Tool::Formation] {
+        for (failing, code) in [("write", "io_error"), ("publish", "interrupted_step")] {
+            let case = format!("{tool} {failing}");
+            let fail_placement = Arc::new(AtomicBool::new(false));
+            let (world, ..) = world_with_failures(Arc::clone(&fail_placement));
+            let at = |version: &str| Command::Install {
+                tool,
+                version: Some(Version::from_str(version).unwrap()),
+                dry_run: false,
+            };
+            world.publish_binary(tool, "0.59.0");
+            run(&world, at("0.59.0")).unwrap();
+            world.publish_binary(tool, "0.60.0");
+            let tool_dir = world.home.join(format!("tools/{tool}"));
+            let sibling = tool_dir.join("notes");
+            world.fakes.tree.put_file(&sibling, b"not ours", false);
+            let before = relative_tree(&world);
+            let rows = world.rows();
+
+            match failing {
+                "write" => fail_placement.store(true, Ordering::Relaxed),
+                _ => world.runtime.state().interrupt_once("publish"),
+            }
+            let err = run(&world, at("0.60.0")).unwrap_err();
+            assert_eq!(err.code(), code, "{case}: {err}");
+            // The link, both receipts and the sibling are as they were, and
+            // neither the version directory nor the staging is left.
+            assert_eq!(relative_tree(&world), before, "{case}");
+            assert_eq!(world.rows(), rows, "{case}");
+
+            fail_placement.store(false, Ordering::Relaxed);
+            // What a process killed while writing would have left behind.
+            let torn = tool_dir.join(".incoming/stage").join(tool.name());
+            world.fakes.tree.put_file(&torn, b"torn", true);
+            run(&world, at("0.60.0")).unwrap();
+            let binary = tool_dir.join("0.60.0").join(tool.name());
+            let tree = &world.fakes.tree;
+            assert_eq!(
+                tree.file(&binary),
+                Some(format!("{tool} 0.60.0 binary").into_bytes()),
+                "{case}"
+            );
+            assert_eq!(
+                tree.entry(&binary).unwrap(),
+                Entry::File { executable: true },
+                "{case}"
+            );
+            assert!(
+                tree.file(&tool_dir.join("0.60.0/receipt.json")).is_some(),
+                "{case}"
+            );
+            assert_eq!(
+                tree.entry(&tool_dir.join(".incoming")).unwrap(),
+                Entry::Missing,
+                "{case}"
+            );
+            assert_eq!(tree.file(&sibling), Some(b"not ours".to_vec()), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_file_at_a_standalone_version_directory_is_left_alone() {
+    let world = World::new();
+    world.publish_binary(Tool::Canon, "0.60.0");
+    let occupant = world.home.join("tools/canon/0.60.0");
+    world.fakes.tree.put_file(&occupant, b"not ours", false);
+    let err = run(
+        &world,
+        Command::Install {
+            tool: Tool::Canon,
+            version: None,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "path_occupied", "{err}");
+    assert_eq!(world.fakes.tree.file(&occupant), Some(b"not ours".to_vec()));
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .entry(&world.home.join("bin/canon"))
+            .unwrap(),
+        Entry::Missing
+    );
 }
 
 #[test]

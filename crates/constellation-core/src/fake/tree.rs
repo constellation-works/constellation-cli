@@ -273,6 +273,45 @@ impl FileTree for FakeTree {
         Ok(Change::Created)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        match nodes.get(staged) {
+            Some(Node::Dir) => {}
+            Some(other) => return Err(occupied(staged, other)),
+            None => {
+                return Err(failure(
+                    cw_base::Kind::Refused,
+                    "path_occupied",
+                    format!("{} is not a directory", staged.display()),
+                ));
+            }
+        }
+        if nodes.contains_key(dest) {
+            return Err(failure(
+                cw_base::Kind::Refused,
+                "path_occupied",
+                format!("{} holds something; it was left alone", dest.display()),
+            ));
+        }
+        let moved: Vec<PathBuf> = nodes
+            .keys()
+            .filter(|path| path.starts_with(staged))
+            .cloned()
+            .collect();
+        make_parents(&mut nodes, dest);
+        for path in moved {
+            if let (Ok(relative), Some(node)) = (path.strip_prefix(staged), nodes.remove(&path)) {
+                let target = if relative.as_os_str().is_empty() {
+                    dest.to_path_buf()
+                } else {
+                    dest.join(relative)
+                };
+                nodes.insert(target, node);
+            }
+        }
+        Ok(Change::Created)
+    }
+
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
         if self.nodes().contains_key(dest) {
             return Err(failure(

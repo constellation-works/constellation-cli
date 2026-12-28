@@ -123,6 +123,10 @@ impl FileTree for InterruptingTree {
         LocalTree.unpack(archive, dest)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.publish_dir(staged, dest)
+    }
+
     fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
         LocalTree.file_digest(path)
     }
@@ -267,6 +271,10 @@ impl FileTree for HubManifestFlipTree {
 
     fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
         self.inner.unpack(archive, dest)
+    }
+
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.publish_dir(staged, dest)
     }
 
     fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {
@@ -423,6 +431,10 @@ impl FileTree for DestinationRaceTree {
 
     fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error> {
         LocalTree.unpack(archive, dest)
+    }
+
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.publish_dir(staged, dest)
     }
 
     fn file_digest(&self, path: &Path) -> Result<Digest, cw_base::Error> {

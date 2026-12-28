@@ -10,7 +10,7 @@
 use constellation_store::contract::{Receipt, Tool, ToolInstall, Version};
 use constellation_store::digest;
 use constellation_store::receipt::{self, RECEIPT_FILE};
-use constellation_store::tree::{Entry, TreeFile};
+use constellation_store::tree::{Change, Entry, TreeFile};
 use constellation_system::Call;
 use constellation_system::release;
 use std::path::{Path, PathBuf};
@@ -322,8 +322,9 @@ fn run_completions(
 /// Download the release into `tools/<tool>/.incoming/`, verify the
 /// signature and the asset's digest, place it in `dir`, run the new
 /// binary once and write its receipt. Returns the id of the key that
-/// verified it. A failure before placement leaves nothing; a binary that
-/// will not start or reports another version is left unlinked in `dir`.
+/// verified it. A failure before or during placement leaves no `dir`; a
+/// binary that will not start or reports another version is left unlinked
+/// in `dir`.
 fn fetch(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
@@ -359,14 +360,7 @@ fn fetch(
     let placed = super::clear_uninstall_marker(host, tool).and_then(|()| {
         match recipe.layout {
             ReleaseLayout::TarGz => host.tree().unpack(&bytes, dir),
-            ReleaseLayout::Binary => host.tree().materialize(
-                dir,
-                &[TreeFile {
-                    path: tool.name().to_owned(),
-                    bytes,
-                    executable: true,
-                }],
-            ),
+            ReleaseLayout::Binary => place_binary(ctx, tool, bytes, &incoming.join("stage"), dir),
         }
         .map_err(Error::from)
     });
@@ -408,6 +402,30 @@ fn fetch(
     host.tree()
         .write_file(&dir.join(RECEIPT_FILE), &receipt::render_receipt(&receipt)?)?;
     Ok(key)
+}
+
+/// Write the standalone executable `bytes` into `staged`, then rename that
+/// directory to `dir`, so `dir` holds the whole synced binary or is absent.
+/// The caller owns `staged` and removes it, whatever happened.
+fn place_binary(
+    ctx: &Ctx<'_>,
+    tool: Tool,
+    bytes: Vec<u8>,
+    staged: &Path,
+    dir: &Path,
+) -> Result<Change, cw_base::Error> {
+    let host = ctx.state();
+    host.tree().materialize(
+        staged,
+        &[TreeFile {
+            path: tool.name().to_owned(),
+            bytes,
+            executable: true,
+        }],
+    )?;
+    #[cfg(feature = "test-support")]
+    host.checkpoint("publish")?;
+    host.tree().publish_dir(staged, dir)
 }
 
 /// Fetch the checksum list, its signature and the asset into `incoming`,

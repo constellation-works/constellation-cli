@@ -116,6 +116,13 @@ pub trait FileTree: Debug + Send + Sync {
     /// `path_occupied`, `io_error`.
     fn unpack(&self, archive: &[u8], dest: &Path) -> Result<Change, cw_base::Error>;
 
+    /// Rename the directory `staged` to `dest`, which must not exist.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error>;
+
     /// The SHA-256 digest of the regular file at `path`.
     ///
     /// # Errors

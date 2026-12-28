@@ -643,7 +643,7 @@ formation  absent     -        -               -          constellation tool ins
 1. Resolve the version: `--version`, else the tool's latest release.
 2. Download the release asset for this platform, the release's checksum list and that list's signature into `tools/<tool>/.incoming/` using `curl`.
 3. Verify the signature on the checksum list with the tool's compiled-in release key. Verify the asset's SHA-256 against the list. On any failure delete the download and stop.
-4. Place the executable in `tools/<tool>/<version>/`. Unpack Orbit's archive, refusing any entry that would land outside that directory. Write a standalone binary as `<tool>` with mode `0700`.
+4. Place the executable in `tools/<tool>/<version>/`. Unpack Orbit's archive, refusing any entry that would land outside that directory. Write a standalone binary as `<tool>` with mode `0700` into `tools/<tool>/.incoming/stage/`, sync it, then rename that directory to the version directory, so the version directory holds the whole binary or is absent.
 5. Run the new binary once with `--version`, under a deadline and a cleared environment. It must report the version asked for.
 6. Write `receipt.json` beside it: the tool, version, the binary's digest, the address it came from, how it was verified and when.
 7. Point `bin/<tool>` at the new version by renaming a new link over the old one.

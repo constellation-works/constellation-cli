@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-store library as it is: the home directory's registry and its schema steps, one repository per record, the record shapes, the file tree, digests, config and receipts."
 created_date: 2026-11-25
-updated_date: 2026-12-22
+updated_date: 2026-12-28
 ---
 
 # constellation-store
@@ -39,8 +39,9 @@ this way is in the feature design docs listed on the
 - [error.rs](../../crates/constellation-store/src/error.rs): the store's error
   codes and bad-record reports.
 - [tree/](../../crates/constellation-store/src/tree/): entries, private
-  directories, owner-only files, links swapped by rename, removal, program
-  lookup on a search path, the release-archive unpack and the tree walk.
+  directories, owner-only files, links swapped and staged directories
+  published by rename, removal, program lookup on a search path, the
+  release-archive unpack and the tree walk.
 - [digest.rs](../../crates/constellation-store/src/digest.rs): the SHA-256 of
   bytes and of a directory tree, with `.git` and `.orbit` left out and
   reported. The encoding is written in the module's documentation.
@@ -97,7 +98,7 @@ manifest.rs          Reads and writes constellation.toml and the template files;
 orbit.rs             Reads the text of `orbit workspace list --json`; imports contract and error.
 digest.rs            Computes the SHA-256 of bytes and of a directory tree; imports contract and tree.
 tree/                Reads and changes the home directory's files outside the database; imports contract and error.
-  mod.rs             entry, ensure_dir, read_file, write_file, create_file, link, swap_link, remove_*, list, programs
+  mod.rs             entry, ensure_dir, read_file, write_file, create_file, link, swap_link, publish_dir, remove_*, list, programs
   unpack.rs          a gzip tar into <dest>.partial, then renamed; refuses links, escapes and oversize
   walk.rs            every entry under a root, sorted, with top-level names left out
   materialize.rs     files read from Git objects written under a new directory; refuses escapes and duplicates
