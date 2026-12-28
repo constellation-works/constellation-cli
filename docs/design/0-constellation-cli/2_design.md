@@ -76,7 +76,7 @@ constellation tool     install | uninstall | list | show | upgrade
 constellation catalog  add | list | show | fetch | remove
 constellation plugin   search | show | install | uninstall | list | upgrade
 
-constellation mcp                       serve the same commands to an agent as tools
+constellation mcp                       serve the leaf commands to an agent as tools
 ```
 
 | Verb | Meaning on every noun |
@@ -89,7 +89,7 @@ constellation mcp                       serve the same commands to an agent as t
 | `install`, `uninstall` | Put a program on the machine, or take off one this CLI installed |
 | `upgrade` | Move an installed program to a newer version |
 
-For one release, `hub register`, `node register` and `template register` forward to `add` with a warning. The corresponding MCP tools keep the `_register` names as deprecated aliases of `hub_add`, `node_add` and `template_add`. Stored workspace origins and JSON action values stay unchanged.
+For one release, `hub register`, `node register` and `template register` forward to `add` with a warning. The corresponding MCP tools keep the `_register` names as deprecated aliases of `hub_add`, `node_add` and `template_add`. Stored workspace origins and JSON action values stay unchanged. The MCP surface otherwise offers one tool per callable leaf command (every command with no subcommands) and none for the root, for `mcp` itself, for the generated `help`, or for a grouping noun (`hub`, `node`, `template`, `tool`, `catalog`, `plugin`) on its own; `completions` is the one exception to the shared handler, taking its own `CompletionArgs` and running a direct closure instead of mapping its arguments to `Command`.
 
 `update` and `upgrade` are separate on purpose. STD-01 §R2 requires one meaning for a verb across nouns, and `hub update` already means editing fields. This departs from the outline, which had `tool update --all`.
 
@@ -1031,7 +1031,7 @@ The core defines three traits and the outer crates implement them: a registry, a
 | One private SQLite file with append-only migrations | `registry.db`. The file name constant changes from `store.db` |
 | `--json`, `--format`, one payload per command, exit codes 0, 1, 2 | Unchanged |
 | An audit log for mutating commands | Unchanged |
-| Every command also an MCP tool, with a read-only or mutating flag | Unchanged. The agent can use either surface |
+| Every callable leaf command also an MCP tool, with a read-only or mutating flag (deprecated `hub_register`, `node_register` and `template_register` aliases beside `hub_add`, `node_add` and `template_add`; `completions` excepted, with its own `CompletionArgs` and a direct closure in `tools()`; no tool for the root, the grouping nouns, `mcp` or `help`) | Unchanged. The agent can use either surface |
 | Goldens for help, output and the MCP tool list | Unchanged |
 
 | Template lacks | What the design adds |
