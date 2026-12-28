@@ -249,6 +249,8 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
 
 #[test]
 fn completions_match_cli_and_reject_invalid_shells() {
+    // STD-01 R25: every shell tried here is one a surface advertises, and
+    // the two advertised sets must be the same.
     let fx = Fixture::new();
     let mut session = Session::start(&fx);
     let tools = session.tools();
@@ -259,16 +261,28 @@ fn completions_match_cli_and_reject_invalid_shells() {
         .find(|tool| tool["name"] == "completions")
         .unwrap();
     assert_eq!(tool["annotations"]["readOnlyHint"], true);
-    for shell in ["bash", "zsh", "fish"] {
+    let shells = cli_shells(&fx);
+    assert_eq!(
+        schema_shells(&tool["inputSchema"]),
+        shells,
+        "left: the MCP tool schema; right: `completions --help`"
+    );
+    for shell in &shells {
         let result = structured(&session.call("completions", &json!({"shell": shell})));
         let output = fx.ok(&["completions", shell]);
-        assert_eq!(result["script"].as_str().unwrap().as_bytes(), output.stdout);
+        assert_eq!(
+            result["script"].as_str().unwrap().as_bytes(),
+            output.stdout,
+            "{shell}"
+        );
     }
-    let reply = session.call("completions", &json!({"shell": "invalid"}));
-    assert!(
-        reply.get("error").is_some() || reply["isError"] == true,
-        "{reply}"
+    assert_eq!(
+        fx.run(&["completions", "invalid"]).status.code(),
+        Some(2),
+        "the command line accepted an unsupported shell"
     );
+    let reply = session.call("completions", &json!({"shell": "invalid"}));
+    assert_eq!(reply["error"]["code"], -32602, "{reply}");
     session.close();
 }
 
@@ -415,6 +429,30 @@ fn cli_json(fx: &Fixture, args: &[&str]) -> Value {
     let mut args = args.to_vec();
     args.push("--json");
     serde_json::from_slice(&fx.ok(&args).stdout).unwrap()
+}
+
+/// The shells the built binary's `completions --help` lists.
+fn cli_shells(fx: &Fixture) -> BTreeSet<String> {
+    let help = String::from_utf8(fx.ok(&["completions", "--help"]).stdout).unwrap();
+    let (_, rest) = help.split_once("[possible values: ").unwrap();
+    let (list, _) = rest.split_once(']').unwrap();
+    list.split(',')
+        .map(|shell| shell.trim().to_owned())
+        .collect()
+}
+
+/// The values the `shell` property of a tool's input schema allows.
+fn schema_shells(schema: &Value) -> BTreeSet<String> {
+    let property = &schema["properties"]["shell"];
+    let declared = property["$ref"].as_str().map_or(property, |reference| {
+        schema.pointer(reference.trim_start_matches('#')).unwrap()
+    });
+    declared["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|shell| shell.as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// A successful tool result's structured content.

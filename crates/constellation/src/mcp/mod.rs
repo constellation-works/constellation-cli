@@ -26,11 +26,12 @@
 //! skill only where its scope allows, as on the command line.
 
 use constellation_core::{APP, Error, Origin, Runtime, State};
-use cw_mcp::schemars::JsonSchema;
+use cw_mcp::schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use cw_mcp::{Access, Server, ServerInfo, Tool};
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+use std::borrow::Cow;
 
 use crate::cli::root_command;
 use crate::command::{
@@ -53,23 +54,45 @@ struct CompletionArgs {
     shell: CompletionShell,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "cw_mcp::schemars")]
-#[serde(rename_all = "lowercase")]
-enum CompletionShell {
-    Bash,
-    Zsh,
-    Fish,
-}
+/// A shell the mounted `completions` command accepts (STD-01 R25). The tool's
+/// schema and its parse both read [`completion_shells`].
+struct CompletionShell(String);
 
-impl CompletionShell {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Bash => "bash",
-            Self::Zsh => "zsh",
-            Self::Fish => "fish",
+impl<'de> Deserialize<'de> for CompletionShell {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let shell = String::deserialize(deserializer)?;
+        let accepted = completion_shells();
+        if accepted.contains(&shell) {
+            Ok(Self(shell))
+        } else {
+            Err(D::Error::custom(format!(
+                "unknown shell `{shell}`, expected one of: {}",
+                accepted.join(", ")
+            )))
         }
     }
+}
+
+impl JsonSchema for CompletionShell {
+    fn schema_name() -> Cow<'static, str> {
+        "CompletionShell".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "enum": completion_shells()})
+    }
+}
+
+/// The values the mounted `completions` command declares for `shell`.
+fn completion_shells() -> Vec<String> {
+    root_command()
+        .find_subcommand("completions")
+        .into_iter()
+        .flat_map(clap::Command::get_arguments)
+        .filter(|arg| arg.get_id() == "shell")
+        .flat_map(clap::Arg::get_possible_values)
+        .map(|value| value.get_name().to_owned())
+        .collect()
 }
 
 /// Serve every tool on standard input and output until the input closes.
@@ -98,13 +121,11 @@ fn tools() -> Vec<Tool<State>> {
             summary(&["completions"]),
             Access::ReadOnly,
             |_, _, args| {
-                let script = completion_scripts(&root_command())
-                    .into_iter()
-                    .find(|script| script.shell.name() == args.shell.name())
+                let script = cw_cli::completion::script(&args.shell.0, &root_command())
                     .ok_or_else(|| {
                         error::usage_error("completion script could not be generated")
                     })?;
-                Ok(serde_json::json!({"script": String::from_utf8_lossy(&script.script)}))
+                Ok(serde_json::json!({"script": script}))
             },
         ),
         tool::<HubInitArgs>(&["hub", "init"], Access::Mutating, |args| {
