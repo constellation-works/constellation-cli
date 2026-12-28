@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::Error;
 use crate::app::tool::{self, ToolState, ToolStatus};
-use crate::host::{APP, Host, ORBIT_ROOT};
+use crate::host::Host;
 
 /// How long a question to Orbit may take.
 const QUESTION_DEADLINE: Duration = Duration::from_secs(30);
@@ -172,14 +172,7 @@ fn call(host: &Host, orbit: &Orbit, deadline: Duration, args: &[&str]) -> Result
     for arg in args {
         call = call.arg(arg);
     }
-    let machine = host.machine();
-    if let Some(home) = machine.user_home() {
-        call = call.env("HOME", home.as_os_str());
-    }
-    if let Some(root) = orbit_root(host)? {
-        call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
-    }
-    Ok(call)
+    Ok(tool::orbit_env(host, call, orbit_root(host)?.as_deref()))
 }
 
 /// Resolve the shared Orbit root while preserving the plugin error API.
@@ -187,7 +180,7 @@ pub(super) fn orbit_root(host: &Host) -> Result<Option<PathBuf>, Error> {
     tool::orbit_root(host).map_err(Error::from)
 }
 
-/// Run `call`, refusing a non-zero exit with Orbit's first line of error.
+/// Prefer Orbit's structured error over a single diagnostic line.
 fn run(host: &Host, call: &Call) -> Result<Reply, Error> {
     let reply = host.runner().run(call)?;
     if reply.success() {
@@ -195,21 +188,38 @@ fn run(host: &Host, call: &Call) -> Result<Reply, Error> {
     } else {
         Err(Error::OrbitFailed {
             command: call.display(),
-            detail: stdout_error(&reply).unwrap_or_else(|| match reply.first_error_line() {
-                "" => format!("it exited {}", exit(reply.code)),
-                line => line.to_owned(),
-            }),
+            detail: json_error(&reply.stdout)
+                .or_else(|| stderr_error(&reply))
+                .unwrap_or_else(|| match reply.first_error_line() {
+                    "" => format!("it exited {}", exit(reply.code)),
+                    line => line.to_owned(),
+                }),
         })
     }
 }
 
 /// The message from an Orbit JSON error response, when present.
-fn stdout_error(reply: &Reply) -> Option<String> {
-    serde_json::from_slice::<serde_json::Value>(&reply.stdout)
+fn json_error(bytes: &[u8]) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(bytes)
         .ok()?
         .get("error")?
         .as_str()
         .map(str::to_owned)
+}
+
+/// Keep the whole JSON object after any leading tracing diagnostics.
+fn stderr_error(reply: &Reply) -> Option<String> {
+    let first = reply.first_error_line();
+    if !first.starts_with('{') {
+        return None;
+    }
+    let payload = reply
+        .stderr
+        .lines()
+        .skip_while(|line| line.trim() != first)
+        .collect::<Vec<_>>()
+        .join("\n");
+    json_error(payload.as_bytes())
 }
 
 fn exit(code: Option<i32>) -> String {

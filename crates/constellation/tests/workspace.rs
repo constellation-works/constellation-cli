@@ -2045,7 +2045,12 @@ fn unscoped_binding_uses_the_users_orbit_root() {
         assert_eq!(calls.len(), roots.len());
         assert!(calls.iter().any(|call| call.starts_with("workspace list")));
         assert!(calls.iter().any(|call| call.starts_with("workspace init")));
-        assert!(roots.iter().all(|value| value == root.to_str().unwrap()));
+        let expected = if explicit {
+            root.to_str().unwrap()
+        } else {
+            "unset"
+        };
+        assert!(roots.iter().all(|value| value == expected), "{roots:?}");
     }
 }
 
@@ -2265,7 +2270,12 @@ fn unscoped_recovery_uses_the_effective_absolute_registry() {
             .unwrap();
         let roots = world.fx.orbit_roots(&world.orbit);
         assert!(
-            !roots.is_empty() && roots.iter().all(|root| Path::new(root) == effective),
+            !roots.is_empty()
+                && roots.iter().all(|root| if original == "absolute" {
+                    Path::new(root) == effective
+                } else {
+                    root == "unset"
+                }),
             "{original}: {roots:?}"
         );
         fs::remove_file(world.orbit.join("fail-init")).unwrap();

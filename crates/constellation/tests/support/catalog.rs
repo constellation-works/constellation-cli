@@ -74,6 +74,15 @@ case "$1 $2" in
     [ -f "${ORBIT_ROOT:-$HOME/.orbit}/config.toml" ] || { echo "uninitialized Orbit root" >&2; exit 1; }
     case "$2" in
   list)
+    if [ -f "$state/established-home" ] && [ "${ORBIT_ROOT-unset}" = "$HOME/.orbit" ]; then
+      echo 'unexpected nested store lookup' >&2
+      exit 1
+    fi
+    if [ -f "$state/fail-plugin-list-json-stderr" ]; then
+      echo 'WARN orbit.core.actor: test warning' >&2
+      printf '%s\n' '{' '  "code": "store_error",' '  "error": "Cannot open task index"' '}' >&2
+      exit 1
+    fi
     if [ -f "$state/fail-plugin-list-configuration-error" ]; then
       echo 'Configuration ERROR missing workspace' >&2
       exit 1
@@ -83,9 +92,11 @@ case "$1 $2" in
       echo 'error: Orbit plugin list failed' >&2
       exit 1
     fi
+    if [ -f "$state/fail-plugin-list-empty" ]; then exit 7; fi
     if [ -f "$state/fail-plugin-list-json" ]; then
       echo '{"error":"Orbit rejected plugin list"}'
       echo '2026-12-18T00:00:00.000000Z  WARN orbit.core.actor: test warning' >&2
+      echo '{"error":"secondary error"}' >&2
       exit 1
     fi
     if [ -f "$state/plugins.json" ]; then cat "$state/plugins.json"; else echo '[]'; fi ;;
