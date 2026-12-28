@@ -1521,6 +1521,36 @@ fn saved_catalog_addresses_in_cli_reports() {
 }
 
 #[test]
+fn saved_catalog_status_uses_display_address() {
+    let fx = saved_catalog(SAVED_ADDRESS);
+    let report = json(&fx.ok(&["status", "--json"]).stdout);
+    let catalogs = report["catalogs"].as_array().unwrap();
+    let row = catalogs.iter().find(|row| row["name"] == "legacy").unwrap();
+    assert_eq!(row["url"], "git+https://example.com/catalog");
+    assert!(!report.to_string().contains("secret"));
+}
+
+#[test]
+fn saved_catalog_removal_uses_display_address() {
+    for flag in ["--dry-run", "--confirm"] {
+        let fx = saved_catalog(SAVED_ADDRESS);
+        let plain = fx.ok(&["catalog", "remove", "legacy", flag]);
+        let text = String::from_utf8(plain.stdout).unwrap();
+        assert!(text.contains("git+https://example.com/catalog"));
+        assert!(!text.contains("secret"));
+
+        let fx = saved_catalog(SAVED_ADDRESS);
+        let report = json(
+            &fx.ok(&["catalog", "remove", "legacy", flag, "--json"])
+                .stdout,
+        );
+        assert_eq!(report["url"], "git+https://example.com/catalog");
+        assert_eq!(report["removed"], flag == "--confirm");
+        assert!(!report.to_string().contains("secret"));
+    }
+}
+
+#[test]
 fn saved_catalog_addresses_in_mcp_reports() {
     use serde_json::json;
     let fx = saved_catalog(SAVED_ADDRESS);
@@ -1533,6 +1563,9 @@ fn saved_catalog_addresses_in_mcp_reports() {
     for (id, name, arguments) in [
         (2, "catalog_list", json!({})),
         (3, "catalog_show", json!({"name":"legacy"})),
+        (4, "status", json!({})),
+        (5, "catalog_remove", json!({"name":"legacy","dry_run":true})),
+        (6, "catalog_remove", json!({"name":"legacy","confirm":true})),
     ] {
         let reply = harness
             .request(&json!({

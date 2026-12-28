@@ -578,7 +578,7 @@ pub(crate) fn inspect(
                 format!("catalog {}'s fetched data is missing", status.name),
             ));
         }
-        catalogs.push(status);
+        catalogs.push(status.into_report());
     }
     Ok((catalogs, next))
 }

@@ -90,7 +90,7 @@ pub(super) fn remove(
     }
     Ok(RemoveReport {
         name: name.clone(),
-        url: status.url,
+        url: status.into_report().url,
         dry_run,
     })
 }
