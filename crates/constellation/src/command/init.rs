@@ -19,8 +19,10 @@ Examples:
   constellation init --dry-run
   constellation --root ~/scratch init --skill-dir ~/scratch/skills
 
-A second run changes nothing and reports each step unchanged. Under --root
-the guide is linked only into --skill-dir.";
+A second run leaves the setup files and registry records unchanged and
+reports each step unchanged, but still appends a start and an outcome
+to the audit log, audit.jsonl. Under --root the guide is linked only
+into --skill-dir.";
 
 /// Arguments to `init`, and the `init` tool's input.
 #[derive(Debug, Args, Deserialize, JsonSchema)]
