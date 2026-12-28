@@ -70,7 +70,7 @@ command/             Maps command arguments to apps and payloads; imports error 
   <noun>.rs          arguments -> app::<app>::Command; exec; Outcome -> payload; render, then settle
   common/            command machinery two or more commands share
 mcp/                 Serves commands as MCP tools; imports cli, command, error and output.
-  mod.rs             tools(): each command's Args as the input, its summary as the description (three register aliases excepted), its handler as the call; server, serve
+  mod.rs             tools(): each command's Args as the input (completions excepted: its own CompletionArgs), its summary as the description (three register aliases excepted), its handler as the call (completions excepted: a direct closure); server, serve
 output/              Renders payloads and command views through the kit; imports error.
   mod.rs             module wiring and re-exports only
   common/            output machinery two or more commands share
@@ -103,9 +103,11 @@ template supplies only the remedy (`error.rs`).
 
 ## MCP surface
 
-The MCP surface maps the same commands; it is not a separate command set. Each tool takes its command's clap `Args` type, which derives `Deserialize` and `JsonSchema`. That single declaration drives the parser, `--help`, and tool schema (STD-01 R25), and the tool description uses the command summary.
+The MCP surface maps the same commands; it is not a separate command set. Each tool takes its command's clap `Args` type, which derives `Deserialize` and `JsonSchema`. That single declaration drives the parser, `--help`, and tool schema (STD-01 R25), and the tool description uses the command summary (the deprecated aliases excepted). The `completions` tool is the exception: it has its own input type, as [MCP exceptions](#mcp-exceptions) describes.
 
-A tool wraps its input in the CLI `Command` and calls the same handler as the command line. Both surfaces reach the core through `app::<app>::exec` and the kit's `cw_app::exec`; tools contain no rule, store call, or file access. The tool result is `Payload::json`, the value printed by `--json`; failures use the command's error and code, which `cw-mcp` returns as a tool error.
+A tool wraps its input in the CLI `Command` and calls the same handler as the command line, which reaches the core through `app::<app>::exec` and the kit's `cw_app::exec`. Tools contain no rule, store call, or file access. The `completions` tool is the exception: it reaches neither, as [MCP exceptions](#mcp-exceptions) describes.
+
+Other tools return `Payload::json`, the value printed by `--json`; failures use the command's error and code, which `cw-mcp` returns as a tool error.
 
 The server uses the runtime started by `run` from captured `Env`, reads no environment variables of its own, and writes no stdout outside the protocol. Each call's `Origin` records the `mcp` surface and client name so audit entries distinguish the surfaces.
 
@@ -113,6 +115,8 @@ To add a tool for a command, derive `Deserialize` and `JsonSchema` on its `Args`
 
 ### MCP exceptions
 
-`completions` returns an object with a `script` field, while the command line prints the raw script even with `--json`.
+`completions` is the one tool that does not take its command's arguments or call its handler. On the command line, it is a subcommand that `cli.rs` mounts from `cw_cli::completion::command()`. `run` prints its script through the sink after parsing, before `constellation_core::start`, so it never builds a runtime or a `Command`.
+
+The MCP `completions` tool takes its own `CompletionArgs` input, a `shell` of `bash`, `zsh` or `fish`. It calls `output::completion_scripts` directly with the root command, without `Command`, `command::run`, or `cw_app::exec`. Its result is an object with a `script` field, while the command line prints the raw script even with `--json`.
 
 `hub_register`, `node_register` and `template_register` are deprecated aliases for `hub_add`, `node_add` and `template_add`, with the same arguments and handler. Each alias has a deprecation description (`<noun>_register is deprecated. Use <noun>_add instead.`) instead of the command summary, and adds a `warnings` entry with that notice (`legacy_register` in `mcp/mod.rs`).
