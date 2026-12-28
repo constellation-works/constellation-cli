@@ -22,15 +22,15 @@ pub(super) const TEMPLATE_EXAMPLES: &str = "\
 Examples:
   constellation template list
   constellation template show constellation-node
-  constellation template register studio-hub ~/templates/studio-hub
-  constellation template register service git+https://example.com/acme/templates.git#main --kind node
+  constellation template add studio-hub ~/templates/studio-hub
+  constellation template add service git+https://example.com/acme/templates.git#main --kind node
   constellation template remove service --confirm";
 
-const REGISTER_EXAMPLES: &str = "\
+const ADD_EXAMPLES: &str = "\
 Examples:
-  constellation template register studio-hub ~/templates/studio-hub --kind hub
-  constellation template register service git+https://example.com/acme/templates.git#main --kind node
-  constellation template register studio-hub ~/templates/studio-hub --refresh
+  constellation template add studio-hub ~/templates/studio-hub --kind hub
+  constellation template add service git+https://example.com/acme/templates.git#main --kind node
+  constellation template add studio-hub ~/templates/studio-hub --refresh
 
 Reads the source once and keeps a read-only snapshot named by its digest; a
 Git reference is pinned to a full commit, and --digest sha256:<hex> refuses
@@ -60,8 +60,8 @@ Workspaces already made from it are untouched.";
 #[derive(Debug, Subcommand)]
 pub(crate) enum TemplateCommand {
     /// Keep a directory or Git repository as a template snapshot
-    #[command(after_help = REGISTER_EXAMPLES)]
-    Register(Box<TemplateRegisterArgs>),
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(Box<TemplateAddArgs>),
     /// List the templates, built in and registered
     #[command(after_help = LIST_EXAMPLES)]
     List(TemplateListArgs),
@@ -76,7 +76,7 @@ pub(crate) enum TemplateCommand {
 impl From<TemplateCommand> for template::Command {
     fn from(command: TemplateCommand) -> Self {
         match command {
-            TemplateCommand::Register(args) => Self::Register(Box::new(RegisterRequest {
+            TemplateCommand::Add(args) => Self::Register(Box::new(RegisterRequest {
                 name: args.name,
                 source: args.source,
                 kind: args.kind,
@@ -102,12 +102,12 @@ impl From<TemplateCommand> for template::Command {
     }
 }
 
-/// Arguments to `template register`, and the `template_register` tool's
+/// Arguments to `template add`, and the `template_add` tool's
 /// input.
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
-pub(crate) struct TemplateRegisterArgs {
+pub(crate) struct TemplateAddArgs {
     /// The name to register it under; constellation- is reserved
     #[arg(value_name = "NAME")]
     #[serde(deserialize_with = "input::parsed")]

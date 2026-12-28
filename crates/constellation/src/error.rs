@@ -31,11 +31,11 @@ const HINTS: &[(&str, &str)] = &[
     ),
     (
         "target_not_empty",
-        "adopt the directory with `constellation hub register <path>` or `constellation node register <path>`",
+        "adopt the directory with `constellation hub add <path>` or `constellation node add <path>`",
     ),
     (
         "template_corrupt",
-        "constellation template register <name> <source> --refresh",
+        "constellation template add <name> <source> --refresh",
     ),
     ("template_kind_missing", "pass --kind hub or --kind node"),
     (

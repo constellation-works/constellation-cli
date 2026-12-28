@@ -33,12 +33,11 @@ pub(crate) use catalog::{
     CatalogRemoveArgs,
 };
 pub(crate) use hub::{
-    HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs, HubRemoveArgs, HubShowArgs,
-    HubUpdateArgs,
+    HubAddArgs, HubCommand, HubInitArgs, HubListArgs, HubRemoveArgs, HubShowArgs, HubUpdateArgs,
 };
 pub(crate) use init::InitArgs;
 pub(crate) use node::{
-    NodeCommand, NodeInitArgs, NodeListArgs, NodeRegisterArgs, NodeRemoveArgs, NodeShowArgs,
+    NodeAddArgs, NodeCommand, NodeInitArgs, NodeListArgs, NodeRemoveArgs, NodeShowArgs,
     NodeUpdateArgs,
 };
 pub(crate) use plugin::{
@@ -47,7 +46,7 @@ pub(crate) use plugin::{
 };
 pub(crate) use status::StatusArgs;
 pub(crate) use template::{
-    TemplateCommand, TemplateListArgs, TemplateRegisterArgs, TemplateRemoveArgs, TemplateShowArgs,
+    TemplateAddArgs, TemplateCommand, TemplateListArgs, TemplateRemoveArgs, TemplateShowArgs,
 };
 pub(crate) use tool::{
     InstallArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,

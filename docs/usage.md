@@ -222,8 +222,8 @@ constellation hub init workshop
 constellation node init toolkit --hub workshop
 constellation node init lantern --hub workshop --dependency toolkit
 constellation hub show workshop
-constellation node register ~/workshop/codebases/toolkit --hub workshop
-constellation template register studio-hub ~/templates/studio-hub --kind hub
+constellation node add ~/workshop/codebases/toolkit --hub workshop
+constellation template add studio-hub ~/templates/studio-hub --kind hub
 constellation hub init studio --template studio-hub
 ```
 
@@ -233,24 +233,32 @@ that `--help` names as a default is the workspace's own
 `constellation.toml`, and the config is the `[defaults]` table of the home
 directory's `config.toml`: `tools`, `hub_template`, `node_template` and
 `branch`. `node init` without `--hub` takes the Hub that holds the
-current directory, and `node register` the one that holds the current
+current directory, and `node add` the one that holds the current
 directory or the path it is given.
 
-`init` and `register` run the same seven steps: check, reserve the id in
+Use `hub add` and `node add` for existing directories and `template add`
+for a template source. For one release, the old `register` commands still
+work and print a migration warning on stderr. MCP clients can switch from
+`hub_register`, `node_register` and `template_register` to `hub_add`,
+`node_add` and `template_add` with the same arguments. The old tools return
+a migration notice in `warnings`. The workspace JSON `action` value for
+an adoption stays `register`.
+
+For Hubs and nodes, `init` and `add` run the same seven steps: check, reserve the id in
 the registry, create the tree (`init` only: `git init` and the template's
 files, never over an existing file), reconcile `constellation.toml` and,
 for a node, its entry in the Hub's `constellation.toml` manifest, sync the
 Hub's generated `INDEX.md` block when present, bind Orbit (`orbit workspace
 init`, or adopt Orbit's workspace at the path), record the tools, and set
 the state according to the binding. Hub `init` creates `INDEX.md` when it is
-missing. Node `init` and `register`, and Hub `register`, leave a missing index absent; every form
+missing. Node `init` and `add`, and Hub `add`, leave a missing index absent; every form
 leaves an existing index without generated markers alone. Node entries go
 in the Hub manifest, while the index reflects them only when its generated
 block is present. When node registrations overlap in the same registry,
 each locks the Hub, rereads its manifest and merges its entry before
 syncing the index and releasing the lock.
 
-Hub `register` also restores eligible existing node directories listed
+Hub `add` also restores eligible existing node directories listed
 in its manifest, adopting an Orbit workspace already at each path without
 creating one when none exists. Nothing is committed. Checks can refuse setup
 before reservation (for example, when a registration path is missing), so no
@@ -298,7 +306,7 @@ missing manifest is written. `--dry-run` lists every file and step and writes
 nothing.
 
 Every workspace has a permanent id (`cws_…`) in its own `constellation.toml`.
-`register` reads it from there, then from the Hub's manifest, then from the
+`add` reads it from there, then from the Hub's manifest, then from the
 registry, and mints one only when none is found, so a fresh clone or a new
 home keeps the same id. In the manifest, a node is matched to a directory by
 its `path` when that path resolves inside the Hub to the directory, and
@@ -307,28 +315,28 @@ only. A node whose `path` is refused (absolute, containing `..`, itself a
 link, or resolving outside the Hub or to the Hub itself) is not matched at
 all, by path or by remote.
 
-`hub register` also registers a listed node, but only when its `path`
+`hub add` also registers a listed node, but only when its `path`
 resolves inside the Hub to a directory on this machine. A node with no
-`path` is left for `node register <path> --hub <hub>`, which matches it by
+`path` is left for `node add <path> --hub <hub>`, which matches it by
 remote. A node with a refused `path` is not registered and gets no id from
 the manifest. A copied directory with the same id is refused until
 `--new-id` gives it one of its own. The workspace's own file wins over
-flags: `register` refuses a flag that disagrees with it. The exception is
+flags: `add` refuses a flag that disagrees with it. The exception is
 `--name` under `--new-id`, which may give the copy a name that differs from
 the copied file's. A conflicting description or label is still refused; a
 label conflicts when the copied file holds its key with another value.
-`--division` is a Hub-only register flag: `hub register` takes it, and
-`node register` refuses it as a usage error.
+`--division` is a Hub-only `add` flag: `hub add` takes it, and
+`node add` refuses it as a usage error.
 
 A node's dependencies and a Hub registered as a node of another Hub
 (a parent Hub) are checked for cycles. During Hub registration, a manifest
 dependency that would create a cycle is left out of the registry and reported
 in the node's detail. The node can still be registered. `remove --confirm` forgets the
 registry rows and the Hub's manifest entry; the files, `constellation.toml`
-and Orbit's workspace stay, so `register` restores the same id.
+and Orbit's workspace stay, so `add` restores the same id.
 
 A template is a tree `init` copies. `constellation-hub` and
-`constellation-node` are built in. `template register <name> <dir>` or
+`constellation-node` are built in. `template add <name> <dir>` or
 `git+<url>[#<reference>]` reads the source once into a read-only snapshot
 under `templates/sha256-<hex>/`, named by its SHA-256 digest of the tree; a
 Git reference is pinned to a full commit. `--subdir` names the directory
@@ -339,7 +347,7 @@ makes when its own manifest does not.
 link leaving the tree is refused. `template show --check-source` reads the
 source again, a Git one over the network, and reports whether it moved. Every
 use re-hashes the snapshot, and one that no longer matches its digest is
-refused with `template_corrupt`; `template register --refresh` takes a new
+refused with `template_corrupt`; `template add --refresh` takes a new
 snapshot.
 
 Nothing in a template runs: its `constellation-template.toml` may list `next`

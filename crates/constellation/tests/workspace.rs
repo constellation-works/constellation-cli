@@ -363,7 +363,7 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
     support::prepare_scoped_orbit(&other);
     let other = other.to_str().unwrap();
     let path = world.path("workshop");
-    let again = world.ok(&["--root", other, "hub", "register", path.to_str().unwrap()]);
+    let again = world.ok(&["--root", other, "hub", "add", path.to_str().unwrap()]);
     assert_eq!(again["id"], hub["id"]);
     let nodes = world.ok(&["--root", other, "node", "list", "--hub", "workshop"]);
     let toolkit = nodes["nodes"]
@@ -383,7 +383,7 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
 }
 
 #[test]
-fn hub_register_refuses_cyclic_manifest_dependencies() {
+fn hub_add_refuses_cyclic_manifest_dependencies() {
     for self_cycle in [true, false] {
         let world = World::new();
         world.ok(&["hub", "init", "workshop", "--without-orbit"]);
@@ -435,7 +435,7 @@ fn hub_register_refuses_cyclic_manifest_dependencies() {
                 "--root",
                 root,
                 "hub",
-                "register",
+                "add",
                 hub.to_str().unwrap(),
                 "--without-orbit",
             ]);
@@ -463,7 +463,7 @@ fn hub_register_refuses_cyclic_manifest_dependencies() {
 }
 
 #[test]
-fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
+fn hub_add_and_show_continue_past_a_node_occupied_by_a_file() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);
     world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
@@ -476,7 +476,7 @@ fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
     let other = world.fx.elsewhere("homes/file-node");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
-    let registered = world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    let registered = world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
     let nodes = registered["nodes"].as_array().unwrap();
     let file_node = nodes.iter().find(|node| node["name"] == "toolkit").unwrap();
     assert_eq!(file_node["result"], "missing");
@@ -496,7 +496,7 @@ fn hub_register_and_show_continue_past_a_node_occupied_by_a_file() {
 }
 
 #[test]
-fn hub_register_refuses_manifest_paths_through_an_external_link() {
+fn hub_add_refuses_manifest_paths_through_an_external_link() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);
     world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
@@ -509,7 +509,7 @@ fn hub_register_refuses_manifest_paths_through_an_external_link() {
     let other = world.fx.elsewhere("homes/other");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
-    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
     assert!(!outside.join("constellation.toml").exists());
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
     assert!(nodes["nodes"].as_array().unwrap().is_empty());
@@ -525,7 +525,7 @@ fn hub_register_refuses_manifest_paths_through_an_external_link() {
         "--root",
         root,
         "node",
-        "register",
+        "add",
         outside.to_str().unwrap(),
         "--hub",
         "workshop",
@@ -536,7 +536,7 @@ fn hub_register_refuses_manifest_paths_through_an_external_link() {
 }
 
 #[test]
-fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
+fn hub_add_accepts_internal_intermediate_links_but_not_final_links() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop"]);
     let node = world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
@@ -546,7 +546,7 @@ fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
     let other = world.fx.elsewhere("homes/inside");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
-    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
     assert_eq!(nodes["nodes"][0]["id"], node["id"]);
 
@@ -555,7 +555,7 @@ fn hub_register_accepts_internal_intermediate_links_but_not_final_links() {
     let third = world.fx.elsewhere("homes/final-link");
     support::prepare_scoped_orbit(&third);
     let root = third.to_str().unwrap();
-    world.ok(&["--root", root, "hub", "register", hub.to_str().unwrap()]);
+    world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
     assert!(nodes["nodes"].as_array().unwrap().is_empty());
 }
@@ -575,12 +575,12 @@ fn a_copied_directory_is_refused_until_it_takes_an_id_of_its_own() {
     let copy_text = copy.to_str().unwrap();
     assert_eq!(
         world.fails(&[
-            "node", "register", copy_text, "--hub", "workshop", "--name", "copy"
+            "node", "add", copy_text, "--hub", "workshop", "--name", "copy"
         ]),
         "id_duplicate"
     );
     let fresh = world.ok(&[
-        "node", "register", copy_text, "--hub", "workshop", "--name", "copy", "--new-id",
+        "node", "add", copy_text, "--hub", "workshop", "--name", "copy", "--new-id",
     ]);
     assert_ne!(fresh["id"], hub["id"]);
     assert!(read(&copy.join("constellation.toml")).contains(fresh["id"].as_str().unwrap()));
@@ -608,7 +608,7 @@ fn dependency_and_hub_cycles_are_refused() {
     let workshop = world.path("workshop");
     world.ok(&[
         "node",
-        "register",
+        "add",
         workshop.to_str().unwrap(),
         "--hub",
         "portfolio",
@@ -617,7 +617,7 @@ fn dependency_and_hub_cycles_are_refused() {
     assert_eq!(
         world.fails(&[
             "node",
-            "register",
+            "add",
             portfolio.to_str().unwrap(),
             "--hub",
             "workshop"
@@ -638,7 +638,7 @@ fn a_flag_that_disagrees_with_the_workspace_file_is_refused() {
             "--root",
             other.to_str().unwrap(),
             "hub",
-            "register",
+            "add",
             path.to_str().unwrap(),
             "--description",
             "Something else",
@@ -678,11 +678,62 @@ fn template_dir(world: &World) -> PathBuf {
 }
 
 #[test]
+fn register_aliases_warn_only_for_the_verb_and_keep_json_clean() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    world.ok(&["hub", "init", "register"]);
+    world.ok(&["node", "init", "toolkit", "--hub", "workshop"]);
+    let source = template_dir(&world);
+    for (noun, operands) in [
+        ("hub", vec!["register"]),
+        (
+            "node",
+            vec!["workshop/codebases/toolkit", "--hub", "workshop"],
+        ),
+        ("template", vec!["register", source.to_str().unwrap()]),
+    ] {
+        let run = |verb| {
+            let mut args = vec![noun, "--json", verb];
+            args.extend_from_slice(&operands);
+            args.push("--dry-run");
+            let out = world.run(&args);
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            let payload: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            (payload, String::from_utf8(out.stderr).unwrap())
+        };
+        let (current, quiet) = run("add");
+        assert!(!quiet.contains("deprecated"), "{quiet}");
+        let (legacy, warning) = run("register");
+        assert_eq!(legacy, current);
+        if noun != "template" {
+            assert_eq!(current["action"], "register");
+        }
+        assert!(warning.contains(&format!("{noun} register")), "{warning}");
+        assert!(warning.contains(&format!("{noun} add")), "{warning}");
+    }
+}
+
+#[test]
+fn register_alias_errors_keep_one_json_document_with_the_replacement() {
+    let world = World::new();
+    let out = world.run(&["--json", "hub", "register", "missing"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "path_missing");
+    let hint = error["hint"].as_str().unwrap();
+    assert!(
+        hint.contains("hub register") && hint.contains("hub add"),
+        "{hint}"
+    );
+}
+
+#[test]
 fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
     let world = World::new();
     let dir = template_dir(&world);
     let source = dir.to_str().unwrap();
-    let registered = world.ok(&["template", "register", "studio", source]);
+    let registered = world.ok(&["template", "add", "studio", source]);
     let excluded: Vec<_> = registered["excluded"]
         .as_array()
         .unwrap()
@@ -719,7 +770,7 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
     fs::write(node_dir.join("README.md"), "# {{name}}\n").unwrap();
     fs::write(node_dir.join("node-only.txt"), "node\n").unwrap();
     let node_source = node_dir.to_str().unwrap();
-    let node_registered = world.ok(&["template", "register", "studio-node", node_source]);
+    let node_registered = world.ok(&["template", "add", "studio-node", node_source]);
     let node_snapshot = PathBuf::from(node_registered["snapshot"].as_str().unwrap());
     let node_shown = world.ok(&["template", "show", "studio-node", "--files"]);
     assert_eq!(node_shown["verified"], true);
@@ -751,7 +802,7 @@ fn a_template_is_snapshotted_used_without_running_and_checked_at_every_use() {
         "template_corrupt"
     );
     assert!(!world.path("other").exists());
-    let refreshed = world.ok(&["template", "register", "studio", source, "--refresh"]);
+    let refreshed = world.ok(&["template", "add", "studio", source, "--refresh"]);
     assert_eq!(refreshed["digest"], registered["digest"]);
     world.ok(&["hub", "init", "other", "--template", "studio"]);
     assert_eq!(
@@ -784,7 +835,7 @@ fn register_next(world: &World, name: &str, kind: &str, commands: &[&str]) {
         "printf '%s\\0' \"$@\" > ARGS\n",
     )
     .unwrap();
-    world.ok(&["template", "register", name, dir.to_str().unwrap()]);
+    world.ok(&["template", "add", name, dir.to_str().unwrap()]);
 }
 
 /// The template's own steps of a setup report, as `(command, why)`.
@@ -956,7 +1007,7 @@ fn next_commands_present_apart_the_values_a_command_cannot_hold() {
 fn a_template_of_the_wrong_kind_names_the_eligible_ones_on_one_line() {
     let world = World::new();
     let dir = template_dir(&world);
-    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
 
     let args: &[&str] = &["hub", "init", "gallery", "--template", "constellation-node"];
     assert_eq!(world.fails(args), "template_kind_mismatch");
@@ -999,7 +1050,7 @@ fn the_suggested_refresh_takes_a_subdir_or_spaced_source_as_written() {
         )
         .unwrap();
         fs::write(dir.join("README.md"), "first\n").unwrap();
-        let mut register = vec!["--root", root, "template", "register", name];
+        let mut register = vec!["--root", root, "template", "add", name];
         register.push(source.to_str().unwrap());
         if let Some(subdir) = subdir {
             register.extend_from_slice(&["--subdir", subdir]);
@@ -1059,19 +1110,19 @@ fn a_template_holding_identity_or_an_escaping_link_is_refused() {
     let dir = template_dir(&world);
     std::os::unix::fs::symlink("/etc/hosts", dir.join("hosts")).unwrap();
     assert_eq!(
-        world.fails(&["template", "register", "studio", dir.to_str().unwrap()]),
+        world.fails(&["template", "add", "studio", dir.to_str().unwrap()]),
         "template_link_escapes"
     );
     fs::remove_file(dir.join("hosts")).unwrap();
     fs::write(dir.join("constellation.toml"), "schema = 1\n").unwrap();
     assert_eq!(
-        world.fails(&["template", "register", "studio", dir.to_str().unwrap()]),
+        world.fails(&["template", "add", "studio", dir.to_str().unwrap()]),
         "template_has_identity"
     );
     assert_eq!(
         world.fails(&[
             "template",
-            "register",
+            "add",
             "constellation-mine",
             dir.to_str().unwrap()
         ]),
@@ -1089,7 +1140,7 @@ fn chained_and_cyclic_links_that_leave_a_template_are_refused() {
         std::os::unix::fs::symlink(target, dir.join(link)).unwrap();
     }
     assert_eq!(
-        world.fails(&["template", "register", "studio", source]),
+        world.fails(&["template", "add", "studio", source]),
         "template_link_escapes"
     );
     // The same chain, deeper: every hop stays inside by its spelling.
@@ -1098,7 +1149,7 @@ fn chained_and_cyclic_links_that_leave_a_template_are_refused() {
     std::os::unix::fs::symlink("../../..", dir.join("a/b/c/up")).unwrap();
     std::os::unix::fs::symlink("a/b/c/up/../../../..", dir.join("docs")).unwrap();
     assert_eq!(
-        world.fails(&["template", "register", "studio", source]),
+        world.fails(&["template", "add", "studio", source]),
         "template_link_escapes"
     );
     // A cycle never resolves.
@@ -1107,7 +1158,7 @@ fn chained_and_cyclic_links_that_leave_a_template_are_refused() {
     std::os::unix::fs::symlink("two", dir.join("one")).unwrap();
     std::os::unix::fs::symlink("one", dir.join("two")).unwrap();
     assert_eq!(
-        world.fails(&["template", "register", "studio", source]),
+        world.fails(&["template", "add", "studio", source]),
         "template_link_escapes"
     );
     assert!(!world.path("gallery").exists());
@@ -1123,7 +1174,7 @@ fn links_between_files_inside_a_template_still_register_and_materialize() {
     fs::create_dir_all(dir.join("sub")).unwrap();
     std::os::unix::fs::symlink("..", dir.join("sub/up")).unwrap();
     std::os::unix::fs::symlink("sub/up/AGENTS.md", dir.join("GEMINI.md")).unwrap();
-    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
     world.ok(&["hub", "init", "gallery", "--template", "studio"]);
     let gallery = world.path("gallery");
     assert_eq!(read(&gallery.join("CLAUDE.md")), "# agents\n");
@@ -1157,7 +1208,7 @@ fn a_git_template_with_chained_links_that_leave_it_is_refused() {
     let url = format!("git+file://{}", bare.display());
     assert_eq!(
         world.fails(&[
-            "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
+            "template", "add", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
         ]),
         "template_link_escapes"
     );
@@ -1169,7 +1220,7 @@ fn a_git_template_with_chained_links_that_leave_it_is_refused() {
         .fx
         .git(&repo, &["push", "-f", bare.to_str().unwrap(), "HEAD:main"]);
     world.ok(&[
-        "template", "register", "safe", &url, "--subdir", "seed", "--kind", "hub",
+        "template", "add", "safe", &url, "--subdir", "seed", "--kind", "hub",
     ]);
 }
 
@@ -1321,20 +1372,20 @@ fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
     let wanted = [
         format!(
             "git clone -- 'https://example.com/$(touch${{IFS}}pwned)`id`;x.git' {hub}/codebases/meta \
-             && constellation node register {hub}/codebases/meta --hub workshop"
+             && constellation node add {hub}/codebases/meta --hub workshop"
         ),
         format!(
             "git clone -- https://example.com/plain.git {hub}/codebases/plain \
-             && constellation node register {hub}/codebases/plain --hub workshop"
+             && constellation node add {hub}/codebases/plain --hub workshop"
         ),
         format!(
-            "constellation template register meta \
+            "constellation template add meta \
              'git+https://example.com/$(touch${{IFS}}pwned).git#{commit}' --subdir 'a b' \
              --digest sha256:{}",
             "0".repeat(64)
         ),
         format!(
-            "constellation template register inside {hub}/templates/service \
+            "constellation template add inside {hub}/templates/service \
              --digest sha256:{}",
             "0".repeat(64)
         ),
@@ -1347,7 +1398,7 @@ fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
     }
     let offered: Vec<&&str> = commands
         .iter()
-        .filter(|command| command.contains("git clone") || command.contains("template register"))
+        .filter(|command| command.contains("git clone") || command.contains("template add"))
         .collect();
     assert_eq!(
         offered.len(),
@@ -1454,13 +1505,7 @@ fn remove_forgets_the_records_and_register_restores_the_id() {
     assert!(!read(&world.path("workshop/constellation.toml")).contains("toolkit"));
     let path = world.path("workshop/codebases/toolkit");
     assert!(path.join("constellation.toml").exists());
-    let back = world.ok(&[
-        "node",
-        "register",
-        path.to_str().unwrap(),
-        "--hub",
-        "workshop",
-    ]);
+    let back = world.ok(&["node", "add", path.to_str().unwrap(), "--hub", "workshop"]);
     assert_eq!(back["id"], node["id"]);
 }
 
@@ -1515,14 +1560,14 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     let url = format!("git+file://{}", bare.display());
     let local = world.ok(&[
         "template",
-        "register",
+        "add",
         "local",
         repo.join("seed").to_str().unwrap(),
         "--kind",
         "hub",
     ]);
     let remote = world.ok(&[
-        "template", "register", "remote", &url, "--subdir", "seed", "--kind", "hub",
+        "template", "add", "remote", &url, "--subdir", "seed", "--kind", "hub",
     ]);
     assert_eq!(remote["revision"], revision);
     assert_eq!(remote["digest"], local["digest"]);
@@ -1550,7 +1595,7 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     fs::remove_dir_all(&sibling).unwrap();
     let pin = format!("{url}#{revision}");
     let pinned = world.ok(&[
-        "template", "register", "pinned", &pin, "--subdir", "seed", "--kind", "hub",
+        "template", "add", "pinned", &pin, "--subdir", "seed", "--kind", "hub",
     ]);
     assert_eq!(pinned["digest"], local["digest"]);
     fs::create_dir_all(&sibling).unwrap();
@@ -1570,7 +1615,7 @@ fn bare_git_template_preserves_links_and_checks_the_current_source() {
     assert_eq!(fs::read_dir(staging.join("templates")).unwrap().count(), 0);
     assert_eq!(
         world.fails(&[
-            "template", "register", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
+            "template", "add", "unsafe", &url, "--subdir", "seed", "--kind", "hub"
         ]),
         "template_link_escapes"
     );
@@ -1607,7 +1652,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
             let canonical_first = format!("{source_kind}-{suffix}-canonical-first");
             let canonical = world.ok(&[
                 "template",
-                "register",
+                "add",
                 &canonical_first,
                 source,
                 "--subdir",
@@ -1617,7 +1662,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
             ]);
             let alternate = world.ok(&[
                 "template",
-                "register",
+                "add",
                 &canonical_first,
                 source,
                 "--subdir",
@@ -1635,7 +1680,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
             let alternate_first = format!("{source_kind}-{suffix}-alternate-first");
             let alternate = world.ok(&[
                 "template",
-                "register",
+                "add",
                 &alternate_first,
                 source,
                 "--subdir",
@@ -1646,7 +1691,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
             assert_eq!(alternate["subdir"], "a/b", "normalized new row {subdir}");
             let canonical = world.ok(&[
                 "template",
-                "register",
+                "add",
                 &alternate_first,
                 source,
                 "--subdir",
@@ -1664,7 +1709,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         let mismatch_name = format!("{source_kind}-mismatch");
         world.ok(&[
             "template",
-            "register",
+            "add",
             &mismatch_name,
             source,
             "--subdir",
@@ -1675,7 +1720,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         assert_eq!(
             world.fails(&[
                 "template",
-                "register",
+                "add",
                 &mismatch_name,
                 source,
                 "--subdir",
@@ -1690,7 +1735,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         let legacy_name = format!("{source_kind}-legacy");
         world.ok(&[
             "template",
-            "register",
+            "add",
             &legacy_name,
             source,
             "--subdir",
@@ -1705,7 +1750,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         );
         let legacy_again = world.ok(&[
             "template",
-            "register",
+            "add",
             &legacy_name,
             source,
             "--subdir",
@@ -1723,10 +1768,10 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         );
 
         let root_name = format!("{source_kind}-root");
-        let root = world.ok(&["template", "register", &root_name, source, "--kind", "hub"]);
+        let root = world.ok(&["template", "add", &root_name, source, "--kind", "hub"]);
         assert_eq!(root["subdir"], serde_json::Value::Null);
         let root_dot = world.ok(&[
-            "template", "register", &root_name, source, "--subdir", ".", "--kind", "hub",
+            "template", "add", &root_name, source, "--subdir", ".", "--kind", "hub",
         ]);
         assert_eq!(
             root_dot["result"], "unchanged",
@@ -1752,7 +1797,7 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         for bad in ["../a/b", "a/../b", "/a/b"] {
             assert_eq!(
                 world.fails(&[
-                    "template", "register", "bad", source, "--subdir", bad, "--kind", "hub"
+                    "template", "add", "bad", source, "--subdir", bad, "--kind", "hub"
                 ]),
                 "template_subdir_invalid",
                 "{source} {bad}"
@@ -1774,7 +1819,7 @@ fn a_file_at_the_staging_parent_is_refused_before_anything_is_staged() {
         .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
     let url = format!("git+file://{}", bare.display());
     world.ok(&[
-        "template", "register", "remote", &url, "--subdir", "seed", "--kind", "hub",
+        "template", "add", "remote", &url, "--subdir", "seed", "--kind", "hub",
     ]);
     let staging = world.fx.root().join("staging");
     fs::create_dir_all(&staging).unwrap();
@@ -1940,7 +1985,7 @@ fn a_formation_line_keeps_non_utf8_bytes_in_agents_md() {
 fn git_errors_show_the_exit_code_and_diagnostic_as_text() {
     let world = World::new();
     let url = format!("git+file://{}", world.path("absent.git").display());
-    let out = world.run(&["template", "register", "missing", &url, "--kind", "hub"]);
+    let out = world.run(&["template", "add", "missing", &url, "--kind", "hub"]);
     assert!(!out.status.success());
     let error = String::from_utf8(out.stderr).unwrap();
     assert!(
@@ -2869,7 +2914,7 @@ fn hub_init_rerun_recovers_a_malformed_member_id_from_the_same_registry() {
 fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     let world = World::new();
     let hub_dir = template_dir(&world);
-    world.ok(&["template", "register", "studio", hub_dir.to_str().unwrap()]);
+    world.ok(&["template", "add", "studio", hub_dir.to_str().unwrap()]);
     let node_dir = world.path("templates/node");
     fs::create_dir_all(&node_dir).unwrap();
     fs::write(
@@ -2878,12 +2923,7 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     )
     .unwrap();
     fs::write(node_dir.join("README.md"), "node\n").unwrap();
-    world.ok(&[
-        "template",
-        "register",
-        "studio-node",
-        node_dir.to_str().unwrap(),
-    ]);
+    world.ok(&["template", "add", "studio-node", node_dir.to_str().unwrap()]);
     let legacy_node_dir = world.path("templates/legacy-node");
     fs::create_dir_all(&legacy_node_dir).unwrap();
     fs::write(
@@ -2894,7 +2934,7 @@ fn hub_init_rerun_restores_a_missing_manifest_with_its_members_and_index() {
     fs::write(legacy_node_dir.join("README.md"), "legacy node\n").unwrap();
     world.ok(&[
         "template",
-        "register",
+        "add",
         "legacy-node",
         legacy_node_dir.to_str().unwrap(),
     ]);
@@ -2997,7 +3037,7 @@ fn missing_hub_manifest_uses_refreshed_own_template_but_keeps_origin_pin() {
     let world = World::new();
     let dir = template_dir(&world);
     let source = dir.to_str().unwrap();
-    let original = world.ok(&["template", "register", "studio", source]);
+    let original = world.ok(&["template", "add", "studio", source]);
     world.ok(&[
         "hub",
         "init",
@@ -3007,7 +3047,7 @@ fn missing_hub_manifest_uses_refreshed_own_template_but_keeps_origin_pin() {
         "--without-orbit",
     ]);
     fs::write(dir.join("new-file.txt"), "from refreshed snapshot\n").unwrap();
-    let refreshed = world.ok(&["template", "register", "studio", source, "--refresh"]);
+    let refreshed = world.ok(&["template", "add", "studio", source, "--refresh"]);
     assert_ne!(original["digest"], refreshed["digest"]);
     let path = world.path("gallery/constellation.toml");
     fs::remove_file(&path).unwrap();
@@ -3053,7 +3093,7 @@ fn missing_hub_manifest_uses_refreshed_own_template_but_keeps_origin_pin() {
 fn missing_hub_manifest_with_removed_own_template_is_not_written() {
     let world = World::new();
     let dir = template_dir(&world);
-    world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
     world.ok(&[
         "hub",
         "init",
@@ -3218,13 +3258,13 @@ fn template_subdir_physical_containment() {
     for subdir in ["escape/seed", "final-link", "final-link/."] {
         assert_eq!(
             world.fails(&[
-                "template", "register", "bad", source, "--subdir", subdir, "--kind", "hub"
+                "template", "add", "bad", source, "--subdir", subdir, "--kind", "hub"
             ]),
             "template_subdir_invalid"
         );
     }
     world.ok(&[
-        "template", "register", "good", source, "--subdir", "safe", "--kind", "hub",
+        "template", "add", "good", source, "--subdir", "safe", "--kind", "hub",
     ]);
     fs::rename(base.join("safe"), base.join("old-safe")).unwrap();
     std::os::unix::fs::symlink(&outside, base.join("safe")).unwrap();
@@ -3233,7 +3273,7 @@ fn template_subdir_physical_containment() {
         assert!(!value.to_string().contains("outside"));
     }
     let again = world.ok(&[
-        "template", "register", "good", source, "--subdir", "safe", "--kind", "hub",
+        "template", "add", "good", source, "--subdir", "safe", "--kind", "hub",
     ]);
     assert!(again["source_changed"].is_null());
 }
@@ -3292,14 +3332,11 @@ fn hub_template_physical_containment() {
     }
     let value = world.ok(&["status"]);
     let commands = value["next"].to_string();
-    assert!(!commands.contains("template register escaped"), "{value}");
-    assert!(!commands.contains("template register nested"), "{value}");
-    assert!(!commands.contains("template register final"), "{value}");
-    assert!(
-        !commands.contains("template register file-parent"),
-        "{value}"
-    );
-    assert!(commands.contains("template register safe"), "{value}");
+    assert!(!commands.contains("template add escaped"), "{value}");
+    assert!(!commands.contains("template add nested"), "{value}");
+    assert!(!commands.contains("template add final"), "{value}");
+    assert!(!commands.contains("template add file-parent"), "{value}");
+    assert!(commands.contains("template add safe"), "{value}");
     let workshop = value["hubs"]
         .as_array()
         .unwrap()
@@ -3342,7 +3379,7 @@ fn credential_urls_are_refused_before_template_fetch() {
         "git+ssh://git:secret@example.com/repo",
     ] {
         assert_eq!(
-            world.fails(&["template", "register", "unsafe", url, "--kind", "node"]),
+            world.fails(&["template", "add", "unsafe", url, "--kind", "node"]),
             "template_source_invalid"
         );
     }
@@ -3362,7 +3399,7 @@ fn legacy_template_credentials_refuse_init_before_effects() {
             .unwrap();
             world.ok(&["hub", "init", "parent", "--without-orbit"]);
         }
-        world.ok(&["template", "register", "studio", dir.to_str().unwrap()]);
+        world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
         support::execute(
             &world.fx.root(),
             "UPDATE template SET source = 'git+https://user:secret@example.com/repo' WHERE name = 'studio'",
@@ -3448,14 +3485,14 @@ fn discovered_origins_do_not_persist_credentials() {
             )],
         );
         world.fx.git(&hub, &["remote", "add", "origin", origin]);
-        let report = world.ok(&["hub", "register", hub.to_str().unwrap(), "--without-orbit"]);
+        let report = world.ok(&["hub", "add", hub.to_str().unwrap(), "--without-orbit"]);
         assert!(!report.to_string().contains("secret"));
         let node = world.path("node");
         world.fx.repository(&node, &[]);
         world.fx.git(&node, &["remote", "add", "origin", origin]);
         world.ok(&[
             "node",
-            "register",
+            "add",
             node.to_str().unwrap(),
             "--hub",
             "hub",
@@ -3491,7 +3528,7 @@ fn explicit_remote_credentials_are_refused() {
             vec!["node", "init", "other", "--hub", "hub", "--remote", remote],
             vec![
                 "hub",
-                "register",
+                "add",
                 repo.to_str().unwrap(),
                 "--remote",
                 remote,
@@ -3499,7 +3536,7 @@ fn explicit_remote_credentials_are_refused() {
             ],
             vec![
                 "node",
-                "register",
+                "add",
                 repo.to_str().unwrap(),
                 "--hub",
                 "hub",
@@ -3512,8 +3549,7 @@ fn explicit_remote_credentials_are_refused() {
         ] {
             let error = world.fails(&args);
             assert!(
-                error == "remote_credentials"
-                    || (args.contains(&"register") && error == "usage_error"),
+                error == "remote_credentials" || (args.contains(&"add") && error == "usage_error"),
                 "{args:?}: {error}"
             );
         }
@@ -3742,7 +3778,7 @@ fn hub_as_node_update_path_only_creates_manifest_and_dry_run_is_read_only() {
     let child_path = world.path("child");
     world.ok(&[
         "node",
-        "register",
+        "add",
         child_path.to_str().unwrap(),
         "--hub",
         "parent",
@@ -3820,7 +3856,7 @@ fn hub_as_node_update_branch_only_with_missing_checkout_updates_parent_and_regis
     let checkout = world.path("child");
     world.ok(&[
         "node",
-        "register",
+        "add",
         checkout.to_str().unwrap(),
         "--hub",
         "parent",
@@ -4013,7 +4049,7 @@ fn hub_and_node_path_only_update_refuses_foreign_manifest_at_destination() {
     let child_dir = world.path("child");
     world.ok(&[
         "node",
-        "register",
+        "add",
         child_dir.to_str().unwrap(),
         "--hub",
         "parent",
@@ -4236,7 +4272,7 @@ fn node_remove_of_a_nested_hub_drops_membership_and_keeps_the_hub() {
     let child_path = world.path("child");
     world.ok(&[
         "node",
-        "register",
+        "add",
         child_path.to_str().unwrap(),
         "--hub",
         "parent",
@@ -4286,14 +4322,14 @@ fn node_remove_of_a_nested_hub_drops_membership_and_keeps_the_hub() {
 }
 
 #[test]
-fn node_register_reports_registry_when_both_manifests_are_missing() {
+fn node_add_reports_registry_when_both_manifests_are_missing() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop", "--without-orbit"]);
     let adopted = world.path("workshop/codebases/adopted");
     fs::create_dir_all(&adopted).unwrap();
     let first = world.ok(&[
         "node",
-        "register",
+        "add",
         adopted.to_str().unwrap(),
         "--hub",
         "workshop",
@@ -4312,7 +4348,7 @@ fn node_register_reports_registry_when_both_manifests_are_missing() {
     fs::remove_file(&hub_manifest).unwrap();
     let rebuilt = world.ok(&[
         "node",
-        "register",
+        "add",
         adopted.to_str().unwrap(),
         "--hub",
         "workshop",
@@ -4332,7 +4368,7 @@ fn node_register_reports_registry_when_both_manifests_are_missing() {
     fs::remove_file(&own_manifest).unwrap();
     let from_hub = world.ok(&[
         "node",
-        "register",
+        "add",
         adopted.to_str().unwrap(),
         "--hub",
         "workshop",
@@ -4351,7 +4387,7 @@ fn node_register_reports_registry_when_both_manifests_are_missing() {
     fs::remove_file(&hub_manifest).unwrap();
     let from_own = world.ok(&[
         "node",
-        "register",
+        "add",
         adopted.to_str().unwrap(),
         "--hub",
         "workshop",
@@ -4367,7 +4403,7 @@ fn node_register_reports_registry_when_both_manifests_are_missing() {
 }
 
 #[test]
-fn node_register_without_hub_takes_the_hub_of_this_directory_before_the_paths() {
+fn node_add_without_hub_takes_the_hub_of_this_directory_before_the_paths() {
     let world = World::new();
     world.ok(&["hub", "init", "alpha", "--without-orbit"]);
     world.ok(&["hub", "init", "beta", "--without-orbit"]);
@@ -4381,7 +4417,7 @@ fn node_register_without_hub_takes_the_hub_of_this_directory_before_the_paths() 
         &[
             "--json",
             "node",
-            "register",
+            "add",
             inside_beta.to_str().unwrap(),
             "--without-orbit",
         ],
@@ -4415,7 +4451,7 @@ fn node_register_without_hub_takes_the_hub_of_this_directory_before_the_paths() 
     fs::create_dir_all(&second_in_beta).unwrap();
     let from_outside = world.ok(&[
         "node",
-        "register",
+        "add",
         second_in_beta.to_str().unwrap(),
         "--without-orbit",
     ]);

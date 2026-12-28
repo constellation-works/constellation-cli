@@ -82,20 +82,20 @@ impl Command {
             Self::Update(request) if request.dry_run => None,
             Self::Remove { dry_run: true, .. } => None,
             Self::Init(_) => Some(AuditMeta::new("hub init")),
-            Self::Register(_) => Some(AuditMeta::new("hub register")),
+            Self::Register(_) => Some(AuditMeta::new("hub add")),
             Self::Update(_) => Some(AuditMeta::new("hub update")),
             Self::Remove { .. } => Some(AuditMeta::new("hub remove")),
         }
     }
 }
 
-/// What `init` or `register` was asked, for a Hub or a node.
+/// What `init` or `add` was asked, for a Hub or a node.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetupRequest {
-    /// The workspace's name: required by `init`; `register` reads it from
+    /// The workspace's name: required by `init`; `add` reads it from
     /// the workspace's manifest or its directory when not given.
     pub name: Option<WorkspaceName>,
-    /// `init`: where to make it. `register`: the directory to adopt.
+    /// `init`: where to make it. `add`: the directory to adopt.
     pub path: Option<String>,
     /// A node's Hub, by name or id.
     pub hub: Option<String>,
@@ -115,7 +115,7 @@ pub struct SetupRequest {
     pub tools: Vec<Tool>,
     /// A node's dependencies, by name or id.
     pub dependencies: Vec<String>,
-    /// `register`: give a copied directory an id of its own.
+    /// `add`: give a copied directory an id of its own.
     pub new_id: bool,
     /// Identify it now and bind Orbit later.
     pub without_orbit: bool,
@@ -185,7 +185,7 @@ impl Role {
 pub enum How {
     /// Made by `init` from a template.
     Init,
-    /// Adopted by `register`.
+    /// Adopted by `add`.
     Register,
 }
 
@@ -200,10 +200,10 @@ impl How {
     }
 }
 
-/// What `init` or `register` produced.
+/// What `init` or `add` produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// What `init` or `register` did or would do.
+    /// What `init` or `add` did or would do.
     Set(Box<SetupReport>),
     /// Every Hub.
     Listed(Listing<Vec<HubInfo>>),
@@ -374,7 +374,7 @@ pub struct FileReport {
     pub change: FileChange,
 }
 
-/// One node a Hub's manifest lists, as `hub register` found it.
+/// One node a Hub's manifest lists, as `hub add` found it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeFound {
     /// Its name in the manifest.
@@ -389,7 +389,7 @@ pub struct NodeFound {
     pub detail: Option<String>,
 }
 
-/// What `hub register` did with one node of the manifest.
+/// What `hub add` did with one node of the manifest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeResult {
     /// Recorded now.
@@ -418,7 +418,7 @@ impl NodeResult {
     }
 }
 
-/// What `init` or `register` did.
+/// What `init` or `add` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetupReport {
     /// Hub or node.
@@ -447,7 +447,7 @@ pub struct SetupReport {
     pub state: StepState,
     /// It has an id and a registry row.
     pub identified: bool,
-    /// For `hub register`: the nodes its manifest lists.
+    /// For `hub add`: the nodes its manifest lists.
     pub nodes: Vec<NodeFound>,
     /// What to run next.
     pub next: Vec<Next>,
@@ -635,7 +635,7 @@ pub enum Error {
         /// Hub or node.
         role: &'static str,
     },
-    /// `register` could not tell the workspace's name.
+    /// `add` could not tell the workspace's name.
     #[error("{} is not a usable workspace name; pass --name", path.display())]
     NameUnreadable {
         /// The directory.
@@ -715,7 +715,7 @@ pub enum Error {
     /// `init` was pointed at a directory with content.
     #[error(
         "{} is not empty: a template is never laid over existing content; to \
-         adopt it run `constellation {role} register {}`",
+         adopt it run `constellation {role} add {}`",
         path.display(), path.display()
     )]
     TargetNotEmpty {
@@ -724,7 +724,7 @@ pub enum Error {
         /// Hub or node.
         role: &'static str,
     },
-    /// `register` was pointed at something that is not a directory.
+    /// `add` was pointed at something that is not a directory.
     #[error("{} is not a directory", path.display())]
     PathMissing {
         /// The path.

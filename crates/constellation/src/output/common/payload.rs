@@ -106,7 +106,7 @@ pub(crate) enum Payload {
     PluginUninstall(PluginUninstallPayload),
     /// Every plugin installed.
     PluginList(PluginListPayload),
-    /// What `hub` or `node` `init` or `register` did.
+    /// What `hub` or `node` `init` or `add` did.
     Setup(SetupPayload),
     /// Every Hub.
     Hubs(Vec<HubRowPayload>),
@@ -122,7 +122,7 @@ pub(crate) enum Payload {
     Templates(Vec<TemplateRowPayload>),
     /// One template in full.
     Template(TemplateDetailPayload),
-    /// What `template register` did.
+    /// What `template add` did.
     TemplateRegister(TemplateRegisterPayload),
     /// What `template remove` did.
     TemplateRemove(TemplateRemovePayload),
@@ -214,7 +214,7 @@ pub(crate) enum Json<'a> {
     PluginUninstall(&'a PluginUninstallPayload),
     /// The `plugin list` report.
     PluginList(&'a PluginListPayload),
-    /// The `init` or `register` report of a Hub or node.
+    /// The `init` or `add` report of a Hub or node.
     Setup(&'a SetupPayload),
     /// The Hub list, under `hubs`.
     Hubs {
@@ -239,7 +239,7 @@ pub(crate) enum Json<'a> {
     },
     /// One template.
     Template(&'a TemplateDetailPayload),
-    /// The `template register` report.
+    /// The `template add` report.
     TemplateRegister(&'a TemplateRegisterPayload),
     /// The `template remove` report.
     TemplateRemove(&'a TemplateRemovePayload),

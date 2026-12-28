@@ -19,7 +19,7 @@ pub(super) const NODE_EXAMPLES: &str = "\
 Examples:
   constellation node init toolkit --hub workshop
   constellation node init lantern --hub workshop --dependency toolkit
-  constellation node register ~/workshop/codebases/toolkit --hub workshop
+  constellation node add ~/workshop/codebases/toolkit --hub workshop
   constellation node list --hub workshop
   constellation node show lantern";
 
@@ -34,11 +34,11 @@ adds it to the Hub's manifest and INDEX.md, and binds Orbit. Nothing is
 committed. The config is config.toml in the home directory, its [defaults]
 table.";
 
-const REGISTER_EXAMPLES: &str = "\
+const ADD_EXAMPLES: &str = "\
 Examples:
-  constellation node register ~/workshop/codebases/toolkit --hub workshop
-  constellation node register ~/fieldnotes --hub workshop --dry-run
-  constellation node register ~/fieldnotes --hub workshop
+  constellation node add ~/workshop/codebases/toolkit --hub workshop
+  constellation node add ~/fieldnotes --hub workshop --dry-run
+  constellation node add ~/fieldnotes --hub workshop
 
 Writes the node's manifest, constellation.toml, creating it when missing and
 rewriting it when the adopted values differ. It adds the node to its
@@ -80,8 +80,8 @@ pub(crate) enum NodeCommand {
     #[command(after_help = INIT_EXAMPLES)]
     Init(Box<NodeInitArgs>),
     /// Adopt an existing repository as a node of a Hub
-    #[command(after_help = REGISTER_EXAMPLES)]
-    Register(Box<NodeRegisterArgs>),
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(Box<NodeAddArgs>),
     /// List the nodes
     #[command(after_help = LIST_EXAMPLES)]
     List(NodeListArgs),
@@ -185,11 +185,11 @@ impl From<NodeInitArgs> for node::Command {
     }
 }
 
-/// Arguments to `node register`, and the `node_register` tool's input.
+/// Arguments to `node add`, and the `node_add` tool's input.
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
-pub(crate) struct NodeRegisterArgs {
+pub(crate) struct NodeAddArgs {
     /// The repository to adopt
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
@@ -243,8 +243,8 @@ pub(crate) struct NodeRegisterArgs {
     pub(crate) dry_run: bool,
 }
 
-impl From<NodeRegisterArgs> for node::Command {
-    fn from(args: NodeRegisterArgs) -> Self {
+impl From<NodeAddArgs> for node::Command {
+    fn from(args: NodeAddArgs) -> Self {
         Self::Register(Box::new(SetupRequest {
             name: args.name,
             hub: args.hub,
@@ -416,7 +416,7 @@ pub(super) fn run<R>(
 ) -> (R, Option<AuditWarning>) {
     let command = match command {
         NodeCommand::Init(args) => node::Command::from(*args),
-        NodeCommand::Register(args) => node::Command::from(*args),
+        NodeCommand::Add(args) => node::Command::from(*args),
         NodeCommand::List(args) => node::Command::from(args),
         NodeCommand::Show(args) => node::Command::from(args),
         NodeCommand::Update(args) => node::Command::from(*args),

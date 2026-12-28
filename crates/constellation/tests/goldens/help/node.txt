@@ -3,13 +3,13 @@ Make, adopt and inspect nodes: workspaces in a Hub
 Usage: constellation node [OPTIONS] <COMMAND>
 
 Commands:
-  init      Make a new node in a Hub from a template, or finish one
-  register  Adopt an existing repository as a node of a Hub
-  list      List the nodes
-  show      Show one node, what it needs, what needs it and its checks
-  update    Change a node's fields, add dependencies or tools, or move it
-  remove    Take a node out of the registry and its Hub; its files stay
-  help      Print this message or the help of the given subcommand(s)
+  init    Make a new node in a Hub from a template, or finish one
+  add     Adopt an existing repository as a node of a Hub
+  list    List the nodes
+  show    Show one node, what it needs, what needs it and its checks
+  update  Change a node's fields, add dependencies or tools, or move it
+  remove  Take a node out of the registry and its Hub; its files stay
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help
@@ -23,6 +23,6 @@ Global options:
 Examples:
   constellation node init toolkit --hub workshop
   constellation node init lantern --hub workshop --dependency toolkit
-  constellation node register ~/workshop/codebases/toolkit --hub workshop
+  constellation node add ~/workshop/codebases/toolkit --hub workshop
   constellation node list --hub workshop
   constellation node show lantern

@@ -8,7 +8,7 @@ use crate::output::{self, Output, Payload};
 pub(super) fn render(probe: Probe, format: Option<Format>, payload: Payload) -> String {
     let terminal = Terminal::decide(&Env::from_vars::<_, &str, &str>([]), APP, probe, format);
     let mut sink = Sink::new(terminal, Vec::new(), Vec::new());
-    let _ = output::finish(&mut sink, Ok(Output::new(payload)));
+    let _ = output::finish(&mut sink, Ok(Output::new(payload)), None);
     let (out, _err) = sink.into_parts();
     String::from_utf8(out).unwrap()
 }

@@ -18,6 +18,7 @@ The `constellation` CLI keeps a home directory (`~/.constellation` unless `--roo
 
 ## Rules
 
+- Use `hub add` or `node add` for an existing directory and `template add` for a template source. Use `init` to create a workspace. The MCP tools are `hub_add`, `node_add` and `template_add`. Migrate old `register` calls with the same arguments during the one-release warning period.
 - Never run a command from `next` that writes into a provider's settings or a project (`scribe init`, `formation init`, `canon setup`, `orbit workspace init --mcp`) without the user's yes for that command.
 - Never choose Orbit's task prefix for the user: `orbit init --task-prefix` is permanent. Ask, and say it cannot be changed.
 - `constellation tool uninstall <tool> --confirm` deletes files, and `constellation tool upgrade --all --confirm` replaces binaries: run either only when the user asked for it. Run the `--dry-run` form first and show its result.

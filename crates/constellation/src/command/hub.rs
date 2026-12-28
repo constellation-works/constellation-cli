@@ -17,7 +17,7 @@ use crate::output::{HubRowPayload, Output, Payload};
 pub(super) const HUB_EXAMPLES: &str = "\
 Examples:
   constellation hub init workshop
-  constellation hub register ~/workshop
+  constellation hub add ~/workshop
   constellation hub list
   constellation hub show workshop
   constellation hub update workshop --description \"Tools and their docs\"";
@@ -35,10 +35,10 @@ a Hub that stopped part-way.
 
 The config is config.toml in the home directory, its [defaults] table.";
 
-const REGISTER_EXAMPLES: &str = "\
+const ADD_EXAMPLES: &str = "\
 Examples:
-  constellation hub register ~/fieldnotes --dry-run
-  constellation hub register ~/workshop
+  constellation hub add ~/fieldnotes --dry-run
+  constellation hub add ~/workshop
 
 Writes the manifest, constellation.toml, creating it when missing and
 rewriting it when the adopted values differ, and adopts Orbit's workspace at the path.
@@ -46,7 +46,7 @@ The managed INDEX.md block is synchronized when the file carries the
 markers; a missing INDEX.md is left alone. A listed node is registered
 automatically only when its path resolves inside the Hub to an existing
 directory on this machine.
-For a node with no path, run: constellation node register <path> --hub <hub>.
+For a node with no path, run: constellation node add <path> --hub <hub>.
 A copied directory takes --new-id.";
 
 const LIST_EXAMPLES: &str = "\
@@ -71,7 +71,7 @@ Examples:
   constellation hub remove sandbox --confirm
 
 Forgets the registry rows; files, constellation.toml and Orbit's workspace
-stay, so hub register restores the same id.";
+stay, so hub add restores the same id.";
 
 /// Verbs on the `hub` noun.
 #[derive(Debug, Subcommand)]
@@ -80,8 +80,8 @@ pub(crate) enum HubCommand {
     #[command(after_help = INIT_EXAMPLES)]
     Init(Box<HubInitArgs>),
     /// Adopt an existing directory as a Hub
-    #[command(after_help = REGISTER_EXAMPLES)]
-    Register(Box<HubRegisterArgs>),
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(Box<HubAddArgs>),
     /// List the Hubs
     #[command(after_help = LIST_EXAMPLES)]
     List(HubListArgs),
@@ -180,11 +180,11 @@ impl From<HubInitArgs> for hub::Command {
     }
 }
 
-/// Arguments to `hub register`, and the `hub_register` tool's input.
+/// Arguments to `hub add`, and the `hub_add` tool's input.
 #[derive(Debug, Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(crate = "cw_mcp::schemars")]
-pub(crate) struct HubRegisterArgs {
+pub(crate) struct HubAddArgs {
     /// The directory to adopt
     #[arg(value_name = "PATH")]
     pub(crate) path: String,
@@ -234,8 +234,8 @@ pub(crate) struct HubRegisterArgs {
     pub(crate) dry_run: bool,
 }
 
-impl From<HubRegisterArgs> for hub::Command {
-    fn from(args: HubRegisterArgs) -> Self {
+impl From<HubAddArgs> for hub::Command {
+    fn from(args: HubAddArgs) -> Self {
         Self::Register(Box::new(SetupRequest {
             name: args.name,
             path: Some(args.path),
@@ -404,7 +404,7 @@ pub(super) fn run<R>(
 ) -> (R, Option<AuditWarning>) {
     let command = match command {
         HubCommand::Init(args) => hub::Command::from(*args),
-        HubCommand::Register(args) => hub::Command::from(*args),
+        HubCommand::Add(args) => hub::Command::from(*args),
         HubCommand::List(args) => hub::Command::from(args),
         HubCommand::Show(args) => hub::Command::from(args),
         HubCommand::Update(args) => hub::Command::from(*args),

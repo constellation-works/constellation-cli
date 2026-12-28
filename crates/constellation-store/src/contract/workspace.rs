@@ -82,7 +82,7 @@ pub struct BadSlug {
 pub enum WorkspaceOrigin {
     /// `init` created it from a template.
     Init,
-    /// `register` adopted a directory that existed.
+    /// `add` adopted an existing directory. Stored as `register`.
     Register,
 }
 

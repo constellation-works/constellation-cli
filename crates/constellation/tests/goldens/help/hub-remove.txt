@@ -21,4 +21,4 @@ Examples:
   constellation hub remove sandbox --confirm
 
 Forgets the registry rows; files, constellation.toml and Orbit's workspace
-stay, so hub register restores the same id.
+stay, so hub add restores the same id.

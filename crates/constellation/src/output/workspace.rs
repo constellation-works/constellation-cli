@@ -1,5 +1,5 @@
 //! The `hub` and `node` payloads and their human views: the setup report
-//! of `init` and `register`, the lists, one workspace in detail, and the
+//! of `init` and `add`, the lists, one workspace in detail, and the
 //! reports of `update` and `remove`. Hubs and nodes share one shape.
 
 use constellation_core::app::hub::{
@@ -32,7 +32,7 @@ impl From<&TemplatePin> for PinPayload {
     }
 }
 
-/// One step of `init` or `register`.
+/// One step of `init` or `add`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct StepPayload {
     /// `check`, `reserve`, `create`, `identify`, `orbit`, `tools` or `ready`.
@@ -72,7 +72,7 @@ impl From<&FileReport> for FilePayload {
     }
 }
 
-/// One node a Hub's manifest lists, as `hub register` found it.
+/// One node a Hub's manifest lists, as `hub add` found it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct NodeFoundPayload {
     /// Its name.
@@ -99,12 +99,12 @@ impl From<&NodeFound> for NodeFoundPayload {
     }
 }
 
-/// What `init` or `register` did, for a Hub or a node.
+/// What `init` or `add` did, for a Hub or a node.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct SetupPayload {
     /// `hub` or `node`.
     pub(crate) role: &'static str,
-    /// `init` or `register`.
+    /// `init` or, for an `add` operation, the original wire value `register`.
     pub(crate) action: &'static str,
     /// The Constellation id.
     pub(crate) id: String,
@@ -130,7 +130,7 @@ pub(crate) struct SetupPayload {
     pub(crate) steps: Vec<StepPayload>,
     /// The files written, kept or planned.
     pub(crate) files: Vec<FilePayload>,
-    /// For `hub register`: the nodes its manifest lists.
+    /// For `hub add`: the nodes its manifest lists.
     pub(crate) nodes: Vec<NodeFoundPayload>,
     /// What to run next.
     pub(crate) next: Vec<NextPayload>,
@@ -516,7 +516,7 @@ fn file_counts(files: &[FilePayload]) -> String {
         .join(", ")
 }
 
-/// `init` or `register`: the summary lines, the steps, the files and the
+/// `init` or `add`: the summary lines, the steps, the files and the
 /// next steps.
 pub(super) fn setup_text(setup: &SetupPayload) -> String {
     let mut rows = vec![

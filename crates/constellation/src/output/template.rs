@@ -158,7 +158,7 @@ impl From<&TemplateDetail> for TemplateDetailPayload {
     }
 }
 
-/// What `template register` did.
+/// What `template add` did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct TemplateRegisterPayload {
     /// The name.
@@ -389,7 +389,7 @@ pub(super) fn detail_text(detail: &TemplateDetailPayload) -> String {
     text
 }
 
-/// `template register`'s report.
+/// `template add`'s report.
 pub(super) fn register_text(report: &TemplateRegisterPayload) -> String {
     let mut rows = Vec::new();
     if let Some(revision) = &report.revision {
