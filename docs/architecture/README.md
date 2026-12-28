@@ -51,8 +51,12 @@ One command line, from the arguments to the bytes on stdout:
 `constellation_core::start` builds the runtime, `run` matches the `mcp`
 invocation and returns through `mcp::serve` — the kit's `cw-mcp` server on
 stdin and stdout — before `command::run`. Serving is per-call dispatch from
-there: each tool wraps its input in the CLI `Command` and calls the same
-handler as the command line, so it reaches the same `exec`.
+there: each tool except `completions` wraps its input in the CLI
+`Command` (through `mcp::call`) and calls the same handler as the
+command line, so it reaches the same `exec`. The `completions` tool
+instead runs a direct closure in `tools()` that calls
+`output::completion_scripts` with the root command, bypassing
+`mcp::call`, the handler and `exec`.
 
 The callable inventory is the leaf commands — every command with no
 subcommands — named by their path joined with `_` (for example,
@@ -82,13 +86,17 @@ Two invocations leave the step 4–6 path, at different points.
 
 `mcp` leaves after step 3, as above: the server starts from the composed
 runtime and returns through `mcp::serve` without `command::run` for the
-`mcp` invocation itself; only later tool calls enter the handler.
+`mcp` invocation itself; only later tool calls except `completions`
+enter the handler (through `mcp::call`), while `completions` dispatches
+directly to `output::completion_scripts` (below).
 
 `completions` leaves before step 3. On the command line, `run` prints the
 script after parsing: it never builds the runtime, a `Command`, or a
 `cw_app::exec` call, and prints the raw script even with `--json`.
 
 The MCP `completions` tool likewise takes its own `shell` input and
-generates the scripts directly, without the handler, `command::run`, or
-`cw_app::exec`. Its result is an object with a `script` field, while the
-command line prints the raw script even with `--json`.
+dispatches through its direct closure in `tools()` in `mcp/mod.rs`,
+which calls `output::completion_scripts` with the root command directly,
+without `mcp::call`, the handler, `command::run`, or `cw_app::exec`. Its
+result is an object with a `script` field, while the command line prints
+the raw script even with `--json`.
