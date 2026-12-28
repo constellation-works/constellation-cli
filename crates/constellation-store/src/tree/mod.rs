@@ -268,6 +268,25 @@ pub fn remove_tree(dir: &Path) -> std::result::Result<Change, cw_base::Error> {
     }
 }
 
+/// Rename the fully written directory `staged` to `dest`, which must not
+/// exist, so `dest` is whole or absent: `Created`. Nothing is removed or
+/// replaced; a refused or failed rename leaves `staged` for its owner. The
+/// caller holds the lock that keeps another writer from making `dest`.
+///
+/// # Errors
+///
+/// `path_occupied` when anything is at `dest`; `io_error`.
+pub fn publish_dir(staged: &Path, dest: &Path) -> std::result::Result<Change, cw_base::Error> {
+    match inspect(dest)? {
+        Entry::Missing => {}
+        found @ (Entry::File { .. } | Entry::Dir | Entry::Link { .. } | Entry::Other) => {
+            return Err(occupied(dest, &found).into());
+        }
+    }
+    fs::rename(staged, dest).map_err(|source| io_error("rename", dest, source))?;
+    Ok(Change::Created)
+}
+
 /// The names in the directory `dir`, sorted; empty when it is missing.
 /// A name that is not UTF-8 is left out.
 ///

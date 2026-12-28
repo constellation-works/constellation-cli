@@ -273,6 +273,47 @@ fn unpack_refuses_bytes_that_are_not_an_archive() {
 }
 
 #[test]
+fn a_staged_directory_is_published_whole_and_never_over_anything() {
+    let temp = temp();
+    let staged = temp.path().join("stage");
+    let file = tree::TreeFile {
+        path: String::from("tool"),
+        bytes: b"binary".to_vec(),
+        executable: true,
+    };
+    tree::materialize(&staged, std::slice::from_ref(&file)).unwrap();
+    fs::write(temp.path().join("unrelated"), "keep").unwrap();
+
+    let taken = temp.path().join("taken");
+    fs::write(&taken, "mine").unwrap();
+    let empty = temp.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let dangling = temp.path().join("dangling");
+    std::os::unix::fs::symlink("nowhere", &dangling).unwrap();
+    for dest in [&taken, &empty, &dangling] {
+        let err = tree::publish_dir(&staged, dest).unwrap_err();
+        assert_eq!(err.code(), "path_occupied", "{dest:?}: {err}");
+        assert_eq!(fs::read(staged.join("tool")).unwrap(), b"binary");
+    }
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "mine");
+    assert_eq!(fs::read_dir(&empty).unwrap().count(), 0);
+    assert_eq!(fs::read_link(&dangling).unwrap(), Path::new("nowhere"));
+
+    let dest = temp.path().join("1.0.0");
+    assert_eq!(tree::publish_dir(&staged, &dest).unwrap(), Change::Created);
+    assert!(!staged.exists());
+    assert_eq!(fs::read(dest.join("tool")).unwrap(), b"binary");
+    for path in [dest.clone(), dest.join("tool")] {
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{path:?}");
+    }
+    assert_eq!(
+        fs::read_to_string(temp.path().join("unrelated")).unwrap(),
+        "keep"
+    );
+}
+
+#[test]
 fn links_are_made_once_swapped_atomically_and_never_replace_a_file() {
     let temp = temp();
     let link = temp.path().join("bin-orbit");

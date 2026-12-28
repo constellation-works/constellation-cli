@@ -356,20 +356,8 @@ fn fetch(
     // An uninstall marker authorizes removing the whole tool directory, which
     // this install is about to write into. Clear it first, so a marker left by
     // a finished uninstall never reaches a tree this install created.
-    let placed = super::clear_uninstall_marker(host, tool).and_then(|()| {
-        match recipe.layout {
-            ReleaseLayout::TarGz => host.tree().unpack(&bytes, dir),
-            ReleaseLayout::Binary => host.tree().materialize(
-                dir,
-                &[TreeFile {
-                    path: tool.name().to_owned(),
-                    bytes,
-                    executable: true,
-                }],
-            ),
-        }
-        .map_err(Error::from)
-    });
+    let placed = super::clear_uninstall_marker(host, tool)
+        .and_then(|()| place(ctx, recipe, bytes, &incoming, dir));
     host.tree().remove_tree(&incoming)?;
     placed?;
 
@@ -408,6 +396,39 @@ fn fetch(
     host.tree()
         .write_file(&dir.join(RECEIPT_FILE), &receipt::render_receipt(&receipt)?)?;
     Ok(key)
+}
+
+/// Put the verified asset in `dir`, which appears only once it is whole.
+/// Unpacking an archive stages its own sibling; a standalone binary is
+/// written under `incoming`, which the caller removes, and then renamed.
+fn place(
+    ctx: &Ctx<'_>,
+    recipe: &Recipe,
+    bytes: Vec<u8>,
+    incoming: &Path,
+    dir: &Path,
+) -> Result<(), Error> {
+    let tree = ctx.state().tree();
+    match recipe.layout {
+        ReleaseLayout::TarGz => {
+            tree.unpack(&bytes, dir)?;
+        }
+        ReleaseLayout::Binary => {
+            let staged = incoming.join("stage");
+            tree.materialize(
+                &staged,
+                &[TreeFile {
+                    path: recipe.tool.name().to_owned(),
+                    bytes,
+                    executable: true,
+                }],
+            )?;
+            #[cfg(feature = "test-support")]
+            ctx.state().checkpoint("publish")?;
+            tree.publish_dir(&staged, dir)?;
+        }
+    }
+    Ok(())
 }
 
 /// Fetch the checksum list, its signature and the asset into `incoming`,

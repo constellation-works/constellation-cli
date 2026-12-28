@@ -5,6 +5,7 @@ use constellation_store::digest::{self, TreeDigest};
 use constellation_store::tree::{Change, Entry, Program, TreeFile, Walk, Walked, WalkedKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::failure;
@@ -29,6 +30,7 @@ enum Node {
 #[derive(Debug, Default)]
 pub struct FakeTree {
     nodes: Mutex<BTreeMap<PathBuf, Node>>,
+    tear_materialize: AtomicBool,
 }
 
 impl FakeTree {
@@ -43,6 +45,12 @@ impl FakeTree {
                 executable,
             },
         );
+    }
+
+    /// Make the next `materialize` fail partway through its first file, as
+    /// a full disk would, leaving what it had written.
+    pub fn tear_next_materialize(&self) {
+        self.tear_materialize.store(true, Ordering::Relaxed);
     }
 
     /// Put a link at `path` to `target`, making its parents.
@@ -286,8 +294,54 @@ impl FileTree for FakeTree {
             make_parents(&mut nodes, dest);
             nodes.insert(dest.to_path_buf(), Node::Dir);
         }
+        let torn = self.tear_materialize.swap(false, Ordering::Relaxed);
         for file in files {
-            self.put_file(&dest.join(&file.path), &file.bytes, file.executable);
+            let path = dest.join(&file.path);
+            if torn {
+                let half = &file.bytes[..file.bytes.len() / 2];
+                self.put_file(&path, half, file.executable);
+                return Err(failure(
+                    cw_base::Kind::Io,
+                    "io_error",
+                    format!("cannot write {}: no space left", path.display()),
+                ));
+            }
+            self.put_file(&path, &file.bytes, file.executable);
+        }
+        Ok(Change::Created)
+    }
+
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        let mut nodes = self.nodes();
+        if nodes.contains_key(dest) {
+            return Err(failure(
+                cw_base::Kind::Refused,
+                "path_occupied",
+                format!("{} holds something; it was left alone", dest.display()),
+            ));
+        }
+        need_parent(&nodes, dest)?;
+        let moved: Vec<PathBuf> = nodes
+            .keys()
+            .filter(|path| path.starts_with(staged))
+            .cloned()
+            .collect();
+        if moved.is_empty() {
+            return Err(failure(
+                cw_base::Kind::Io,
+                "io_error",
+                format!("cannot rename {}: it is missing", staged.display()),
+            ));
+        }
+        for path in moved {
+            if let (Ok(relative), Some(node)) = (path.strip_prefix(staged), nodes.remove(&path)) {
+                let target = if relative.as_os_str().is_empty() {
+                    dest.to_path_buf()
+                } else {
+                    dest.join(relative)
+                };
+                nodes.insert(target, node);
+            }
         }
         Ok(Change::Created)
     }
