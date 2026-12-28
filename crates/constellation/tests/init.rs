@@ -135,6 +135,23 @@ fn init_writes_the_home_and_the_guide_and_a_second_run_is_unchanged() {
 }
 
 #[test]
+fn a_scoped_repeat_without_a_skill_dir_reports_the_link_as_skipped() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let init = ["--root", root_arg, "init", "--json"];
+
+    fx.ok(&init);
+    let again = json(&fx.ok(&init).stdout);
+
+    assert_eq!(result_at(&again, &root.join("registry.db")), "unchanged");
+    assert_eq!(
+        result_at(&again, &root.join("skills/constellation-guide")),
+        "skipped"
+    );
+}
+
+#[test]
 fn a_dry_run_writes_nothing() {
     let fx = Fixture::new();
     let out = fx.ok(&["init", "--dry-run", "--json"]);
