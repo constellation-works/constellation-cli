@@ -25,6 +25,9 @@ use std::path::Path;
 use support::catalog::{ACME_URL, WRONG_DIGEST, entry};
 use support::{CommandDeadline, Fixture};
 
+/// Synthetic saved address with two authority separators.
+const SAVED_ADDRESS: &str = "git+https://user:fixture@secret@example.com/catalog";
+
 /// Manifests that disagree with the catalog entry that lists them: another
 /// or no namespace, an unreadable Orbit range, another platform, and each
 /// kind of permission the entry does not list.
@@ -1475,6 +1478,82 @@ fn agent_calls_is_refused_on_install() {
 #[test]
 fn agent_calls_is_refused_on_upgrade() {
     refused_on_upgrade(LIES[10]);
+}
+
+/// Seed only the registry so the report tests never need a repository.
+fn saved_catalog(url: &str) -> Fixture {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    support::execute(
+        &fx.root(),
+        &format!(
+            "INSERT INTO catalog (name, url, origin, added_at) VALUES ('legacy', '{url}', 'third-party', '2026-01-01T00:00:00Z')"
+        ),
+    );
+    fx
+}
+
+#[test]
+fn saved_catalog_addresses_in_cli_reports() {
+    let ssh = "ssh://git@example.com/catalog";
+    let ordinary = "https://example.com/catalog";
+    for (saved, expected) in [
+        (SAVED_ADDRESS, "git+https://example.com/catalog"),
+        ("ssh://git:secret@example.com/catalog", ssh),
+        (ssh, ssh),
+        (ordinary, ordinary),
+    ] {
+        let fx = saved_catalog(saved);
+        for args in [&["catalog", "list"][..], &["catalog", "show", "legacy"]] {
+            let text = fx.ok(args);
+            let plain = String::from_utf8(text.stdout).unwrap();
+            let report = json(&fx.ok(&[args, &["--json"]].concat()).stdout);
+            let row = match report["catalogs"].as_array() {
+                Some(rows) => rows.iter().find(|row| row["name"] == "legacy").unwrap(),
+                None => &report,
+            };
+            assert_eq!(row["url"], expected);
+            assert!(plain.contains(expected));
+            assert!(!plain.contains("secret"));
+            assert!(!report.to_string().contains("secret"));
+        }
+    }
+}
+
+#[test]
+fn saved_catalog_addresses_in_mcp_reports() {
+    use serde_json::json;
+    let fx = saved_catalog(SAVED_ADDRESS);
+    let home = fx.home();
+    let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
+    let runtime = constellation_core::start(&env, Some(&fx.root())).unwrap();
+    let mut harness =
+        cw_mcp::testing::Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+    harness.initialize("catalog-test").unwrap();
+    for (id, name, arguments) in [
+        (2, "catalog_list", json!({})),
+        (3, "catalog_show", json!({"name":"legacy"})),
+    ] {
+        let reply = harness
+            .request(&json!({
+                "jsonrpc":"2.0", "id":id, "method":"tools/call",
+                "params":{"name":name,"arguments":arguments}
+            }))
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], false);
+        let text = reply.to_string();
+        assert!(!text.contains("secret"));
+        assert!(text.contains("git+https://example.com/catalog"));
+    }
+    harness.close().unwrap().unwrap();
+}
+
+#[test]
+fn saved_catalog_fetch_still_refuses_the_original_address() {
+    let fx = saved_catalog(SAVED_ADDRESS);
+    let out = fx.run(&["catalog", "fetch", "legacy", "--dry-run", "--json"]);
+    assert!(!out.status.success());
+    assert_eq!(json(&out.stderr)["code"], "catalog_url_invalid");
 }
 
 #[test]

@@ -133,6 +133,14 @@ pub struct CatalogStatus {
     pub fetch_command: String,
 }
 
+impl CatalogStatus {
+    /// Format only the outgoing report. Fetch and lookup need the original address.
+    fn into_report(mut self) -> Self {
+        self.url = rule::strip_credentials(&self.url);
+        self
+    }
+}
+
 /// Whether a catalog's data can be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CatalogState {
@@ -453,7 +461,10 @@ impl App for CatalogApp {
             }
             Command::List { listed: false } => {
                 let snapshot = ctx.state().store().read()?;
-                let items = list::list_in(ctx.state(), &snapshot)?;
+                let items = list::list_in(ctx.state(), &snapshot)?
+                    .into_iter()
+                    .map(CatalogStatus::into_report)
+                    .collect();
                 Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::List { listed: true } => {
@@ -463,9 +474,8 @@ impl App for CatalogApp {
                     items, &snapshot,
                 )?))
             }
-            Command::Show { name } => {
-                list::show(ctx.state(), &name).map(|status| Outcome::Shown(Box::new(status)))
-            }
+            Command::Show { name } => list::show(ctx.state(), &name)
+                .map(|status| Outcome::Shown(Box::new(status.into_report()))),
             Command::Fetch { name, dry_run } => {
                 fetch::fetch(ctx, name.as_ref(), dry_run).map(Outcome::Fetched)
             }
