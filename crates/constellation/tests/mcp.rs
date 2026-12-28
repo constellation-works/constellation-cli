@@ -115,6 +115,13 @@ fn kept_paths_in_tool_install_and_upgrade_replies() {
         assert_eq!(row["kept"], json!([incoming]));
         assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep");
     }
+    fx.publish_orbit("0.61.0");
+    let occupied = fx.root().join("tools/orbit/0.61.0");
+    std::fs::create_dir(&occupied).unwrap();
+    let reply = session.call("tool_upgrade", &json!({"tool":"orbit"}));
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert_eq!(reply["structuredContent"]["code"], "path_occupied");
+    assert!(std::fs::read_dir(occupied).unwrap().next().is_none());
     session.close();
 }
 

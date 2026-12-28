@@ -4,6 +4,14 @@ Codes from `tool` commands.
 
 ## Tool installs
 
+Each download uses a private `tools/<tool>/.incoming-<id>/` directory.
+Constellation unpacks Orbit into `<version>.partial` inside that attempt.
+It checks the staged version and writes the receipt before publishing the
+version directory. After success or failure it tries to remove the attempt.
+An interruption or failed cleanup can leave it behind. A later install uses
+a new directory and reports the old one under `kept`. Inspect retained paths
+with the user before moving or removing anything.
+
 | Code | Meaning | Fix |
 |---|---|---|
 | `tool_not_manageable` (legacy: versions before #268 only) | The older CLI did not install the tool yet. No current recipe returns this code: all four tools — Orbit, Canon, Scribe and Formation — are manageable now | On a current CLI, follow the `tool_external` row when only an external install exists. On an older CLI, use the install command the error names, with the user's yes |
@@ -18,6 +26,7 @@ Codes from `tool` commands.
 | `release_unresolved`, `download_failed` | The release could not be found or fetched | Check the network, then re-run; `--version <v>` names a release directly |
 | `platform_unsupported` | No release is built for this machine | Install the tool by its own channel |
 | `archive_unreadable` (Orbit's archive placement only) | The download is not a readable gzip tar archive. Canon, Scribe and Formation publish standalone binaries, which are never unpacked | Nothing was installed and the version in use is unchanged; report it to the tool's maintainers |
-| `archive_refused` (Orbit's archive placement only) | An archive entry would leave its directory or is not a regular file or directory. Constellation (`constellation tool install`/`tool upgrade`) unpacks Orbit's archive into a `<version>.partial` staging sibling of the version directory and publishes the version directory only when every entry is in, so the version directory stays unpublished. The sibling is removed on a best-effort basis: a leftover `<version>.partial` may remain. A later install of the same version tries to remove that leftover only once it reaches unpacking, before staging the new archive; if that removal fails, the install fails with the removal error and the leftover remains | Nothing was installed and any existing active version stays active; report it to the tool's maintainers |
-| `archive_too_large` (Orbit's archive placement only) | The archive unpacks to more than the limit. Constellation (`constellation tool install`/`tool upgrade`) unpacks Orbit's archive into the same `<version>.partial` staging sibling, so the version directory stays unpublished; the sibling is removed on a best-effort basis when unpacking fails, and a leftover one may remain. A later install of the same version tries to remove that leftover only once it reaches unpacking, before staging the new archive; if that removal fails, the install fails with the removal error and the leftover remains | Nothing was installed and any existing active version stays active; report it to the tool's maintainers |
+| `archive_refused` (Orbit's archive placement only) | An entry would leave its directory, has no usable relative name after normalization (including a directory named `.`), or is not a regular file or directory | The version directory stays unpublished and any active version stays active. Report the archive to the tool's maintainers |
+| `archive_too_large` (Orbit's archive placement only) | The archive unpacks to more than the limit | The version directory stays unpublished and any active version stays active. Report the archive to the tool's maintainers |
+| `path_occupied` (`tool install` or `tool upgrade`) | A path is occupied or its contents cannot be verified against the receipt | Inspect the named path. If it blocks the version destination, ask the user to move it aside before retrying. An abandoned attempt does not block a new attempt |
 | `receipt_invalid` | No current command reports this code. A `receipt.json` that does not parse makes the install altered, reported as `tool_altered` | Follow the `tool_altered` row: `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |

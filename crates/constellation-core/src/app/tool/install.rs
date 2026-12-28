@@ -342,8 +342,10 @@ fn fetch(
         return Err(Error::Occupied { path: incoming });
     }
     let result = prepare(ctx, recipe, asset, version, &incoming, dir);
-    host.tree().remove_tree(&incoming)?;
-    result
+    let cleanup = host.tree().remove_tree(&incoming);
+    let key = result?;
+    cleanup?;
+    Ok(key)
 }
 
 /// Nothing reaches the final version path until the probe and receipt are complete.
