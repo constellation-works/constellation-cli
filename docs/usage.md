@@ -494,8 +494,8 @@ Records live in a SQLite database, `registry.db`, under the home directory,
 with SQLite's `registry.db-wal` and `registry.db-shm` beside it. A mutating
 command appends a start and outcome to the audit log,
 `audit.jsonl`; `.audit.lock` is its lock file. Every file is `0600` and the
-directory `0700` on Unix. Reading commands (`status`, `tool list` and
-`tool show`, and their MCP tools) create, rebuild and change no file
+directory `0700` on Unix. Reading commands (`status`, `tool list`, `tool show`,
+`init --dry-run` and their MCP tools) create, rebuild and change no file
 (STD-01 R31): not the audit log, not `registry.db-wal` or `registry.db-shm`, and
 not their contents or modification times, in a directory you can write and
 in one you cannot. A write keeps `registry.db-wal` and `registry.db-shm` after it

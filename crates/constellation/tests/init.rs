@@ -159,6 +159,41 @@ fn a_dry_run_writes_nothing() {
     assert!(!present(&fx.root()));
 }
 
+/// A dry run over an initialized home changes no file, with the database's
+/// `-wal` and `-shm` present and after `drop_sidecars` removes them. The
+/// strict read refuses the store lacking them rather than creating them
+/// (STD-01 R31).
+#[test]
+fn a_dry_run_on_an_existing_home_changes_no_file() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let dry_run = ["--root", root_arg, "init", "--dry-run", "--json"];
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+    assert!(present(&root.join("registry.db-wal")));
+    assert!(present(&root.join("registry.db-shm")));
+
+    let before = support::state_of(&root);
+    assert_eq!(json(&fx.ok(&dry_run).stdout)["dry_run"], true);
+    assert_eq!(
+        support::state_of(&root),
+        before,
+        "a dry run changed the home"
+    );
+
+    support::drop_sidecars(&root);
+    let before = support::state_of(&root);
+    let out = fx.run(&dry_run);
+    assert_eq!(out.status.code(), Some(1), "{}", support::text(&out.stderr));
+    assert!(out.stdout.is_empty());
+    assert_eq!(json(&out.stderr)["code"], "store_wal_unavailable");
+    assert_eq!(
+        support::state_of(&root),
+        before,
+        "a dry run created the sidecars"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_home_that_cannot_be_written_fails_with_a_code_and_status_still_reads() {

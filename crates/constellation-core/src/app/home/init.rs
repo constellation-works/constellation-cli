@@ -121,10 +121,15 @@ fn write_completions(
     Ok(steps)
 }
 
-/// The registry, created or migrated to this build's format.
+/// The registry, created or migrated to this build's format. A dry run
+/// observes it through the strict read, which changes no file; only an apply
+/// reads it as a write's own check, which may repair its sidecars.
 fn registry(host: &Host, mode: Mode) -> Result<Step, Error> {
     let store = host.store();
-    let before = store.read_before_write()?.format();
+    let before = match mode {
+        Mode::Plan => store.read()?.format(),
+        Mode::Apply => store.read_before_write()?.format(),
+    };
     let current = constellation_store::current_format();
     let result = match (mode, before) {
         (Mode::Plan, None) => StepResult::Created,
