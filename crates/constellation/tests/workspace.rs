@@ -1593,9 +1593,6 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         .git(&world.work, &["clone", "--bare", "source", "templates.git"]);
     let dir_source = repo.to_str().unwrap();
     let git_url = format!("git+file://{}", bare.display());
-    let base = world.ok(&[
-        "template", "register", "git-base", &git_url, "--subdir", "a/b", "--kind", "hub",
-    ]);
     let spellings = [
         ("dot-slash", "./a/b"),
         ("double-slash", "a//b"),
@@ -1603,54 +1600,152 @@ fn git_template_accepts_the_same_subdir_spellings_as_a_directory() {
         ("trailing-slash", "a/b/"),
         ("trailing-dot", "a/b/."),
     ];
-    for (suffix, subdir) in spellings {
-        let dir_name = format!("dir-{suffix}");
-        let git_name = format!("git-{suffix}");
-        let dir_reg = world.ok(&[
-            "template", "register", &dir_name, dir_source, "--subdir", subdir, "--kind", "hub",
+    let sources = [("dir", dir_source), ("git", git_url.as_str())];
+    let mut git_names = Vec::new();
+    for (source_kind, source) in sources {
+        for (suffix, subdir) in spellings {
+            let canonical_first = format!("{source_kind}-{suffix}-canonical-first");
+            let canonical = world.ok(&[
+                "template",
+                "register",
+                &canonical_first,
+                source,
+                "--subdir",
+                "a/b",
+                "--kind",
+                "hub",
+            ]);
+            let alternate = world.ok(&[
+                "template",
+                "register",
+                &canonical_first,
+                source,
+                "--subdir",
+                subdir,
+                "--kind",
+                "hub",
+            ]);
+            assert_eq!(alternate["result"], "unchanged", "{source_kind} {subdir}");
+            assert_eq!(alternate["subdir"], "a/b", "{source_kind} {subdir}");
+            assert_eq!(
+                alternate["digest"], canonical["digest"],
+                "{source_kind} {subdir}"
+            );
+
+            let alternate_first = format!("{source_kind}-{suffix}-alternate-first");
+            let alternate = world.ok(&[
+                "template",
+                "register",
+                &alternate_first,
+                source,
+                "--subdir",
+                subdir,
+                "--kind",
+                "hub",
+            ]);
+            assert_eq!(alternate["subdir"], "a/b", "normalized new row {subdir}");
+            let canonical = world.ok(&[
+                "template",
+                "register",
+                &alternate_first,
+                source,
+                "--subdir",
+                "a/b",
+                "--kind",
+                "hub",
+            ]);
+            assert_eq!(canonical["result"], "unchanged", "{source_kind} {subdir}");
+            assert_eq!(canonical["subdir"], "a/b", "{source_kind} {subdir}");
+            if source_kind == "git" {
+                git_names.extend([canonical_first, alternate_first]);
+            }
+        }
+
+        let mismatch_name = format!("{source_kind}-mismatch");
+        world.ok(&[
+            "template",
+            "register",
+            &mismatch_name,
+            source,
+            "--subdir",
+            "a/b",
+            "--kind",
+            "hub",
         ]);
-        let git_reg = world.ok(&[
-            "template", "register", &git_name, &git_url, "--subdir", subdir, "--kind", "hub",
-        ]);
-        assert_eq!(dir_reg["digest"], base["digest"], "dir {subdir}");
-        assert_eq!(git_reg["digest"], base["digest"], "git {subdir}");
         assert_eq!(
-            world.ok(&["template", "show", &git_name, "--check-source"])["source_changed"],
-            false,
-            "unchanged check-source for {subdir}"
+            world.fails(&[
+                "template",
+                "register",
+                &mismatch_name,
+                source,
+                "--subdir",
+                "a/c",
+                "--kind",
+                "hub",
+            ]),
+            "template_source_differs",
+            "different {source_kind} subdirectory"
         );
+
+        let legacy_name = format!("{source_kind}-legacy");
+        world.ok(&[
+            "template",
+            "register",
+            &legacy_name,
+            source,
+            "--subdir",
+            "a/b",
+            "--kind",
+            "hub",
+        ]);
+        let legacy_subdir = "a//./b/";
+        support::execute(
+            &world.fx.root(),
+            &format!("UPDATE template SET subdir = '{legacy_subdir}' WHERE name = '{legacy_name}'"),
+        );
+        let legacy_again = world.ok(&[
+            "template",
+            "register",
+            &legacy_name,
+            source,
+            "--subdir",
+            "a/b",
+            "--kind",
+            "hub",
+        ]);
+        assert_eq!(
+            legacy_again["result"], "unchanged",
+            "legacy {source_kind} row"
+        );
+        assert_eq!(
+            legacy_again["subdir"], legacy_subdir,
+            "no legacy row rewrite"
+        );
+
+        let root_name = format!("{source_kind}-root");
+        let root = world.ok(&["template", "register", &root_name, source, "--kind", "hub"]);
+        assert_eq!(root["subdir"], serde_json::Value::Null);
+        let root_dot = world.ok(&[
+            "template", "register", &root_name, source, "--subdir", ".", "--kind", "hub",
+        ]);
+        assert_eq!(
+            root_dot["result"], "unchanged",
+            "root spelling {source_kind}"
+        );
+        assert_eq!(root_dot["subdir"], serde_json::Value::Null);
+        assert_eq!(root_dot["digest"], root["digest"]);
     }
-    let root_base = world.ok(&[
-        "template", "register", "git-root", &git_url, "--kind", "hub",
-    ]);
-    let root_dot = world.ok(&[
-        "template",
-        "register",
-        "git-root-dot",
-        &git_url,
-        "--subdir",
-        ".",
-        "--kind",
-        "hub",
-    ]);
-    assert_eq!(root_dot["digest"], root_base["digest"], "git .");
-    assert_eq!(
-        world.ok(&["template", "show", "git-root-dot", "--check-source"])["source_changed"],
-        false,
-        "unchanged check-source for ."
-    );
     world
         .fx
         .repository(&repo, &[("a/b/README.md", "updated", false)]);
     world
         .fx
         .git(&repo, &["push", bare.to_str().unwrap(), "HEAD:main"]);
-    for (suffix, subdir) in spellings {
-        let git_name = format!("git-{suffix}");
+    for git_name in git_names {
         assert_eq!(
             world.ok(&["template", "show", &git_name, "--check-source"])["source_changed"],
             true,
-            "changed check-source for {subdir}"
+            "changed check-source for {git_name}"
         );
     }
     for source in [dir_source, git_url.as_str()] {
