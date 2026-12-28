@@ -157,7 +157,11 @@ constellation completions fish
 ```
 
 `constellation completions <shell>` prints the completion script for
-`constellation`'s commands to stdout. `init` writes `constellation`'s own
+`constellation`'s commands to stdout. The script is always the raw script,
+verbatim, in every output format: `--json` and `--format json` change
+nothing, so loading or redirecting the output works exactly as it does
+without them. (The MCP `completions` tool differs; see
+[MCP server](#mcp-server).) `init` writes `constellation`'s own
 `zsh`, `bash` and `fish` scripts under `~/.constellation/completions/` (or
 `$CONSTELLATION_ROOT/completions/`). Installing or upgrading a managed tool
 (`orbit`, `canon`, `scribe`, `formation`) runs `<tool> completions <shell>`
@@ -196,7 +200,10 @@ notices, warnings and errors go to stderr. A failure is an `error:` line,
 followed by a `hint:` line when there is a known fix. With `--json`, a
 result is one JSON document on one line of stdout, and a failure is one
 object on stderr: `{"error": ..., "code": ..., "hint": ...}`, with `hint`
-`null` when there is none. An ESC or other terminal control character in
+`null` when there is none. `completions` is the exception: it is not a
+structured result, and it prints the raw shell script verbatim in every
+format, `--json` included, so there is no JSON document to parse from it.
+An ESC or other terminal control character in
 stored text is shown as an escape (`\u{1b}`), never sent to the terminal
 raw.
 
@@ -426,7 +433,9 @@ constellation --root <DIR> mcp
 
 Each tool is named after its command, with `_` between the words
 (`status`, `tool_install`), takes the command's arguments as JSON fields, and returns what
-the command prints with `--json`. When a successful call has warnings (an
+the command prints with `--json`. The one different shape is `completions`:
+the command line prints the raw script even with `--json`, while the tool
+returns a JSON object whose `script` field holds that same script. When a successful call has warnings (an
 audit line that could not be written, or unreadable store records skipped on
 a read), the tool result carries them in a `warnings` field. A failure is a
 tool error carrying the same `code` the command line reports. A change made
