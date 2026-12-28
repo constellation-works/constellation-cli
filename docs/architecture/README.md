@@ -2,7 +2,7 @@
 type: architecture
 summary: How one constellation invocation flows end to end through the crates, with a page per crate.
 created_date: 2026-11-25
-updated_date: 2026-12-14
+updated_date: 2026-12-28
 ---
 
 # Architecture overview
@@ -49,4 +49,9 @@ One command line, from the arguments to the bytes on stdout:
 
 `constellation mcp` takes the same path from step 3: each MCP tool's input is
 its command's arguments, and the tool calls the same handler, so it reaches
-the same `exec` and returns what `--json` prints.
+the same `exec` and returns what `--json` prints. The one different shape
+is `completions`: the tool returns an object with a `script` field holding
+the script, while the command line prints the raw script even with
+`--json`. The [constellation](constellation.md) page also names the
+deprecated `hub_register`, `node_register` and `template_register` aliases
+and the `warnings` entry their results add.
