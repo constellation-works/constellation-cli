@@ -8,6 +8,7 @@
 
 use cw_app::{App, AuditMeta, Finished, Origin};
 
+use crate::app::Listing;
 use crate::app::hub::{
     self, How, NodeInfo, RemoveReport, Role, SetupReport, SetupRequest, UpdateReport,
     UpdateRequest, WorkspaceDetail,
@@ -71,7 +72,7 @@ pub enum Outcome {
     /// What `init` or `register` did or would do.
     Set(Box<SetupReport>),
     /// Every node.
-    Listed(crate::app::Listing<Vec<NodeInfo>>),
+    Listed(Listing<Vec<NodeInfo>>),
     /// One node.
     Shown(Box<WorkspaceDetail>),
     /// What `update` did or would do.
@@ -106,9 +107,7 @@ impl App for NodeApp {
             Command::List { hub } => {
                 let snapshot = ctx.state().store().read()?;
                 let items = hub::engine::list_nodes(ctx, hub.as_deref(), &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::Show { node } => hub::engine::show(ctx, Role::Node, &node)
                 .map(|detail| Outcome::Shown(Box::new(detail))),

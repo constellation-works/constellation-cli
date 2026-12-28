@@ -21,6 +21,7 @@ use cw_base::Kind;
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
+use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
 
@@ -99,7 +100,7 @@ pub enum Outcome {
     /// What `register` did or would do.
     Registered(RegisterReport),
     /// Every template.
-    Listed(crate::app::Listing<Vec<TemplateInfo>>),
+    Listed(Listing<Vec<TemplateInfo>>),
     /// One template.
     Shown(Box<TemplateDetail>),
     /// What `remove` did or would do.
@@ -526,9 +527,7 @@ impl App for TemplateApp {
             Command::List { kind } => {
                 let snapshot = ctx.state().store().read()?;
                 let items = report::list(ctx.state(), kind, &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
             Command::Show {
                 name,

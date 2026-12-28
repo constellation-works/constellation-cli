@@ -116,7 +116,9 @@ fn generate_doc_index_leaves_feature_folders_to_the_feature_board() {
 /// An entry document carrying the fields the feature board reads.
 fn entry(stage: Option<&str>) -> String {
     let stage = stage.map_or(String::new(), |stage| format!("stage: {stage}\n"));
-    format!("---\ntitle: Demo — Overview\nowner: claude\n{stage}next: —\n---\n\n# Demo\n")
+    format!(
+        "---\ntitle: Demo — Overview\nid: DS-01\nowner: claude\n{stage}next: —\n---\n\n# Demo\n"
+    )
 }
 
 #[test]

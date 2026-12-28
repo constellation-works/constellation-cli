@@ -43,7 +43,7 @@ impl Orbit {
         host: &Host,
         snapshot: &constellation_store::Snapshot,
     ) -> Result<Self, cw_base::Error> {
-        let root = crate::app::tool::orbit_root(host).map_err(cw_base::Error::from)?;
+        let root = tool::orbit_root(host).map_err(cw_base::Error::from)?;
         let status =
             tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
         let scope = host.machine().scoped().then(|| root.clone()).flatten();
@@ -142,10 +142,7 @@ impl Orbit {
 /// `orbit <args>` for the registry this run selects, as `Orbit::command`
 /// spells it, for a step that holds no `Orbit` (the `Host` suffices).
 pub(super) fn command(host: &Host, args: &str) -> String {
-    let scope = host
-        .machine()
-        .scoped()
-        .then(|| crate::app::tool::scoped_root(host));
+    let scope = host.machine().scoped().then(|| tool::scoped_root(host));
     scoped_command(scope.as_deref(), args)
 }
 

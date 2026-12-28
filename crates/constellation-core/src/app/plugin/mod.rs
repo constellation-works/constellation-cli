@@ -25,7 +25,9 @@ use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::PathBuf;
 
+use crate::app::Listing;
 use crate::app::catalog;
+use crate::app::tool::OrbitRootError;
 use crate::composition::{Ctx, Runtime};
 use crate::host::Host;
 use crate::next::Next;
@@ -113,7 +115,7 @@ pub enum Outcome {
     /// What `uninstall` did or would do.
     Uninstalled(UninstallReport),
     /// Every plugin installed.
-    Listed(crate::app::Listing<ListReport>),
+    Listed(Listing<ListReport>),
 }
 
 /// What `search` found.
@@ -550,16 +552,12 @@ impl Error {
     }
 }
 
-impl From<crate::app::tool::OrbitRootError> for Error {
-    fn from(err: crate::app::tool::OrbitRootError) -> Self {
+impl From<OrbitRootError> for Error {
+    fn from(err: OrbitRootError) -> Self {
         match err {
-            crate::app::tool::OrbitRootError::OutsideScope { root, scope } => {
-                Self::OrbitOutsideScope { root, scope }
-            }
-            crate::app::tool::OrbitRootError::RootLinked { root, scope } => {
-                Self::OrbitRootLinked { root, scope }
-            }
-            crate::app::tool::OrbitRootError::Failed(err) => Self::Failed(err),
+            OrbitRootError::OutsideScope { root, scope } => Self::OrbitOutsideScope { root, scope },
+            OrbitRootError::RootLinked { root, scope } => Self::OrbitRootLinked { root, scope },
+            OrbitRootError::Failed(err) => Self::Failed(err),
         }
     }
 }
@@ -626,9 +624,7 @@ impl App for PluginApp {
             Command::List => {
                 let snapshot = ctx.state().store().read()?;
                 let items = list::list(ctx.state(), &snapshot)?;
-                Ok(Outcome::Listed(crate::app::Listing::from_snapshot(
-                    items, &snapshot,
-                )?))
+                Ok(Outcome::Listed(Listing::from_snapshot(items, &snapshot)?))
             }
         }
     }
