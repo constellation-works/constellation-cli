@@ -1,7 +1,11 @@
 //! Serves commands as MCP tools; imports cli, command, error and output.
 //!
-//! The MCP surface: every command is also a tool, served by the kit's
-//! `cw-mcp` on standard input and output from `constellation mcp`.
+//! The MCP surface: every leaf command (one with no subcommands) is also
+//! a tool, and three deprecated aliases sit beside their `*_add` tools:
+//! `hub_register`, `node_register` and `template_register`. The root, the
+//! grouping nouns, `mcp` itself and the generated `help` have no tool.
+//! The surface is served by the kit's `cw-mcp` on standard input and
+//! output from `constellation mcp`.
 //!
 //! A tool is a second mapping onto the same command, not a second command:
 //! its input is the command's own clap `Args` struct (which also derives
@@ -20,7 +24,7 @@
 //! carried in the tool result's `warnings` field so callers see them whatever
 //! the log level.
 //!
-//! To add a tool for a new command: give its `Args` the same derives as
+//! To add a tool for a new leaf command: give its `Args` the same derives as
 //! `StatusArgs`, and add one line to [`tools`]. A `--root` the server was
 //! started with applies to every call; an `init` call links the guide
 //! skill only where its scope allows, as on the command line.

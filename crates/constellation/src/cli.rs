@@ -57,7 +57,12 @@ Examples:
   constellation mcp
   constellation --root ~/data mcp
 
-Point an MCP client at the command. It serves until its input closes.";
+Point an MCP client at the command. It serves until its input closes.
+Tools are the leaf commands — those with no subcommands — plus the
+deprecated hub_register, node_register and template_register aliases
+for hub_add, node_add and template_add. There is no tool for the root,
+the grouping nouns (hub, node, template, tool, catalog, plugin), mcp
+itself, or the generated help.";
 
 /// Set up and run a Constellation: its home, its tools, its workspaces.
 #[derive(Debug, Parser)]
@@ -135,14 +140,14 @@ pub(crate) enum Parsed {
 #[derive(Debug, Args)]
 pub(crate) struct McpArgs {}
 
-/// What an invocation does: run one command, or serve every command as a
-/// tool.
+/// What an invocation does: run one command, or serve the leaf commands
+/// as tools.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Invocation {
     /// One command.
     #[command(flatten)]
     Run(Command),
-    /// Serve every command as an MCP tool on stdin and stdout
+    /// Serve the leaf commands as MCP tools on stdin and stdout
     #[command(after_help = MCP_EXAMPLES)]
     Mcp(McpArgs),
 }

@@ -272,7 +272,8 @@ fn completions_match_cli_and_reject_invalid_shells() {
     session.close();
 }
 
-/// SHA-256 of scripts generated from parent 3a8497661c521839eda75c83956b2c69fd1bade5.
+/// SHA-256 of the published scripts; update them with any intended
+/// change to the command surface (the scripts embed the help summaries).
 /// The parity test alone cannot detect both surfaces drifting together.
 #[test]
 fn completion_scripts_keep_the_published_order() {
@@ -286,11 +287,11 @@ fn completion_scripts_keep_the_published_order() {
         ),
         (
             "zsh",
-            "70704bd471f7dd3ebd0b3afd6cd4c8e16d0927f9aac534419fa2e939ba6a6b00",
+            "358ab0a60522a8ac4f8a9c0ce70f97db90a5f31ec7ba8e048ce0627b1b108564",
         ),
         (
             "fish",
-            "9fdbad3ad6fcaf8a6c6aab2bee85362cbf6e4342fb90505e4c8b05f862d31ee5",
+            "f6f7fd357676859db217f59cb69227d97a848fbdf27b75a49fc50c3458da90ab",
         ),
     ] {
         let output = fx.ok(&["--json", "completions", shell]);
