@@ -1,4 +1,4 @@
 orbit	absent	-	-	-	constellation tool install orbit --root /nonexistent/data
-canon	absent	-	-	-	npm install --global @orbit-tools/canon
-scribe	absent	-	-	-	npm install --global @orbit-tools/scribe
-formation	absent	-	-	-	npm install --global @orbit-tools/formation
+canon	absent	-	-	-	constellation tool install canon --root /nonexistent/data
+scribe	absent	-	-	-	constellation tool install scribe --root /nonexistent/data
+formation	absent	-	-	-	constellation tool install formation --root /nonexistent/data

@@ -6,10 +6,10 @@ canon      absent  -        -       -
 scribe     absent  -        -       -
 formation  absent  -        -       -
 
-NEXT                                                       WHY
-constellation init --root /nonexistent/data                there is no home directory at /nonexistent/data
-constellation tool install orbit --root /nonexistent/data  orbit is not installed
-export PATH=/nonexistent/data/bin:"$PATH"                  managed tools are linked in /nonexistent/data/bin, which is not on PATH; add this line to your shell profile
-npm install --global @orbit-tools/canon                    canon is not installed, and not yet manageable by this CLI
-npm install --global @orbit-tools/scribe                   scribe is not installed, and not yet manageable by this CLI
-npm install --global @orbit-tools/formation                formation is not installed, and not yet manageable by this CLI
+NEXT                                                           WHY
+constellation init --root /nonexistent/data                    there is no home directory at /nonexistent/data
+constellation tool install orbit --root /nonexistent/data      orbit is not installed
+export PATH=/nonexistent/data/bin:"$PATH"                      managed tools are linked in /nonexistent/data/bin, which is not on PATH; add this line to your shell profile
+constellation tool install canon --root /nonexistent/data      canon is not installed
+constellation tool install scribe --root /nonexistent/data     scribe is not installed
+constellation tool install formation --root /nonexistent/data  formation is not installed

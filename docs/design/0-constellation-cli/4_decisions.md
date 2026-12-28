@@ -2,7 +2,7 @@
 title: "Constellation CLI design choices"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-13
+updated_date: 2026-12-28
 status: Accepted
 feature: constellation-cli
 type: design
@@ -47,6 +47,14 @@ A tool binary, a template and a plugin are each verified against a digest before
 **Principles:** CP-1 over CP-4: refusing an unverified copy costs a step and prevents installing something other than what was inspected. CP-5: a digest is evidence, a moving reference is an expectation.
 
 Cost: Updates are a deliberate act for every kind of content, and snapshots and previous tool versions take disk space.
+
+## Each tool signs its own releases
+
+Orbit, Canon, Scribe and Formation each sign their release checksum list with a separate key. The CLI checks the signature against the requested tool's compiled-in keys and checks the platform asset against that list before it runs anything from the release. Orbit publishes an archive. The other three publish standalone executables. Both formats use the same version check, receipt and link switch.
+
+**Principles.** CP-1 and CP-5 require evidence of who published the file as well as a matching digest. Under CP-3, only the asset name and the way the executable is placed depend on the release format.
+
+**Cost.** Each publisher must sign each release. A new signing key requires a CLI update before users can install releases signed with that key.
 
 ## The CLI owns only what it can prove it installed
 

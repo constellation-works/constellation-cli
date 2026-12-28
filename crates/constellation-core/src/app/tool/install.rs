@@ -10,14 +10,14 @@
 use constellation_store::contract::{Receipt, Tool, ToolInstall, Version};
 use constellation_store::digest;
 use constellation_store::receipt::{self, RECEIPT_FILE};
-use constellation_store::tree::Entry;
+use constellation_store::tree::{Entry, TreeFile};
 use constellation_system::Call;
 use constellation_system::release;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::probe::{self, PROBE_DEADLINE};
-use super::rule::{self, Recipe};
+use super::rule::{self, Recipe, ReleaseLayout};
 use super::{CompletionsResult, Error, InstallReport, InstallResult, ToolStatus};
 use crate::app::home::Shell;
 use crate::composition::Ctx;
@@ -123,7 +123,7 @@ pub(super) fn latest(host: &Host, recipe: &Recipe) -> Result<Version, Error> {
 
 /// Make `version` the one `bin/<tool>` points at: unchanged when it already
 /// is, relinked when its directory holds a matching receipt (a rollback),
-/// else downloaded, verified, unpacked, run once and recorded.
+/// else downloaded, verified, placed, run once and recorded.
 pub(super) fn put_version(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
@@ -144,8 +144,8 @@ pub(super) fn put_version(
         .managed
         .as_ref()
         .map(|managed| managed.version.clone());
-    let archive = recipe.archive(target);
-    let source_url = recipe.asset_url(version, &archive);
+    let asset = recipe.asset(target);
+    let source_url = recipe.asset_url(version, &asset);
     let mut report = InstallReport {
         tool,
         version: version.clone(),
@@ -189,7 +189,7 @@ pub(super) fn put_version(
 
     let key = match kept {
         Some(key) => key,
-        None => fetch(ctx, recipe, &archive, version, &dir, &binary)?,
+        None => fetch(ctx, recipe, &asset, version, &dir, &binary)?,
     };
     report.verified_by = Some(key);
     let bin_dir = host.machine().bin_dir();
@@ -320,14 +320,14 @@ fn run_completions(
 }
 
 /// Download the release into `tools/<tool>/.incoming/`, verify the
-/// signature and the archive's digest, unpack it into `dir`, run the new
+/// signature and the asset's digest, place it in `dir`, run the new
 /// binary once and write its receipt. Returns the id of the key that
-/// verified it. A failure before the unpack leaves nothing; a binary that
+/// verified it. A failure before placement leaves nothing; a binary that
 /// will not start or reports another version is left unlinked in `dir`.
 fn fetch(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
-    archive: &str,
+    asset: &str,
     version: &Version,
     dir: &Path,
     binary: &Path,
@@ -343,7 +343,7 @@ fn fetch(
         host.tree().remove_tree(dir)?;
     }
 
-    let verified = download_and_verify(ctx, recipe, archive, version, &incoming);
+    let verified = download_and_verify(ctx, recipe, asset, version, &incoming);
     let (key, bytes) = match verified {
         Ok(verified) => verified,
         Err(err) => {
@@ -354,18 +354,30 @@ fn fetch(
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("unpack")?;
     // An uninstall marker authorizes removing the whole tool directory, which
-    // this unpack is about to write into. Clear it first, so a marker left by
+    // this install is about to write into. Clear it first, so a marker left by
     // a finished uninstall never reaches a tree this install created.
-    let unpacked = super::clear_uninstall_marker(host, tool)
-        .and_then(|()| host.tree().unpack(&bytes, dir).map_err(Error::from));
+    let placed = super::clear_uninstall_marker(host, tool).and_then(|()| {
+        match recipe.layout {
+            ReleaseLayout::TarGz => host.tree().unpack(&bytes, dir),
+            ReleaseLayout::Binary => host.tree().materialize(
+                dir,
+                &[TreeFile {
+                    path: tool.name().to_owned(),
+                    bytes,
+                    executable: true,
+                }],
+            ),
+        }
+        .map_err(Error::from)
+    });
     host.tree().remove_tree(&incoming)?;
-    unpacked?;
+    placed?;
 
     if !matches!(host.tree().entry(binary)?, Entry::File { executable: true }) {
         host.tree().remove_tree(dir)?;
         return Err(Error::BinaryMissing {
             tool,
-            archive: archive.to_owned(),
+            archive: asset.to_owned(),
         });
     }
     let reported =
@@ -388,7 +400,7 @@ fn fetch(
         tool,
         version: version.clone(),
         digest: host.tree().file_digest(binary)?,
-        source_url: recipe.asset_url(version, archive),
+        source_url: recipe.asset_url(version, asset),
         verified: String::from("signature"),
         key: key.clone(),
         verified_at: ctx.now(),
@@ -398,14 +410,14 @@ fn fetch(
     Ok(key)
 }
 
-/// Fetch the checksum list, its signature and the archive into `incoming`,
+/// Fetch the checksum list, its signature and the asset into `incoming`,
 /// and check them: the signature against the compiled-in keys, the
-/// archive's SHA-256 against the list. Returns the key's id and the
-/// archive's bytes.
+/// asset's SHA-256 against the list. Returns the key's id and the
+/// asset's bytes.
 fn download_and_verify(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
-    archive: &str,
+    asset: &str,
     version: &Version,
     incoming: &Path,
 ) -> Result<(String, Vec<u8>), Error> {
@@ -421,23 +433,23 @@ fn download_and_verify(
     )?;
     host.tree()
         .write_file(&incoming.join(&signature_name), &signature)?;
-    let bytes = download(host, &recipe.asset_url(version, archive), DOWNLOAD_LIMIT)?;
-    host.tree().write_file(&incoming.join(archive), &bytes)?;
+    let bytes = download(host, &recipe.asset_url(version, asset), DOWNLOAD_LIMIT)?;
+    host.tree().write_file(&incoming.join(asset), &bytes)?;
 
     let key =
         host.verifier()
             .verify(recipe.tool, &list_name, &list, &signature, ctx.now().date())?;
     let expected =
-        release::checksum_for(&String::from_utf8_lossy(&list), archive).ok_or_else(|| {
+        release::checksum_for(&String::from_utf8_lossy(&list), asset).ok_or_else(|| {
             Error::ChecksumMissing {
-                asset: archive.to_owned(),
+                asset: asset.to_owned(),
                 list: list_name.clone(),
             }
         })?;
     let actual = digest::bytes(&bytes);
     if actual.hex() != expected {
         return Err(Error::ChecksumMismatch {
-            asset: archive.to_owned(),
+            asset: asset.to_owned(),
             expected,
             actual: actual.hex().to_owned(),
         });

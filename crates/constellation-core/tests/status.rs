@@ -46,7 +46,7 @@ fn before_init_status_says_init_first_and_creates_nothing() {
         report
             .next
             .iter()
-            .any(|next| next.command == "npm install --global @orbit-tools/scribe")
+            .any(|next| next.command == "constellation tool install scribe")
     );
     assert!(!world.home.exists(), "status created the home directory");
     assert!(world.fakes.tree.describe().is_empty());
@@ -95,9 +95,9 @@ fn after_init_and_install_status_moves_on_to_first_run_setup() {
         commands[1..],
         [
             "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
-            "npm install --global @orbit-tools/canon",
-            "npm install --global @orbit-tools/scribe",
-            "npm install --global @orbit-tools/formation",
+            "constellation tool install canon",
+            "constellation tool install scribe",
+            "constellation tool install formation",
         ]
     );
 

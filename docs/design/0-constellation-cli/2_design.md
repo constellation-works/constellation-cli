@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-24
+updated_date: 2026-12-28
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -615,7 +615,7 @@ The four tools are fixed and compiled in: Orbit, Canon, Scribe and Formation. Th
 constellation tool list
 constellation tool show orbit
 constellation tool install orbit
-constellation tool install canon --version 0.1.0
+constellation tool install canon --version 0.2.0
 constellation tool upgrade scribe
 constellation tool upgrade --all --confirm
 constellation tool uninstall formation --confirm
@@ -641,9 +641,9 @@ formation  absent     -        -               -          constellation tool ins
 `tool install` puts a release binary under the home directory, verified before it is ever run.
 
 1. Resolve the version: `--version`, else the tool's latest release.
-2. Download the release archive for this platform, the release's checksum list and that list's signature into `tools/<tool>/.incoming/`, using `curl`.
-3. Verify the signature on the checksum list with the release key compiled into this program. Verify the archive's SHA-256 against the list. On any failure delete the download and stop.
-4. Unpack into `tools/<tool>/<version>/`, refusing any entry that would land outside it.
+2. Download the release asset for this platform, the release's checksum list and that list's signature into `tools/<tool>/.incoming/` using `curl`.
+3. Verify the signature on the checksum list with the tool's compiled-in release key. Verify the asset's SHA-256 against the list. On any failure delete the download and stop.
+4. Place the executable in `tools/<tool>/<version>/`. Unpack Orbit's archive, refusing any entry that would land outside that directory. Write a standalone binary as `<tool>` with mode `0700`.
 5. Run the new binary once with `--version`, under a deadline and a cleared environment. It must report the version asked for.
 6. Write `receipt.json` beside it: the tool, version, the binary's digest, the address it came from, how it was verified and when.
 7. Point `bin/<tool>` at the new version by renaming a new link over the old one.
@@ -651,14 +651,14 @@ formation  absent     -        -               -          constellation tool ins
 
 If a step fails before the link switch in step 7 succeeds, the previous version remains active. A later failure while recording the installation, pruning old versions, or writing completion scripts is reported but leaves the new version linked. After clearing the cause of a completion-write failure, rerun `constellation tool upgrade <tool>` to reconcile completions with the active version; the tool may report that its version is unchanged.
 
-| Tool | Release today | What `tool install` needs |
+| Tool | Platform asset | Signed checksum list |
 |---|---|---|
-| Orbit | Archives, a checksum list and a signature on it | Nothing more |
-| Scribe | Binaries and SHA-256 checksums | Managed installation enabled in this CLI |
-| Formation | Signed checksum lists (release keys compiled in) | Managed installation enabled in this CLI |
-| Canon | A release installer. Checksums not confirmed | Managed installation enabled in this CLI |
+| Orbit | `orbit-<target>.tar.gz` | `orbit-checksums.txt` |
+| Scribe | `scribe-<target>` | `scribe-checksums.txt` |
+| Formation | `formation-<target>` | `formation-checksums.txt` |
+| Canon | `canon-<target>` | `canon-checksums.txt` |
 
-A checksum that arrives beside the file it describes shows the download was not damaged. It does not show who made it. The design therefore requires the signature and calls nothing else verified. A tool this CLI does not manage yet is shown as `not yet manageable`, with its own install command, and counts as an external install once the user runs that ([the verification rule](1_overview.md#accepted-defaults)). That state describes CLI support, not whether an upstream release is signed.
+Each list has a detached `.sig` file. The CLI trusts only the keys for the requested tool and requires the exact asset name in the signed list. See [release verification](4_decisions.md#each-tool-signs-its-own-releases).
 
 ### Ownership
 
@@ -1051,7 +1051,7 @@ Where each part lives in this repository, and how to add a command or a status s
 - **Identity survives.** One test per row of the [identity table](#identity): a clone on a second home directory, a deleted registry, a moved directory, a rename, a change of Hub, a Hub registered as a node, a copied directory, a deleted `constellation.toml`, and two files that disagree. Each asserts the id that results.
 - **Identity without Orbit.** With no `orbit` stub on `PATH`, `hub init` refuses and writes nothing, and `hub init --without-orbit` yields an id. Adding the stub and re-running binds Orbit and leaves the id unchanged.
 - **The binary, hermetically.** Integration tests run the built program in a temporary home with a `PATH` that holds only stub `orbit`, `curl`, `git`, `scribe`, `canon` and `formation` programs. The stubs record their arguments and serve fixed files, and an environment variable makes one fail.
-- **Tool installs are verified.** The `curl` stub serves a good archive, one with a changed byte, a checksum list with a bad signature, and a binary that reports the wrong version. Only the first ends linked in `bin/`. In the other three the previously linked version still runs.
+- **Tool installs are verified.** Tests cover Orbit archives and standalone executables. Altering the checksum list or the asset prevents execution and linking. A binary that reports the wrong version also leaves the previous link in place.
 - **External installs are untouched.** With a stub tool placed where npm, Homebrew and cargo put theirs, `install`, `upgrade` and `uninstall` each refuse, and the stub's bytes and time stamp are unchanged.
 - **Templates are snapshots.** Registering twice without `--refresh` after the source changed leaves the digest unchanged. Editing a snapshot file makes `init` refuse. Templates holding a setup script, a link that leaves the tree, a `constellation.toml`, and `.orbit/` and `.git/` directories are tested: the script is copied and never run, the link and the `constellation.toml` are each refused, and the two directories are left out and reported.
 - **Plugins are verified before the tool sees them.** With a wrong `--digest`, and with fetched bytes that differ from the entry, the `orbit` stub must record no call. With a right one it records exactly one `plugin add` on the staging directory and no `enable`.
@@ -1090,7 +1090,7 @@ S1 comes first because `hub init` tells the user to run `tool install`, and a co
 
 | Subject | Accepted behavior | Operational consequence |
 |---|---|---|
-| Signed releases | Orbit’s signed checksum list authenticates its archives. Each additional tool needs a trusted release key and a signed release before managed installation. | Keep using external installations until verification succeeds. This design grants no signing or publication authority. |
+| Signed releases | Each of the four tools signs its checksum list with its own key. | A release without a valid signature and matching asset digest cannot be installed. Signing and publishing remain separate operations. |
 | Updates | Use `constellation tool upgrade orbit` for a managed Orbit binary. The CLI leaves native updater and scheduler settings alone. | Check the configured executable path before scheduling a managed binary. |
 | Multiple checkouts | The local registry maps one Constellation ID to one path. | Move the binding for a moved checkout. Use a new ID for an independent copy. |
 | Portable identity | Commit `constellation.toml` with the node to preserve identity across machines. The CLI leaves commits to the user. | A second machine needs the manifest to recover the node’s identity from the repository. |

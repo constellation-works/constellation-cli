@@ -28,6 +28,6 @@ Ask the user these questions when `constellation status --json` lists the step t
 - `formation init` merges hooks into the provider settings: ask before running it.
 - `canon setup` writes a skill into the provider folders: ask before running it.
 
-## Tools this CLI cannot install yet
+## Installing a missing tool
 
-A tool shown as `not yet manageable` is not installed by this CLI yet; that says what this CLI supports, not whether an upstream release is signed. Ask whether the user wants it at all; if so, the command in `next` installs it with npm, and `status` then reports it as `external (npm)`.
+Use `constellation tool install <tool>` for a missing Orbit, Canon, Scribe or Formation. The CLI verifies the signed release and prints the first-run command. Follow the setup guidance above before running that command.

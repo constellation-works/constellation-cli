@@ -4,7 +4,7 @@ summary: "How to run constellation: setting up the home directory, status, the f
 reader: a person using constellation day to day
 question: how do I set up the home directory, run each command, and set its options?
 created_date: 2026-11-22
-updated_date: 2026-12-24
+updated_date: 2026-12-28
 ---
 
 # Using constellation
@@ -105,13 +105,12 @@ A tool is `absent`, `installed` (its program runs) or `ready` (its own
 first-run setup is done). `SOURCE` is `managed` for a binary this CLI
 installed under `tools/<tool>/<version>/` whose `receipt.json` matches it,
 or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
-`PATH`. The CLI never changes an external install. A named `install` or
-`upgrade` checks whether the tool is manageable before checking ownership, so
-an unsupported tool can return `tool_not_manageable` with its install guidance
-even when it is already installed externally. For a manageable tool with only
-an external install, named `install` or `upgrade` returns `tool_external` with
-the owner's command. `upgrade --all` lists external tools with their owner's
-command and skips them. `uninstall` checks first whether another installed tool
+`PATH`. The CLI never changes an external install. If a tool is
+installed only through another channel, a named `install` or `upgrade`
+returns `tool_external` with the owner's command. `upgrade --all` lists external
+tools with their owner's command and skips them.
+
+`uninstall` checks first whether another installed tool
 depends on the target and can return `tool_needed`; when no dependent blocks it,
 a pure external install returns `tool_external` with the owner's command. A
 confirmed uninstall writes a version marker before removing the managed link.
@@ -123,27 +122,25 @@ deleting a surviving tree. If both the link and tree
 are already gone but the row remains, retrying uninstall removes the leftover
 completion scripts and row while preserving a replacement external link. If the
 final removal of the marker itself fails, a confirmed retry clears it. An
-install or upgrade clears a leftover marker before unpacking a version's tree
+install or upgrade clears a leftover marker before writing a version's tree
 (and before recording, pruning, or writing completions on the already-current
 or kept-receipt paths), so the marker never authorizes removing a later
-install's tree. A failure before unpack, such as download or signature
+install's tree. A failure before that write, such as download or signature
 verification, leaves the marker in place.
 
-`tool install` and `tool upgrade` share this publication path. Before switching
-to a new version, the CLI downloads the release archive, its checksum list and
-the list's signature with `curl`, verifies the signature with the release key
-compiled into the binary and the archive against the list, unpacks it, runs
-the new binary once with `--version`, writes its receipt and only then points
-`bin/<tool>` at it. If a step fails before that link switch succeeds, the
+`tool install` and `tool upgrade` manage Orbit, Canon, Scribe and Formation.
+The CLI downloads the platform asset, checksum list and signature with
+`curl`. It verifies the list with the tool's own compiled-in release key
+and checks the asset's SHA-256 against the list. It unpacks Orbit's archive
+or writes the standalone Canon, Scribe or Formation executable. It runs
+the new binary once with `--version`, writes its receipt and only then
+points `bin/<tool>` at it. If a step fails before that switch succeeds, the
 previous version remains active. A later failure while recording the
 installation, pruning old versions or writing completion scripts is reported
 but does not switch the active link back. After clearing the cause of a
 completion-write failure, rerun `constellation tool upgrade <tool>` to
 reconcile completions with the active version; the tool may report that its
-version is unchanged. Only Orbit is managed by this CLI today; Canon, Scribe
-and Formation are `not yet manageable` and are refused with
-`tool_not_manageable` and their own install command. That refusal describes
-what this CLI installs, not whether an upstream release is signed.
+version is unchanged.
 `install --version <previous>` links a kept earlier version again. `upgrade`
 keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan
