@@ -409,6 +409,27 @@ test('the lazy install leaves owner-only directories and binary, tightening read
   }
 });
 
+test('the lazy install checks resolved ancestors before download or creation', async (t) => {
+  for (const suffix of ['', 'nested/cache']) {
+    const root = scratch(t);
+    const shared = path.join(root, 'shared');
+    const alias = path.join(root, 'alias');
+    fs.mkdirSync(shared);
+    fs.symlinkSync(shared, alias);
+    const cache = path.join(alias, suffix);
+    fs.chmodSync(shared, 0o770);
+    const { outcome, requests } = await lazyInstall(t, cache);
+    assert.equal(outcome.code, 1, outcome.stderr);
+    assert.match(outcome.stderr, /shared is writable by group without the sticky bit/);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(fs.readdirSync(shared), []);
+    fs.chmodSync(shared, 0o1770);
+    const retry = await lazyInstall(t, cache);
+    assert.equal(retry.outcome.code, undefined, retry.outcome.stderr);
+    assert.equal(mode(cacheDirs(cache).at(-1)), 0o700);
+  }
+});
+
 test('the lazy install refuses a writable or symlinked cache before any request', async (t) => {
   for (const [spoil, message] of [
     [(dirs) => fs.chmodSync(dirs[0], 0o770), /is writable by group or others/],
