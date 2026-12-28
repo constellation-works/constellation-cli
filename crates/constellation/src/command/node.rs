@@ -76,23 +76,24 @@ constellation.toml stay. A Hub removed as a node stays a Hub.";
 /// Verbs on the `node` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum NodeCommand {
+    // Declaration order is the completion contract; display_order controls help.
+    /// Make a new node in a Hub from a template, or finish one
+    #[command(display_order = 3, after_help = INIT_EXAMPLES)]
+    Init(Box<NodeInitArgs>),
+    /// Adopt an existing repository as a node of a Hub
+    #[command(display_order = 2, after_help = ADD_EXAMPLES)]
+    Add(Box<NodeAddArgs>),
     /// List the nodes
-    #[command(after_help = LIST_EXAMPLES)]
+    #[command(display_order = 0, after_help = LIST_EXAMPLES)]
     List(NodeListArgs),
     /// Show one node, what it needs, what needs it and its checks
-    #[command(after_help = SHOW_EXAMPLES)]
+    #[command(display_order = 1, after_help = SHOW_EXAMPLES)]
     Show(NodeShowArgs),
-    /// Adopt an existing repository as a node of a Hub
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(Box<NodeAddArgs>),
-    /// Make a new node in a Hub from a template, or finish one
-    #[command(after_help = INIT_EXAMPLES)]
-    Init(Box<NodeInitArgs>),
     /// Change a node's fields, add dependencies or tools, or move it
-    #[command(after_help = UPDATE_EXAMPLES)]
+    #[command(display_order = 4, after_help = UPDATE_EXAMPLES)]
     Update(Box<NodeUpdateArgs>),
     /// Take a node out of the registry and its Hub; its files stay
-    #[command(after_help = REMOVE_EXAMPLES)]
+    #[command(display_order = 5, after_help = REMOVE_EXAMPLES)]
     Remove(NodeRemoveArgs),
 }
 

@@ -272,6 +272,36 @@ fn completions_match_cli_and_reject_invalid_shells() {
     session.close();
 }
 
+/// SHA-256 of scripts generated from parent 3a8497661c521839eda75c83956b2c69fd1bade5.
+/// The parity test alone cannot detect both surfaces drifting together.
+#[test]
+fn completion_scripts_keep_the_published_order() {
+    use rsa::sha2::{Digest, Sha256};
+
+    let fx = Fixture::new();
+    for (shell, expected) in [
+        (
+            "bash",
+            "74146fd429472ed9458d5bd04e45974f6c0d7c2b6b3c5f2d354acb2ebf34ca80",
+        ),
+        (
+            "zsh",
+            "70704bd471f7dd3ebd0b3afd6cd4c8e16d0927f9aac534419fa2e939ba6a6b00",
+        ),
+        (
+            "fish",
+            "9fdbad3ad6fcaf8a6c6aab2bee85362cbf6e4342fb90505e4c8b05f862d31ee5",
+        ),
+    ] {
+        let output = fx.ok(&["--json", "completions", shell]);
+        let digest: String = Sha256::digest(&output.stdout)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(digest, expected, "{shell}");
+    }
+}
+
 #[test]
 fn tools_list_matches_its_golden() {
     // STD-01 R24: `make goldens UPDATE=1` rewrites it.
