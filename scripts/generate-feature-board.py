@@ -2,6 +2,7 @@
 """Render the feature board from the single-line entry document fields."""
 
 import argparse
+import ast
 from datetime import date
 from pathlib import Path
 import re
@@ -48,16 +49,74 @@ def entry_document(directory):
     return path
 
 
+def _without_toml_comment(line):
+    """Remove a TOML comment without treating a `#` inside a string as one."""
+    quote = None
+    escaped = False
+    for index, character in enumerate(line):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = None
+        elif quote == "'":
+            if character == quote:
+                quote = None
+        elif character in {'"', "'"}:
+            quote = character
+        elif character == "#":
+            return line[:index]
+    return line
+
+
+def _workspace_name_without_tomllib(text):
+    """Read the single-line string key on Python versions before 3.11."""
+    table = None
+    for line in text.splitlines():
+        content = _without_toml_comment(line).strip()
+        if content.startswith("[") and content.endswith("]"):
+            table = content[1:-1].strip()
+            continue
+        if table != "workspace":
+            continue
+        assignment = re.fullmatch(r"name\s*=\s*(.+)", content)
+        if assignment is None:
+            continue
+        value = assignment.group(1)
+        if value.startswith("'") and value.endswith("'"):
+            name = value[1:-1]
+            return name if "'" not in name else None
+        try:
+            name = ast.literal_eval(value)
+        except (SyntaxError, ValueError):
+            return None
+        return name if isinstance(name, str) else None
+    return None
+
+
 def repository_name():
-    """`[workspace] name` of constellation.toml, read without tomllib (Python 3.9 has none)."""
+    """Read the `[workspace] name` from constellation.toml."""
     path = ROOT / "constellation.toml"
     if not path.is_file():
         raise ValueError("constellation.toml: missing, and it names the project design folder (STD-06 R18)")
     text = path.read_text(encoding="utf-8")
-    match = re.search(r'^\[workspace\]\n(?:(?!\[).*\n)*?name\s*=\s*"([^"]+)"', text, re.M)
-    if not match:
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        name = _workspace_name_without_tomllib(text)
+    else:
+        try:
+            workspace = tomllib.loads(text).get("workspace", {})
+        except tomllib.TOMLDecodeError as error:
+            raise ValueError(f"constellation.toml: invalid TOML: {error}") from error
+        name = workspace.get("name") if isinstance(workspace, dict) else None
+    if name is None:
         raise ValueError("constellation.toml: no [workspace] name")
-    return match.group(1)
+    if not isinstance(name, str) or not name:
+        raise ValueError("constellation.toml: [workspace] name must be a non-empty string")
+    return name
 
 
 def check_project_folder(directory, design_id):
