@@ -55,8 +55,11 @@ reports completed steps `unchanged`. Extra guide entries remain in place;
 those whose names can be listed are reported `kept`, and a scoped run
 without `--skill-dir` reports its guide link `skipped`. It still
 appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
-(see [Audit log](#audit-log)). `--dry-run` reports the steps and writes
-nothing, not even an audit entry.
+(see [Audit log](#audit-log)). A successful `--dry-run` reports the steps and
+writes nothing, not even an audit entry. If an existing registry lacks
+`registry.db-wal` or `registry.db-shm`, `init --dry-run` fails with
+`store_wal_unavailable` and prints no plan; recover by running a write with
+the same `--root` (see [Configuration](#configuration)).
 `init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 
@@ -444,7 +447,8 @@ constellation --root <DIR> mcp
 
 Each tool is named after its command, with `_` between the words
 (`status`, `tool_install`), takes the command's arguments as JSON fields, and returns what
-the command prints with `--json`. Beside `hub_add`, `node_add` and
+the command prints with `--json`. The `init` tool applies by default; call
+`init` with `dry_run: true` to request a read-only plan. Beside `hub_add`, `node_add` and
 `template_add` sit the deprecated `hub_register`, `node_register` and
 `template_register` aliases, with the same arguments; each returns a
 migration notice in `warnings`. The one different shape is `completions`:

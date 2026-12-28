@@ -25,7 +25,10 @@ unchanged and reports completed steps unchanged. Extra guide entries remain
 in place, and those whose names can be listed are reported kept. An entry
 whose name cannot be listed gets no step, and a scoped run without
 --skill-dir reports its guide link skipped.
-A --dry-run reports each step and writes nothing, including audit records.
+A successful --dry-run reports each step and writes nothing, including audit
+records. If an existing registry lacks registry.db-wal or registry.db-shm,
+it fails with store_wal_unavailable and prints no plan; run a write with the
+same --root to recover the registry.
 Under --root the guide is linked only into --skill-dir.";
 
 /// Arguments to `init`, and the `init` tool's input.
