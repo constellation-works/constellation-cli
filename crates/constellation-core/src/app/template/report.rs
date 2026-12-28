@@ -207,6 +207,9 @@ fn source_moved(ctx: &Ctx<'_>, row: &Template) -> Result<Option<bool>, Error> {
     let Some(Source::Git { url, .. }) = rule::parse_source(&row.source, None, None) else {
         return directory_changed(host, row);
     };
+    if crate::remote::has_credentials(&url) {
+        return Err(Error::SourceInvalid);
+    }
     let staging = host
         .machine()
         .staging_dir()
