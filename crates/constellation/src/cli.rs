@@ -31,34 +31,26 @@ const ROOT_EXAMPLES: &str = concat!(
     "Exit status: 0 on success, 1 when a command fails, 2 on a usage error.",
 );
 
-/// The root help's command groups, in order; the kit renders each command
-/// under its heading with its one-line summary.
-///
-/// `Setup` stays the first, its commands in the order every constellation CLI
-/// uses: `init`, `update`, `config`, the program's own, `completions`, `help`.
-/// Any other group holds at most seven. `tests/help.rs` checks both.
-const GROUPS: &[Group<'_>] = &[
-    Group {
-        heading: "Setup",
-        commands: &["init", "status", "completions", "help"],
-    },
-    Group {
-        heading: "Workspaces",
-        commands: &["hub", "node", "template"],
-    },
-    Group {
-        heading: "Tools",
-        commands: &["tool"],
-    },
-    Group {
-        heading: "Plugins",
-        commands: &["catalog", "plugin"],
-    },
-    Group {
-        heading: "Agents",
-        commands: &["mcp"],
-    },
-];
+/// The root help's one flat command list, in the order STD-01 R42 gives
+/// this tool; the kit renders each command with its one-line summary and
+/// generated `help` last. Ten commands stay flat (R41). `tests/help.rs`
+/// checks the order.
+const GROUPS: &[Group<'_>] = &[Group {
+    heading: "Commands",
+    commands: &[
+        "init",
+        "status",
+        "completions",
+        "hub",
+        "node",
+        "template",
+        "tool",
+        "catalog",
+        "plugin",
+        "mcp",
+        "help",
+    ],
+}];
 
 const MCP_EXAMPLES: &str = "\
 Examples:

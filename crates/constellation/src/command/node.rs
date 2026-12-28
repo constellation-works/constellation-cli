@@ -76,18 +76,18 @@ constellation.toml stay. A Hub removed as a node stays a Hub.";
 /// Verbs on the `node` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum NodeCommand {
-    /// Make a new node in a Hub from a template, or finish one
-    #[command(after_help = INIT_EXAMPLES)]
-    Init(Box<NodeInitArgs>),
-    /// Adopt an existing repository as a node of a Hub
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(Box<NodeAddArgs>),
     /// List the nodes
     #[command(after_help = LIST_EXAMPLES)]
     List(NodeListArgs),
     /// Show one node, what it needs, what needs it and its checks
     #[command(after_help = SHOW_EXAMPLES)]
     Show(NodeShowArgs),
+    /// Adopt an existing repository as a node of a Hub
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(Box<NodeAddArgs>),
+    /// Make a new node in a Hub from a template, or finish one
+    #[command(after_help = INIT_EXAMPLES)]
+    Init(Box<NodeInitArgs>),
     /// Change a node's fields, add dependencies or tools, or move it
     #[command(after_help = UPDATE_EXAMPLES)]
     Update(Box<NodeUpdateArgs>),

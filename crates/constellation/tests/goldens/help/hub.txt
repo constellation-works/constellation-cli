@@ -3,10 +3,10 @@ Make, adopt and inspect Hubs: workspaces that coordinate others
 Usage: constellation hub [OPTIONS] <COMMAND>
 
 Commands:
-  init    Make a new Hub from a template, or finish one that stopped part-way
-  add     Adopt an existing directory as a Hub
   list    List the Hubs
   show    Show one Hub, its nodes and its checks
+  add     Adopt an existing directory as a Hub
+  init    Make a new Hub from a template, or finish one that stopped part-way
   update  Change a Hub's fields or add tools
   remove  Forget a Hub; its files stay
   help    Print this message or the help of the given subcommand(s)

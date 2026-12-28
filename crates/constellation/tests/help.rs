@@ -1,6 +1,6 @@
 //! The layout of every help page, read from the built binary: each option on
-//! one line (STD-01 R22), long command lists under headings (R41), and the
-//! shared setup commands first (R42).
+//! one line (STD-01 R22), ten commands flat and more under headings (R41),
+//! subcommand pages in stage order (R41), and the root in the flat R42 order.
 //!
 //! Each check is a function from a page to what is wrong with it, so a test
 //! can also show that it finds a fault.
@@ -23,15 +23,27 @@ use support::Fixture;
 /// The widest an option's line may be, in columns.
 const OPTION_WIDTH: usize = 100;
 
-/// The most commands a page lists flat, and one heading holds.
-const COMMAND_LIMIT: usize = 7;
+/// The most commands a page lists flat, and one heading holds (STD-01 R41).
+const COMMAND_LIMIT: usize = 10;
 
 /// The program's name as its help writes it.
 const TOOL: &str = "Constellation";
 
-/// The program's own setup commands, listed between `config` and
-/// `completions`.
-const OWN_SETUP: &[&str] = &["status"];
+/// The root page's commands in the flat STD-01 R42 order for this tool,
+/// generated `help` last.
+const ROOT_ORDER: &[&str] = &[
+    "init",
+    "status",
+    "completions",
+    "hub",
+    "node",
+    "template",
+    "tool",
+    "catalog",
+    "plugin",
+    "mcp",
+    "help",
+];
 
 /// A heading of a help page and the `(command, summary)` rows under it.
 type Section<'a> = (&'a str, Vec<(&'a str, &'a str)>);
@@ -115,7 +127,10 @@ fn option_faults(page: &str) -> Vec<String> {
     faults
 }
 
-/// What breaks STD-01 R41 on `page`, whose command has `subcommands`.
+/// What breaks STD-01 R41 on `page`, whose command has `subcommands`:
+/// more than ten commands stay flat or in one heading (generated `help`
+/// does not count), a lone command stands alone under a heading that is
+/// not `Integration` or `Plugins`, or a command is not listed once.
 fn group_faults(page: &str, subcommands: &[String]) -> Vec<String> {
     let mut faults = Vec::new();
     let sections = sections(page);
@@ -128,8 +143,11 @@ fn group_faults(page: &str, subcommands: &[String]) -> Vec<String> {
                 subcommands.len()
             ));
         }
-        if count > COMMAND_LIMIT && *heading != "Setup" {
+        if count > COMMAND_LIMIT {
             faults.push(format!("{count} commands under `{heading}:`"));
+        }
+        if !flat && count == 1 && !matches!(*heading, "Integration" | "Plugins") {
+            faults.push(format!("a lone command under `{heading}:`"));
         }
     }
     for name in subcommands {
@@ -141,44 +159,87 @@ fn group_faults(page: &str, subcommands: &[String]) -> Vec<String> {
     faults
 }
 
-/// What breaks STD-01 R42 on the root's `page`, where `own` are the program's
-/// own setup commands.
-fn setup_faults(page: &str, own: &[&str]) -> Vec<String> {
+/// A verb's stage and its place within the stage (STD-01 R41): Read is
+/// `list`, `show`, then other reads; Create is `add`, `open`, then other
+/// creates; Change is `update`, then the noun's own verbs; Finish keeps
+/// `close`, `settle`, `retire`, `remove` in that relative order.
+fn stage_rank(verb: &str) -> Option<(usize, usize)> {
+    let rank = match verb {
+        "list" => (0, 0),
+        "show" => (0, 1),
+        "search" => (0, 2),
+        "add" => (1, 0),
+        "open" => (1, 1),
+        "init" | "install" => (1, 2),
+        "update" => (2, 0),
+        "fetch" | "upgrade" => (2, 1),
+        "close" => (3, 0),
+        "settle" => (3, 1),
+        "retire" => (3, 2),
+        "remove" | "uninstall" => (3, 3),
+        _ => return None,
+    };
+    Some(rank)
+}
+
+/// What breaks STD-01 R41's stage order on a subcommand `page`: the verbs
+/// out of Read, Create, Change, Finish order, or generated `help` not
+/// last on the flat page.
+fn stage_faults(page: &str) -> Vec<String> {
+    let sections = sections(page);
+    let rows: Vec<&str> = sections
+        .iter()
+        .flat_map(|(_, rows)| rows.iter().map(|(name, _)| *name))
+        .collect();
+    let mut faults = Vec::new();
+    let mut previous: Option<(&str, (usize, usize))> = None;
+    for verb in rows.iter().filter(|name| **name != "help") {
+        let Some(rank) = stage_rank(verb) else {
+            faults.push(format!("`{verb}` belongs to no stage"));
+            continue;
+        };
+        if let Some((before, before_rank)) = previous
+            && rank < before_rank
+        {
+            faults.push(format!("`{verb}` follows `{before}` out of stage order"));
+        }
+        previous = Some((verb, rank));
+    }
+    if rows.last() != Some(&"help") {
+        faults.push(String::from("generated `help` is not last"));
+    }
+    faults
+}
+
+/// What breaks STD-01 R42 on the root's `page`: the commands are not one
+/// flat `Commands` list in this tool's order, generated `help` is not
+/// last, or a shared command does not carry its shared words.
+fn root_faults(page: &str) -> Vec<String> {
     let mut faults = Vec::new();
     let sections = sections(page);
     let listed: Vec<&str> = sections
         .iter()
         .flat_map(|(_, rows)| rows.iter().map(|(name, _)| *name))
         .collect();
-    let expected: Vec<&str> = ["init", "update", "config"]
+    let expected: Vec<&str> = ROOT_ORDER
         .iter()
-        .chain(own)
-        .chain(&["completions", "help"])
         .copied()
         .filter(|name| listed.contains(name))
         .collect();
-    let Some((heading, rows)) = sections.first() else {
-        return vec![String::from("the page lists no command")];
-    };
-    let first: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
-    let in_order = match *heading {
-        "Commands" => first.starts_with(&expected),
-        "Setup" => first == expected,
-        _ => false,
-    };
-    if !in_order {
+    let flat = sections.len() == 1
+        && sections
+            .first()
+            .is_some_and(|(heading, _)| *heading == "Commands");
+    if !flat || listed != expected {
         faults.push(format!(
-            "`{heading}:` begins with {first:?}, not with {expected:?}"
+            "the root lists {listed:?} under {:?}, not one flat list in R42 order {expected:?}",
+            sections.first().map_or("", |(heading, _)| heading)
         ));
     }
     let setup = format!("Set up {TOOL}: ");
     for (name, summary) in sections.iter().flat_map(|(_, rows)| rows) {
         let fits = match *name {
             "init" => summary.len() > setup.len() && summary.starts_with(&setup),
-            "update" => {
-                *summary == format!("Install a {TOOL} release and bring its files up to date")
-            }
-            "config" => *summary == format!("Show or update {TOOL} configuration"),
             "completions" => *summary == "Print shell completions",
             "help" => *summary == "Print this message or the help of the given subcommand(s)",
             _ => true,
@@ -201,7 +262,7 @@ fn every_option_is_one_short_line() {
 }
 
 #[test]
-fn a_page_stays_flat_up_to_seven_commands_and_is_grouped_above() {
+fn a_page_stays_flat_up_to_ten_commands_and_is_grouped_above() {
     for (path, subcommands, page) in pages() {
         assert_eq!(
             group_faults(&page, &subcommands),
@@ -212,9 +273,19 @@ fn a_page_stays_flat_up_to_seven_commands_and_is_grouped_above() {
 }
 
 #[test]
-fn the_setup_commands_come_first_with_their_shared_words() {
+fn the_root_commands_come_in_the_flat_r42_order() {
     let (_, _, root) = pages().into_iter().next().expect("the root page");
-    assert_eq!(setup_faults(&root, OWN_SETUP), Vec::<String>::new());
+    assert_eq!(root_faults(&root), Vec::<String>::new());
+}
+
+#[test]
+fn subcommand_pages_follow_the_stage_order() {
+    for (path, subcommands, page) in pages().into_iter().skip(1) {
+        if subcommands.is_empty() {
+            continue;
+        }
+        assert_eq!(stage_faults(&page), Vec::<String>::new(), "`{path}`");
+    }
 }
 
 #[test]
@@ -253,44 +324,70 @@ fn the_group_check_finds_each_fault() {
         }
         page + "Options:\n  -h, --help  Print help\n"
     };
-    let (seven, eight, nine) = (names(7), names(8), names(9));
+    let (eight, ten, eleven) = (names(8), names(10), names(11));
     let clean = |page: &str, commands: &[String]| group_faults(page, commands).is_empty();
-    assert!(clean(&page(&[("Commands", &seven)]), &seven));
-    assert!(!clean(&page(&[("Work", &seven)]), &seven));
-    assert!(!clean(&page(&[("Commands", &eight)]), &eight));
+    assert!(clean(&page(&[("Commands", &eight)]), &eight));
+    assert!(clean(&page(&[("Commands", &ten)]), &ten));
+    assert!(!clean(&page(&[("Work", &eight)]), &eight));
+    assert!(!clean(&page(&[("Commands", &eleven)]), &eleven));
     assert!(clean(
-        &page(&[("Setup", &eight[..1]), ("Work", &eight[1..])]),
-        &eight
-    ));
-    assert!(clean(
-        &page(&[("Setup", &nine[..8]), ("Work", &nine[8..])]),
-        &nine
+        &page(&[("Work", &eleven[..6]), ("Change", &eleven[6..])]),
+        &eleven
     ));
     assert!(!clean(
-        &page(&[("Work", &nine[..8]), ("Setup", &nine[8..])]),
-        &nine
+        &page(&[("Work", &eleven[..10]), ("Change", &eleven[10..])]),
+        &eleven
     ));
-    assert!(!clean(&page(&[("Work", &eight[1..])]), &eight));
+    assert!(clean(
+        &page(&[("Work", &eleven[..10]), ("Integration", &eleven[10..])]),
+        &eleven
+    ));
+    assert!(!clean(&page(&[("Work", &eleven[1..])]), &eleven));
 }
 
 #[test]
-fn the_setup_check_finds_each_fault() {
+fn the_root_check_finds_each_fault() {
     const HELP: &str = "  help  Print this message or the help of the given subcommand(s)\n";
-    let clean = |list: &str| setup_faults(&format!("Usage: x\n\n{list}"), &["status"]).is_empty();
+    let clean = |list: &str| root_faults(&format!("Usage: x\n\n{list}")).is_empty();
     assert!(clean(&format!(
-        "Setup:\n  init  Set up {TOOL}: its directory\n  status  Show it\n  \
-         completions  Print shell completions\n{HELP}\nWork:\n  item  Add items\n"
-    )));
-    assert!(clean(&format!(
-        "Commands:\n  status  Show it\n{HELP}  item  Add items\n"
+        "Commands:\n  init  Set up {TOOL}: its directory\n  status  Show it\n  \
+         completions  Print shell completions\n  mcp  Serve it\n{HELP}"
     )));
     assert!(!clean(&format!(
-        "Commands:\n  item  Add items\n  status  Show it\n{HELP}"
+        "Commands:\n  init  Set up {TOOL}: its directory\n  mcp  Serve it\n  \
+         status  Show it\n{HELP}"
     )));
     assert!(!clean(&format!(
-        "Work:\n  item  Add items\n\nSetup:\n  status  Show it\n{HELP}"
+        "Setup:\n  init  Set up {TOOL}: its directory\n  status  Show it\n{HELP}"
     )));
     assert!(!clean(&format!(
         "Commands:\n  init  Create the directory\n{HELP}"
     )));
+    assert!(!clean(&format!(
+        "Commands:\n  status  Show it\n{HELP}  mcp  Serve it\n"
+    )));
+}
+
+#[test]
+fn the_stage_check_finds_each_fault() {
+    const HELP: &str = "  help  Print this message or the help of the given subcommand(s)\n";
+    let page = |verbs: &[&str]| {
+        let mut page = String::from("Usage: x <COMMAND>\n\nCommands:\n");
+        for verb in verbs {
+            page.push_str(&format!("  {verb}  Do it\n"));
+        }
+        page.push_str(HELP);
+        page
+    };
+    let clean = |verbs: &[&str]| stage_faults(&page(verbs)).is_empty();
+    assert!(clean(&[
+        "list", "show", "search", "add", "init", "update", "fetch", "remove"
+    ]));
+    assert!(clean(&["list", "show", "install", "upgrade", "uninstall"]));
+    assert!(!clean(&["add", "list", "show"]));
+    assert!(!clean(&["show", "list"]));
+    assert!(!clean(&["list", "init", "add"]));
+    assert!(!clean(&["list", "remove", "update"]));
+    assert!(!clean(&["list", "search", "show"]));
+    assert!(!stage_faults(&page(&["list"]).replace(HELP, "")).is_empty());
 }

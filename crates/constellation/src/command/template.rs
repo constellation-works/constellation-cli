@@ -59,15 +59,15 @@ Workspaces already made from it are untouched.";
 /// Verbs on the `template` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum TemplateCommand {
-    /// Keep a directory or Git repository as a template snapshot
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(Box<TemplateAddArgs>),
     /// List the templates, built in and registered
     #[command(after_help = LIST_EXAMPLES)]
     List(TemplateListArgs),
     /// Show one template: source, digest and what could run later
     #[command(after_help = SHOW_EXAMPLES)]
     Show(TemplateShowArgs),
+    /// Keep a directory or Git repository as a template snapshot
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(Box<TemplateAddArgs>),
     /// Forget a registered template and delete its snapshot
     #[command(after_help = REMOVE_EXAMPLES)]
     Remove(TemplateRemoveArgs),
