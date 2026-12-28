@@ -8,7 +8,7 @@ This directory holds read-only copies of the standards this repository adopts fr
 
 | Standard | Version | Title | Rules |
 |---|---|---|---|
-| STD-01 | 8 | CLI surface — command grammar, inputs and effects, output modes, errors, help, and golden-tested public surfaces | [STD-01-cli-surface/STD-01.md](STD-01-cli-surface/STD-01.md) |
+| STD-01 | 9 | CLI surface — command grammar, inputs and effects, output modes, errors, help, and golden-tested public surfaces | [STD-01-cli-surface/STD-01.md](STD-01-cli-surface/STD-01.md) |
 | STD-02 | 21 | Architecture and errors — layering, boundaries, typed errors, failure semantics, idiom and naming, logging, and test layout, as a common core with language subgroups | [STD-02-architecture-and-errors/STD-02.md](STD-02-architecture-and-errors/STD-02.md) |
 | STD-03 | 3 | Concurrency and process safety — locks, channels, durable writes, state evolution, subprocess lifecycles, destructive operations, remote effects, test containment and resource bounds | [STD-03-concurrency-and-process-safety/STD-03.md](STD-03-concurrency-and-process-safety/STD-03.md) |
 | STD-04 | 7 | Testing and verification — test design, hermetic tests, honest gates, docs as contracts, and evidence-based verification conduct | [STD-04-testing-and-verification/STD-04.md](STD-04-testing-and-verification/STD-04.md) |
@@ -20,7 +20,7 @@ This directory holds read-only copies of the standards this repository adopts fr
 
 Each standard is a directory. `STD-nn.md` holds its rules, where they apply and how to deviate: read it first. `why.md` explains each rule, `checks.md` names what enforces it, `exemplars.md` gives worked examples, `CHANGELOG.md` records its versions, and `rules.toml` indexes its rules.
 
-Source: `https://github.com/constellation-works/constellation-hub.git` at commit `df8da5b1e85729ee000074b4dc5f6ca7f39d4556`; `canon.lock` records each standard's pin.
+Source: `https://github.com/constellation-works/constellation-hub.git` at commit `7a66128243439430efb3e9fc7d58ff4f7f978e82`; `canon.lock` records each standard's pin.
 
 ## Normative
 
