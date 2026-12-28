@@ -3437,6 +3437,73 @@ fn template_reports_preserve_paths_and_ssh_users_without_credentials() {
 }
 
 #[test]
+fn template_conflict_preserves_safe_source_and_subdirectory_in_cli_errors() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    let parent = dir.parent().unwrap().to_str().unwrap();
+    world.ok(&["template", "add", "studio", parent, "--subdir", "studio"]);
+    let clean = "git+https://example.com/node.git";
+    for (saved, expected) in [
+        (None, parent),
+        (
+            Some("git+ssh://git:secret@example.com/node.git"),
+            "git+ssh://git@example.com/node.git",
+        ),
+        (Some(LEGACY_GIT_REMOTE), clean),
+    ] {
+        if let Some(source) = saved {
+            save_template_source(&world, source);
+        }
+        let args = ["template", "add", "studio", clean, "--subdir", "studio"];
+        let plain = world.run(&args);
+        let structured = world.run(&[&["--json"][..], &args].concat());
+        let error: serde_json::Value = serde_json::from_slice(&structured.stderr).unwrap();
+        assert_eq!(error["code"], "template_source_differs");
+        for out in [plain, structured] {
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+            let text = String::from_utf8(out.stderr).unwrap();
+            assert!(!text.contains("secret"));
+            assert!(text.contains(&format!("{expected} (--subdir studio)")));
+        }
+    }
+}
+
+#[test]
+fn template_conflict_uses_the_safe_source_over_mcp() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
+    save_template_source(&world, LEGACY_GIT_REMOTE);
+    let mut harness = template_harness(&world);
+    let clean = "git+https://example.com/node.git";
+    let reply = harness
+        .request(&serde_json::json!({
+            "jsonrpc":"2.0", "id":2, "method":"tools/call",
+            "params":{"name":"template_add","arguments":{"name":"studio","source":clean}}
+        }))
+        .unwrap();
+    harness.close().unwrap().unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    assert_eq!(
+        reply["result"]["structuredContent"]["code"],
+        "template_source_differs"
+    );
+    assert!(!reply.to_string().contains("secret"));
+    assert!(reply.to_string().contains(clean));
+}
+
+fn template_harness(world: &World) -> cw_mcp::testing::Harness {
+    let home = world.fx.home();
+    let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
+    let runtime = constellation_core::start(&env, Some(&world.fx.root())).unwrap();
+    let mut harness =
+        cw_mcp::testing::Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+    harness.initialize("template-test").unwrap();
+    harness
+}
+
+#[test]
 fn template_reports_match_cli_over_mcp() {
     use serde_json::json;
 
@@ -3444,12 +3511,7 @@ fn template_reports_match_cli_over_mcp() {
     let dir = template_dir(&world);
     world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
     save_template_source(&world, LEGACY_GIT_REMOTE);
-    let home = world.fx.home();
-    let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
-    let runtime = constellation_core::start(&env, Some(&world.fx.root())).unwrap();
-    let mut harness =
-        cw_mcp::testing::Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
-    harness.initialize("template-test").unwrap();
+    let mut harness = template_harness(&world);
     for (id, name, arguments, args) in [
         (2, "template_list", json!({}), &["template", "list"][..]),
         (
