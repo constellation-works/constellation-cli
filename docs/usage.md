@@ -69,8 +69,12 @@ line that puts `bin/` on `PATH`.
 `init` deletes nothing under the guide skill's directory, and no step reports
 `removed`. A file, folder or link this binary does not ship is left in place,
 whether you added it or an older version wrote it; when its name can be
-listed, it is reported `kept`. A shipped guide
-file that differs from the binary's copy is `replaced` instead. Before
+listed, it gets its own `kept` step only when it does not obstruct a shipped
+file. A file or link at a directory prefix of shipped files, such as
+`references`, stays in place without its own extra-entry step; each shipped
+file it blocks is instead reported `kept`, with the obstruction named in its
+detail. A shipped guide file that differs from the binary's copy is
+`replaced` instead. Before
 replacing it, `init` saves its previous bytes as
 `skills/constellation-guide.saved/<file>.<sha256>`, and the step's detail
 names that copy. `init` never removes saved copies.
