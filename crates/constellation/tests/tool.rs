@@ -167,6 +167,69 @@ fn an_external_install_is_reported_and_never_touched() {
     assert!(!present(&fx.root().join("tools")));
 }
 
+#[cfg(unix)]
+#[test]
+fn upgrade_all_skips_external_tool_when_version_probe_fails_or_is_unparseable() {
+    for (case, script) in [
+        ("failing_exit", "#!/bin/sh\necho 'boom' >&2\nexit 1\n"),
+        (
+            "unparseable_output",
+            "#!/bin/sh\necho 'not a version line'\n",
+        ),
+    ] {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        let bin = fx.bin();
+        std::fs::create_dir_all(&bin).unwrap();
+        let external = bin.join("orbit");
+        support::write_executable(&external, script);
+        let before = std::fs::read(&external).unwrap();
+
+        let plan_out = fx.ok(&["tool", "upgrade", "--all", "--json"]);
+        let plan = json(&plan_out.stdout);
+        assert_eq!(plan["applied"], false, "{case}: {plan}");
+        let tools = plan["tools"].as_array().unwrap();
+        let orbit = tools.iter().find(|row| row["name"] == "orbit").unwrap();
+        assert_eq!(orbit["action"], "skipped: external", "{case}: {orbit}");
+        assert_eq!(orbit["from"], serde_json::Value::Null, "{case}: {orbit}");
+        assert_eq!(orbit["to"], serde_json::Value::Null, "{case}: {orbit}");
+        assert_eq!(orbit["command"], "orbit update", "{case}: {orbit}");
+        let canon = tools.iter().find(|row| row["name"] == "canon").unwrap();
+        assert_eq!(canon["action"], "skipped: absent", "{case}: {canon}");
+        assert_eq!(canon["from"], serde_json::Value::Null, "{case}: {canon}");
+        assert_eq!(canon["to"], serde_json::Value::Null, "{case}: {canon}");
+        assert_eq!(canon["command"], serde_json::Value::Null, "{case}: {canon}");
+
+        let text_out = support::text(&fx.ok(&["tool", "upgrade", "--all"]).stdout);
+        assert!(text_out.contains("skipped: external"), "{case}: {text_out}");
+        assert!(text_out.contains("orbit update"), "{case}: {text_out}");
+        assert!(text_out.contains("skipped: absent"), "{case}: {text_out}");
+
+        let confirmed_out = fx.ok(&["tool", "upgrade", "--all", "--confirm", "--json"]);
+        let confirmed = json(&confirmed_out.stdout);
+        assert_eq!(confirmed["applied"], true, "{case}: {confirmed}");
+        let confirmed_tools = confirmed["tools"].as_array().unwrap();
+        let orbit = confirmed_tools
+            .iter()
+            .find(|row| row["name"] == "orbit")
+            .unwrap();
+        assert_eq!(orbit["action"], "skipped: external", "{case}: {orbit}");
+        assert_eq!(orbit["from"], serde_json::Value::Null, "{case}: {orbit}");
+        assert_eq!(orbit["to"], serde_json::Value::Null, "{case}: {orbit}");
+        assert_eq!(orbit["command"], "orbit update", "{case}: {orbit}");
+        let canon = confirmed_tools
+            .iter()
+            .find(|row| row["name"] == "canon")
+            .unwrap();
+        assert_eq!(canon["action"], "skipped: absent", "{case}: {canon}");
+        assert_eq!(canon["command"], serde_json::Value::Null, "{case}: {canon}");
+
+        assert_eq!(std::fs::read(&external).unwrap(), before, "{case}");
+        assert!(!present(&fx.root().join("tools")), "{case}");
+        assert!(!present(&fx.root().join("bin")), "{case}");
+    }
+}
+
 #[test]
 fn uninstall_needs_confirm_and_removes_only_what_it_installed() {
     let fx = Fixture::new();
