@@ -1,6 +1,6 @@
 Keep a directory or Git repository as a template snapshot
 
-Usage: constellation template register [OPTIONS] <NAME> <SOURCE>
+Usage: constellation template add [OPTIONS] <NAME> <SOURCE>
 
 Arguments:
   <NAME>    The name to register it under; constellation- is reserved
@@ -23,9 +23,9 @@ Global options:
       --json             Shorthand for --format json [default: false]
 
 Examples:
-  constellation template register studio-hub ~/templates/studio-hub --kind hub
-  constellation template register service git+https://example.com/acme/templates.git#main --kind node
-  constellation template register studio-hub ~/templates/studio-hub --refresh
+  constellation template add studio-hub ~/templates/studio-hub --kind hub
+  constellation template add service git+https://example.com/acme/templates.git#main --kind node
+  constellation template add studio-hub ~/templates/studio-hub --refresh
 
 Reads the source once and keeps a read-only snapshot named by its digest; a
 Git reference is pinned to a full commit, and --digest sha256:<hex> refuses

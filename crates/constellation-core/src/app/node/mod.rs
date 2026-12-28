@@ -59,7 +59,7 @@ impl Command {
             Self::Update(request) if request.dry_run => None,
             Self::Remove { dry_run: true, .. } => None,
             Self::Init(_) => Some(AuditMeta::new("node init")),
-            Self::Register(_) => Some(AuditMeta::new("node register")),
+            Self::Register(_) => Some(AuditMeta::new("node add")),
             Self::Update(_) => Some(AuditMeta::new("node update")),
             Self::Remove { .. } => Some(AuditMeta::new("node remove")),
         }
@@ -69,7 +69,7 @@ impl Command {
 /// What a `node` command produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// What `init` or `register` did or would do.
+    /// What `init` or `add` did or would do.
     Set(Box<SetupReport>),
     /// Every node.
     Listed(Listing<Vec<NodeInfo>>),

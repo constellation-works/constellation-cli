@@ -257,6 +257,92 @@
       ],
       "type": "object"
     },
+    "name": "hub_add"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "hub_register is deprecated. Use hub_add instead.",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": null,
+          "description": "Say what the Hub is for [default: its manifest's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "division": {
+          "default": null,
+          "description": "Put the Hub in this division [default: its manifest's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be written and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Add a key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "Name the Hub [default: its manifest's, else the directory's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_id": {
+          "default": false,
+          "description": "Give a copied directory an id of its own [default: false]",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The directory to adopt",
+          "type": "string"
+        },
+        "tool": {
+          "default": [],
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: manifest]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the Hub now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "name": "hub_register"
   },
   {
@@ -638,6 +724,100 @@
       ],
       "type": "object"
     },
+    "name": "node_add"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "node_register is deprecated. Use node_add instead.",
+    "inputSchema": {
+      "$defs": {
+        "Tool": {
+          "enum": [
+            "orbit",
+            "canon",
+            "scribe",
+            "formation"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "dependency": {
+          "default": [],
+          "description": "Add a workspace it needs, by name or id; repeatable [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "description": "Say what the node is for [default: its manifest's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be written and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "hub": {
+          "default": null,
+          "description": "Hub name or id [default: the Hub of this directory, else PATH's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "Add a key=value label; repeat for more [default: none]",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "default": null,
+          "description": "Name the node [default: its manifest's, else the directory's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_id": {
+          "default": false,
+          "description": "Give a copied directory an id of its own [default: false]",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The repository to adopt",
+          "type": "string"
+        },
+        "tool": {
+          "default": [],
+          "description": "Use orbit, canon, scribe or formation; repeatable [default: Hub's]",
+          "items": {
+            "$ref": "#/$defs/Tool"
+          },
+          "type": "array"
+        },
+        "without_orbit": {
+          "default": false,
+          "description": "Identify the node now and bind Orbit later [default: false]",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "name": "node_register"
   },
   {
@@ -827,6 +1007,95 @@
       "readOnlyHint": false
     },
     "description": "Keep a directory or Git repository as a template snapshot",
+    "inputSchema": {
+      "$defs": {
+        "TemplateKind": {
+          "enum": [
+            "hub",
+            "node"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "default": null,
+          "description": "Require this digest of the tree, sha256:<hex> [default: any]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Report what would be registered and write nothing [default: false]",
+          "type": "boolean"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Kind of template [default: its manifest's]"
+        },
+        "name": {
+          "description": "The name to register it under; constellation- is reserved",
+          "type": "string"
+        },
+        "refresh": {
+          "default": false,
+          "description": "Read the source again and take a new snapshot [default: false]",
+          "type": "boolean"
+        },
+        "revision": {
+          "default": null,
+          "description": "The full commit to pin a Git source to [default: the reference's commit]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Where the template is: a directory, or git+<url>[#<reference>]",
+          "type": "string"
+        },
+        "subdir": {
+          "default": null,
+          "description": "The template's directory in the source [default: the source's root]",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "default": null,
+          "description": "Say what the template is for [default: its manifest's]",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source"
+      ],
+      "type": "object"
+    },
+    "name": "template_add"
+  },
+  {
+    "annotations": {
+      "readOnlyHint": false
+    },
+    "description": "template_register is deprecated. Use template_add instead.",
     "inputSchema": {
       "$defs": {
         "TemplateKind": {

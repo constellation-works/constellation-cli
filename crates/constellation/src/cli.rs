@@ -93,7 +93,26 @@ impl Cli {
         help_width: Option<usize>,
     ) -> Result<Parsed, clap::Error> {
         let command = root(help_width);
-        let matches = command.clone().try_get_matches_from(args)?;
+        // Parse the advertised tree first. Only a successful retry with
+        // the old verbs enabled means the caller used one. A value or
+        // path named "register" must never trigger a warning.
+        let matches = match command.clone().try_get_matches_from(args) {
+            Ok(matches) => matches,
+            Err(_) if args.iter().any(|arg| arg == "register") => {
+                let mut compatibility = command;
+                for noun in ["hub", "node", "template"] {
+                    compatibility = compatibility.mut_subcommand(noun, |cmd| {
+                        cmd.mut_subcommand("add", |add| add.alias("register"))
+                    });
+                }
+                let matches = compatibility.try_get_matches_from(args)?;
+                let warning = matches
+                    .subcommand_name()
+                    .map(|noun| format!("{noun} register is deprecated. Use {noun} add instead."));
+                return Ok(Parsed::Cli(Self::from_arg_matches(&matches)?, warning));
+            }
+            Err(err) => return Err(err),
+        };
         if matches.subcommand_name() == Some("completions") {
             let global = GlobalArgs::from_arg_matches(&matches)?;
             return Ok(Parsed::Completions {
@@ -102,15 +121,15 @@ impl Cli {
                 command: Box::new(command),
             });
         }
-        Ok(Parsed::Cli(Self::from_arg_matches(&matches)?))
+        Ok(Parsed::Cli(Self::from_arg_matches(&matches)?, None))
     }
 }
 
 /// What a parsed command line produced: a [`Cli`] command, or `completions`
 /// handled directly through [`cw_cli::completion::handle`].
 pub(crate) enum Parsed {
-    /// A command derived from [`Cli`].
-    Cli(Cli),
+    /// A command and any migration warning for its caller.
+    Cli(Cli, Option<String>),
     /// `completions <shell>`, handled against the mounted root command.
     Completions {
         global: GlobalArgs,

@@ -18,7 +18,7 @@ const MAX_MILLIS: u64 = (1 << 48) - 1;
 
 /// A workspace's id: `cws_` and a ULID, such as
 /// `cws_01JF4T7Q2M8XK3V9B6N5RDWHPA`. Made once, by the first `init` or
-/// `register`, and kept in the workspace's `constellation.toml`; it never
+/// `add`, and kept in the workspace's `constellation.toml`; it never
 /// changes, whatever the folder or the name.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorkspaceId(String);

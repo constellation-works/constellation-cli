@@ -95,6 +95,55 @@ fn status_returns_what_json_prints() {
 }
 
 #[test]
+fn register_aliases_point_clients_to_add() {
+    let fx = Fixture::new();
+    let path = fx.elsewhere("workshop");
+    fx.ok(&[
+        "hub",
+        "init",
+        "workshop",
+        "--path",
+        path.to_str().unwrap(),
+        "--without-orbit",
+    ]);
+    let node = path.join("codebases/toolkit");
+    fx.ok(&[
+        "node",
+        "init",
+        "toolkit",
+        "--hub",
+        "workshop",
+        "--without-orbit",
+    ]);
+    let source = fx.elsewhere("studio");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("README.md"), "Studio").unwrap();
+    let mut session = Session::start(&fx);
+    for (noun, input) in [
+        (
+            "hub",
+            json!({"path": path, "dry_run": true, "without_orbit": true}),
+        ),
+        (
+            "node",
+            json!({"path": node, "hub": "workshop", "dry_run": true, "without_orbit": true}),
+        ),
+        (
+            "template",
+            json!({"name": "studio", "source": source, "kind": "hub", "dry_run": true}),
+        ),
+    ] {
+        let add = format!("{noun}_add");
+        let current = structured(&session.call(&add, &input));
+        let mut legacy = structured(&session.call(&format!("{noun}_register"), &input));
+        let warnings = legacy.as_object_mut().unwrap().remove("warnings").unwrap();
+        assert!(warnings[0].as_str().unwrap().contains(&add));
+        assert_eq!(legacy, current);
+    }
+    session.close();
+}
+
+#[test]
 fn listings_return_registry_warnings_to_mcp_clients() {
     let fx = Fixture::new();
     let root = fx.root();
@@ -167,7 +216,7 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
             (tool["name"].as_str().unwrap().to_owned(), properties)
         })
         .collect();
-    let declared: BTreeSet<(String, BTreeSet<String>)> = constellation::every_command()
+    let mut declared: BTreeSet<(String, BTreeSet<String>)> = constellation::every_command()
         .into_iter()
         .filter(|(path, cmd)| {
             path != "constellation"
@@ -190,6 +239,11 @@ fn every_command_is_a_tool_whose_parameters_are_its_arguments() {
             (name, arguments)
         })
         .collect();
+    for noun in ["hub", "node", "template"] {
+        let add = format!("{noun}_add");
+        let (_, properties) = declared.iter().find(|(name, _)| *name == add).unwrap();
+        declared.insert((format!("{noun}_register"), properties.clone()));
+    }
     assert_eq!(advertised, declared);
 }
 

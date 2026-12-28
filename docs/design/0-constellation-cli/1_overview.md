@@ -72,7 +72,7 @@ The agent asks Ada the questions only she can answer: what the Hub is for, which
 | Event | The id |
 |---|---|
 | Cloned onto another machine | Read from the clone's `constellation.toml` |
-| Registry deleted | Read back from the manifests by `hub register` |
+| Registry deleted | Read back from the manifests by `hub add` |
 | Checkout moved, or workspace renamed | Unchanged |
 | Node moved to another Hub, or a Hub made a node of a parent | Unchanged |
 | Directory copied | Refused as a duplicate, or given its own id with `--new-id` |
@@ -91,7 +91,7 @@ A tool that is already installed some other way, including with npm, is shown as
 `hub init` and `node init` copy a template. With no flag they use the two built into the program. A user registers their own from any directory or Git repository and names it.
 
 ```text
-$ constellation template register rust-cli git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
+$ constellation template add rust-cli git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
 resolved    agent-main to 2b51a84dd46992aa072bab79bdcb19720c7e7bae
 registered  rust-cli (node)  sha256:6c1f04d2…e2a9
 

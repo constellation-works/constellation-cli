@@ -1,4 +1,4 @@
-//! `template register`: read a source once, check it, and keep it as a
+//! `template add`: read a source once, check it, and keep it as a
 //! read-only snapshot named by its digest. A Git source is pinned to a full
 //! commit. The source is read again only with `--refresh`.
 
@@ -204,12 +204,12 @@ pub(super) fn contained_subdir(
     Ok(root.starts_with(base).then_some(root))
 }
 
-/// `template register <name> <source> [--subdir <dir>] --refresh` for
+/// `template add <name> <source> [--subdir <dir>] --refresh` for
 /// `row`, each value shell-quoted and the run's `--root` kept, so the
 /// command refreshes this registration as written (STD-02 R26, STD-01 R28).
 fn refresh_command(host: &Host, row: &Template) -> String {
     let mut args = format!(
-        "template register {} {}",
+        "template add {} {}",
         shell_quote(row.name.as_str()),
         shell_quote(&row.source)
     );

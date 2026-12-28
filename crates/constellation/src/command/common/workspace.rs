@@ -7,7 +7,7 @@ use crate::output::{
     Output, Payload, RemovePayload, SetupPayload, UpdatePayload, WorkspacePayload,
 };
 
-/// An `init` or `register` report as output, with its notice.
+/// An `init` or `add` report as output, with its notice.
 pub(crate) fn setup(report: &SetupReport) -> Output {
     let payload = SetupPayload::from(report);
     let notice = payload.notice();

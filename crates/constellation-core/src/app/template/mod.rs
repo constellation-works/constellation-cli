@@ -65,13 +65,13 @@ impl Command {
             Self::List { .. } | Self::Show { .. } => None,
             Self::Register(request) if request.dry_run => None,
             Self::Remove { dry_run: true, .. } => None,
-            Self::Register(_) => Some(AuditMeta::new("template register")),
+            Self::Register(_) => Some(AuditMeta::new("template add")),
             Self::Remove { .. } => Some(AuditMeta::new("template remove")),
         }
     }
 }
 
-/// What `template register` was asked.
+/// What `template add` was asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisterRequest {
     /// The name to register under.
@@ -97,7 +97,7 @@ pub struct RegisterRequest {
 /// What a `template` command produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// What `register` did or would do.
+    /// What `add` did or would do.
     Registered(RegisterReport),
     /// Every template.
     Listed(Listing<Vec<TemplateInfo>>),
@@ -197,7 +197,7 @@ pub struct TemplateFile {
     pub agent_instructions: bool,
 }
 
-/// What `register` did.
+/// What `add` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisterReport {
     /// The name.
@@ -227,7 +227,7 @@ pub struct RegisterReport {
     pub excluded: Vec<String>,
 }
 
-/// What `register` did.
+/// What `add` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisterResult {
     /// A new name was registered.
@@ -377,7 +377,7 @@ pub enum Error {
     },
     /// A snapshot no longer has its digest.
     #[error(
-        "the snapshot of {name} no longer matches its digest (expected {expected}, found {actual}); run `constellation template register {name} <source> --refresh`"
+        "the snapshot of {name} no longer matches its digest (expected {expected}, found {actual}); run `constellation template add {name} <source> --refresh`"
     )]
     Corrupt {
         /// The template.

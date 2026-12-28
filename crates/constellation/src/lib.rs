@@ -70,19 +70,19 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
         }
     };
 
-    let global = match &parsed {
-        cli::Parsed::Cli(cli) => &cli.global,
-        cli::Parsed::Completions { global, .. } => global,
+    let (global, migration) = match &parsed {
+        cli::Parsed::Cli(cli, migration) => (&cli.global, migration.as_deref()),
+        cli::Parsed::Completions { global, .. } => (global, None),
     };
     let mut sink = output::sink(output::decide(env, probe, global.requested_format()));
     if let Err(err) = global.check() {
-        return output::fail(&mut sink, &err);
+        return output::finish(&mut sink, Err(err), migration);
     }
 
     Logging::from_env(env, APP).init();
 
-    let cli = match parsed {
-        cli::Parsed::Cli(cli) => cli,
+    let (cli, migration) = match parsed {
+        cli::Parsed::Cli(cli, migration) => (cli, migration),
         cli::Parsed::Completions {
             matches, command, ..
         } => return output::finish_completions(&mut sink, &matches, &command),
@@ -90,7 +90,7 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
 
     let runtime = match constellation_core::start(env, cli.global.root.as_deref()) {
         Ok(runtime) => runtime,
-        Err(err) => return output::finish(&mut sink, Err(err)),
+        Err(err) => return output::finish(&mut sink, Err(err), migration.as_deref()),
     };
 
     // The actor is the user the environment claims; the audit line records
@@ -113,7 +113,7 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
         &runtime,
         &origin,
         || output::completion_scripts(&cli::root_command()),
-        |outcome| output::finish(&mut sink, outcome),
+        |outcome| output::finish(&mut sink, outcome, migration.as_deref()),
     );
 
     if let Some(warning) = warning {

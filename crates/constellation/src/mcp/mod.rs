@@ -35,12 +35,12 @@ use serde_json::Value;
 use crate::cli::root_command;
 use crate::command::{
     self, CatalogAddArgs, CatalogCommand, CatalogFetchArgs, CatalogListArgs, CatalogNameArgs,
-    CatalogRemoveArgs, Command, HubCommand, HubInitArgs, HubListArgs, HubRegisterArgs,
-    HubRemoveArgs, HubShowArgs, HubUpdateArgs, InitArgs, InstallArgs, NodeCommand, NodeInitArgs,
-    NodeListArgs, NodeRegisterArgs, NodeRemoveArgs, NodeShowArgs, NodeUpdateArgs, PluginChangeArgs,
-    PluginCommand, PluginListArgs, PluginSearchArgs, PluginShowArgs, PluginUninstallArgs,
-    StatusArgs, TemplateCommand, TemplateListArgs, TemplateRegisterArgs, TemplateRemoveArgs,
-    TemplateShowArgs, ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
+    CatalogRemoveArgs, Command, HubAddArgs, HubCommand, HubInitArgs, HubListArgs, HubRemoveArgs,
+    HubShowArgs, HubUpdateArgs, InitArgs, InstallArgs, NodeAddArgs, NodeCommand, NodeInitArgs,
+    NodeListArgs, NodeRemoveArgs, NodeShowArgs, NodeUpdateArgs, PluginChangeArgs, PluginCommand,
+    PluginListArgs, PluginSearchArgs, PluginShowArgs, PluginUninstallArgs, StatusArgs,
+    TemplateAddArgs, TemplateCommand, TemplateListArgs, TemplateRemoveArgs, TemplateShowArgs,
+    ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
 use crate::error::{self, TOOL_PANICKED};
 use crate::output::{Payload, completion_scripts};
@@ -88,7 +88,7 @@ pub fn server(runtime: Runtime) -> Result<Server<State>, Error> {
     Server::new(info, runtime, tools()).map_err(error::mcp_error)
 }
 
-/// Every tool, one per command, in the order `tools/list` gives them.
+/// Commands and their migration aliases, in `tools/list` order.
 fn tools() -> Vec<Tool<State>> {
     vec![
         tool::<InitArgs>(&["init"], Access::Mutating, Command::Init),
@@ -110,9 +110,10 @@ fn tools() -> Vec<Tool<State>> {
         tool::<HubInitArgs>(&["hub", "init"], Access::Mutating, |args| {
             Command::Hub(HubCommand::Init(Box::new(args)))
         }),
-        tool::<HubRegisterArgs>(&["hub", "register"], Access::Mutating, |args| {
-            Command::Hub(HubCommand::Register(Box::new(args)))
+        tool::<HubAddArgs>(&["hub", "add"], Access::Mutating, |args| {
+            Command::Hub(HubCommand::Add(Box::new(args)))
         }),
+        legacy_register::<HubAddArgs>("hub", |args| Command::Hub(HubCommand::Add(Box::new(args)))),
         tool::<HubListArgs>(&["hub", "list"], Access::ReadOnly, |args| {
             Command::Hub(HubCommand::List(args))
         }),
@@ -128,8 +129,11 @@ fn tools() -> Vec<Tool<State>> {
         tool::<NodeInitArgs>(&["node", "init"], Access::Mutating, |args| {
             Command::Node(NodeCommand::Init(Box::new(args)))
         }),
-        tool::<NodeRegisterArgs>(&["node", "register"], Access::Mutating, |args| {
-            Command::Node(NodeCommand::Register(Box::new(args)))
+        tool::<NodeAddArgs>(&["node", "add"], Access::Mutating, |args| {
+            Command::Node(NodeCommand::Add(Box::new(args)))
+        }),
+        legacy_register::<NodeAddArgs>("node", |args| {
+            Command::Node(NodeCommand::Add(Box::new(args)))
         }),
         tool::<NodeListArgs>(&["node", "list"], Access::ReadOnly, |args| {
             Command::Node(NodeCommand::List(args))
@@ -143,8 +147,11 @@ fn tools() -> Vec<Tool<State>> {
         tool::<NodeRemoveArgs>(&["node", "remove"], Access::Mutating, |args| {
             Command::Node(NodeCommand::Remove(args))
         }),
-        tool::<TemplateRegisterArgs>(&["template", "register"], Access::Mutating, |args| {
-            Command::Template(TemplateCommand::Register(Box::new(args)))
+        tool::<TemplateAddArgs>(&["template", "add"], Access::Mutating, |args| {
+            Command::Template(TemplateCommand::Add(Box::new(args)))
+        }),
+        legacy_register::<TemplateAddArgs>("template", |args| {
+            Command::Template(TemplateCommand::Add(Box::new(args)))
         }),
         tool::<TemplateListArgs>(&["template", "list"], Access::ReadOnly, |args| {
             Command::Template(TemplateCommand::List(args))
@@ -218,6 +225,24 @@ where
         summary(path),
         access,
         move |runtime, origin, input| call(runtime, origin, wrap(input)),
+    )
+}
+
+/// For one release, accept the old tool names with their original schemas.
+fn legacy_register<I>(noun: &str, wrap: fn(I) -> Command) -> Tool<State>
+where
+    I: DeserializeOwned + JsonSchema + Send + 'static,
+{
+    let warning = format!("{noun}_register is deprecated. Use {noun}_add instead.");
+    Tool::new::<I>(
+        format!("{noun}_register"),
+        warning.clone(),
+        Access::Mutating,
+        move |runtime, origin, input| {
+            let mut result = call(runtime, origin, wrap(input))?;
+            attach_warnings(&mut result, vec![Value::String(warning.clone())]);
+            Ok(result)
+        },
     )
 }
 

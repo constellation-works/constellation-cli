@@ -69,9 +69,9 @@ One program, `constellation`, with nouns for the things it manages. This is the 
 constellation init                      create the home directory
 constellation status                    what exists and what to do next
 
-constellation hub      init | register | list | show | update | remove
-constellation node     init | register | list | show | update | remove
-constellation template register | list | show | remove
+constellation hub      init | add | list | show | update | remove
+constellation node     init | add | list | show | update | remove
+constellation template add | list | show | remove
 constellation tool     install | uninstall | list | show | upgrade
 constellation catalog  add | list | show | fetch | remove
 constellation plugin   search | show | install | uninstall | list | upgrade
@@ -82,12 +82,14 @@ constellation mcp                       serve the same commands to an agent as t
 | Verb | Meaning on every noun |
 |---|---|
 | `init` | Create something new on disk and record it |
-| `register` | Record something that already exists, changing as little of it as possible |
+| `add` | Record something that already exists, changing as little of it as possible |
 | `list`, `show` | Report many records, or one. They write nothing |
 | `update` | Change fields of a record |
 | `remove` | Forget a record. The user's files stay |
 | `install`, `uninstall` | Put a program on the machine, or take off one this CLI installed |
 | `upgrade` | Move an installed program to a newer version |
+
+For one release, `hub register`, `node register` and `template register` forward to `add` with a warning. The corresponding MCP tools keep the `_register` names as deprecated aliases of `hub_add`, `node_add` and `template_add`. Stored workspace origins and JSON action values stay unchanged.
 
 `update` and `upgrade` are separate on purpose. STD-01 §R2 requires one meaning for a verb across nouns, and `hub update` already means editing fields. This departs from the outline, which had `tool update --all`.
 
@@ -214,27 +216,27 @@ depends_on = [{ id = "cws_01JF4T9C5H2YD7M4Q8Z3KXWNEB", name = "toolkit" }]
 
 A Hub's manifest names each node by id. The name beside it is for readers and for the case where the id is unknown on this machine. `path` is written when the node sits inside the Hub and left out otherwise, so a manifest never carries one person's absolute paths.
 
-**How an id is found.** `init` always makes a new one. `register` looks in this order and stops at the first answer.
+**How an id is found.** `init` always makes a new one. `add` looks in this order and stops at the first answer.
 
 1. The workspace's own `constellation.toml`.
 2. An entry in its Hub's manifest. The entry whose `path` resolves inside the Hub to this directory wins. Failing that, the first entry in manifest order whose `remote` equals the directory's sanitized `origin`: its Git `origin` URL with credentials removed, which means the HTTP(S) user name and password, or the SSH password. An SSH user name stays, so `ssh://git:<password>@example.com/hub.git` compares as `ssh://git@example.com/hub.git`. An entry with no `path` can match only by remote. An entry whose `path` is refused (absolute, containing `..`, itself a link, or resolving outside the Hub or to the Hub itself) is skipped for both, so the remote never supplies it an id.
 3. A registry row for this exact path.
 4. Nothing matched, so a new id is made and written to the workspace.
 
-`register --dry-run` says which of the four applied.
+`add --dry-run` says which of the four applied.
 
-`hub register` uses the same eligibility to choose which listed nodes it registers. It registers a node only when its `path` resolves inside the Hub to a directory that exists on this machine, and it takes that node's id from the manifest. A node with no `path`, a node with a refused `path`, and a node whose directory is absent are reported and not written. A node with no `path` is registered by `node register <path> --hub <hub>`, which matches it by remote as step 2 describes. A refused `path` gives the node no id from the manifest.
+`hub add` uses the same eligibility to choose which listed nodes it registers. It registers a node only when its `path` resolves inside the Hub to a directory that exists on this machine, and it takes that node's id from the manifest. A node with no `path`, a node with a refused `path`, and a node whose directory is absent are reported and not written. A node with no `path` is registered by `node add <path> --hub <hub>`, which matches it by remote as step 2 describes. A refused `path` gives the node no id from the manifest.
 
 | Situation | What happens to identity |
 |---|---|
-| The repository is cloned on a second machine | The clone carries `constellation.toml`. `register` there reads the same id |
-| The registry is lost or the machine is rebuilt | `hub register` on each Hub restores each node whose manifest `path` resolves inside the Hub to a directory that exists on this machine, with the id the manifest gives it. A node with no `path` is not restored by `hub register`. When its clone's sanitized `origin` (credentials removed, as step 2 defines) equals the entry's `remote`, `constellation node register <path> --hub <hub>` restores it with that id. A node with a refused `path` gets no id from its entry. A node with no `path`, a refused `path` or an absent directory is reported as `missing`; an absent directory is restored by a later `hub register` once it exists |
-| The checkout moves to another directory | The id is in the moved directory. `register` at the new place, or `update --path`, sees the id already recorded at a path that no longer exists and re-points the row |
+| The repository is cloned on a second machine | The clone carries `constellation.toml`. `add` there reads the same id |
+| The registry is lost or the machine is rebuilt | `hub add` on each Hub restores each node whose manifest `path` resolves inside the Hub to a directory that exists on this machine, with the id the manifest gives it. A node with no `path` is not restored by `hub add`. When its clone's sanitized `origin` (credentials removed, as step 2 defines) equals the entry's `remote`, `constellation node add <path> --hub <hub>` restores it with that id. A node with a refused `path` gets no id from its entry. A node with no `path`, a refused `path` or an absent directory is reported as `missing`; an absent directory is restored by a later `hub add` once it exists |
+| The checkout moves to another directory | The id is in the moved directory. `add` at the new place, or `update --path`, sees the id already recorded at a path that no longer exists and re-points the row |
 | The workspace is renamed | `update --name` rewrites the name in the workspace, in its Hub's manifest and in the registry. The id is unchanged |
 | A node changes Hub, or leaves one | `node update --hub` or `node remove` edits manifests and the registry. The id stays in the workspace |
 | A Hub becomes a node of a parent Hub | It keeps its one id. The parent's manifest lists that id like any other node's |
-| A directory is copied, so two places claim one id | Registering the second is refused while the first still exists, naming both paths. `register --new-id` makes the copy a workspace of its own |
-| Two machines each made an id before either was pushed | The two `constellation.toml` files conflict in Git, where it can be seen. After one is kept, `register` on the other machine adopts it, because the file in the workspace outranks the registry |
+| A directory is copied, so two places claim one id | Registering the second is refused while the first still exists, naming both paths. `add --new-id` makes the copy a workspace of its own |
+| Two machines each made an id before either was pushed | The two `constellation.toml` files conflict in Git, where it can be seen. After one is kept, `add` on the other machine adopts it, because the file in the workspace outranks the registry |
 | `constellation.toml` is deleted from a node | Step 2 recovers the id when the node's manifest entry is eligible, and step 3 when the registry has its row. The file is written again |
 | A manifest names a node id whose directory holds a different id | That node is refused and reported. Nothing is rewritten until the user chooses which file is right |
 | The same name is used by two workspaces with different ids | Names are unique in one registry. The second is refused, naming both, and one is renamed with `update --name` |
@@ -279,7 +281,7 @@ Three checks cannot be column constraints. Each runs inside the write transactio
 
 | Rows | Rebuilt from |
 |---|---|
-| `workspace`, `hub`, `membership`, `dependency`, `label`, `division` | Each workspace's `constellation.toml`, by `hub register` and `node register` |
+| `workspace`, `hub`, `membership`, `dependency`, `label`, `division` | Each workspace's `constellation.toml`, by `hub add` and `node add` |
 | `orbit_binding` | Asking Orbit which workspace sits at each path |
 | `template` | The snapshots under `templates/`, each of which keeps its own record |
 | `tool_install` | The receipts under `tools/` |
@@ -293,7 +295,7 @@ Where a manifest and the registry disagree, the manifest wins for identity, memb
 ```bash
 constellation hub init workshop --tool canon --tool scribe --division studio \
   --description "Ada's product workspaces"
-constellation hub register ~/code/umbrella --name umbrella
+constellation hub add ~/code/umbrella --name umbrella
 constellation hub list --division studio
 constellation hub show workshop
 constellation hub update workshop --description "Products and shared crates" --tool formation
@@ -342,11 +344,11 @@ workshop/
 
 This is the shape of the existing private umbrella, reduced to what an empty Hub needs. Nodes are separate repositories under an ignored `codebases/`, never a monorepo.
 
-**`hub register` adopts a workspace that exists.** It finds or makes the id as [Identity](#identity) describes and reads an existing `constellation.toml` to restore the registry rows it describes. It creates a missing manifest or rewrites an existing one when the reconciled manifest differs; conflicting supplied fields are refused. Among the supplied fields, the one exception is `--name` under `--new-id`: a copy that takes an id of its own may name itself differently from the name in its copied manifest, while a conflicting description, division or label is still refused. It binds Orbit as step 5 does and scaffolds nothing. It synchronizes the generated block of an existing `INDEX.md` only when the markers are present; a missing or unmarked index is left alone.
+**`hub add` adopts a workspace that exists.** It finds or makes the id as [Identity](#identity) describes and reads an existing `constellation.toml` to restore the registry rows it describes. It creates a missing manifest or rewrites an existing one when the reconciled manifest differs; conflicting supplied fields are refused. Among the supplied fields, the one exception is `--name` under `--new-id`: a copy that takes an id of its own may name itself differently from the name in its copied manifest, while a conflicting description, division or label is still refused. It binds Orbit as step 5 does and scaffolds nothing. It synchronizes the generated block of an existing `INDEX.md` only when the markers are present; a missing or unmarked index is left alone.
 
 **`hub update`** changes `--name`, `--path`, `--description`, `--remote`, `--branch`, `--division`, `--label` and adds tools with `--tool`. A partial update changes only the fields given. Taking a tool away from a workspace is not offered ([what waits](#what-waits)).
 
-**`hub remove`** deletes the registry rows for the Hub and its memberships. Its files, its `constellation.toml` and its Orbit workspace stay. A later `hub register` on the same path restores it with the same id.
+**`hub remove`** deletes the registry rows for the Hub and its memberships. Its files, its `constellation.toml` and its Orbit workspace stay. A later `hub add` on the same path restores it with the same id.
 
 **A division** is a name shared by several Hubs. It filters `hub list`, appears in `status`, and has no other behaviour. It borrows Formation's word, where a division is the set of workspaces under one chief, so a Hub's division can name the chief that commands it. A division is not a parent Hub. A parent Hub is a real workspace with its own repository and records, made by registering one Hub as a node of another ([nodes](#nodes)).
 
@@ -393,14 +395,14 @@ NEXT    constellation tool install orbit
 NEXT    constellation hub init workshop        binds Orbit and finishes
 ```
 
-Running the same command again without the flag binds Orbit and changes nothing else. The same flag and the same two states apply to `hub register`, `node init` and `node register`.
+Running the same command again without the flag binds Orbit and changes nothing else. The same flag and the same two states apply to `hub add`, `node init` and `node add`.
 
 ## Nodes
 
 ```bash
 constellation node init toolkit --hub workshop
 constellation node init lantern --hub workshop --dependency toolkit
-constellation node register ~/code/atlas --hub fieldnotes --dependency toolkit
+constellation node add ~/code/atlas --hub fieldnotes --dependency toolkit
 constellation node list --hub workshop
 constellation node show lantern
 constellation node update lantern --dependency toolkit --label tier=product
@@ -420,9 +422,9 @@ constellation node remove lantern --confirm
 
 `node init` follows the same seven steps as `hub init`. Its built-in template, `constellation-node`, is the smallest that meets the project-docs standard's start: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/README.md` and `docs/design/`. Step 4 writes the node's own `constellation.toml` and adds or updates its entry in the parent Hub's manifest. It also synchronizes the generated block of the parent Hub's `INDEX.md` when the file exists and has the markers; it leaves a missing or unmarked index alone.
 
-**`node register`** records an existing repository as a node. It creates the repository's `constellation.toml` when missing and rewrites it when the reconciled manifest differs; conflicting supplied fields are refused. It also writes whatever `orbit workspace init` writes when Orbit has no workspace at the path. As with `node init`, it adds the node to the parent Hub's manifest, creating that manifest from the registry when it is missing and rewriting an existing one when reconciliation changes it. It synchronizes an existing, marked parent `INDEX.md` whether or not the manifest is written, leaving a missing or unmarked index alone. `--new-id` gives a copied directory an identity of its own, and with it `--name` may differ from the name in the copied `constellation.toml`. A conflicting description or label is still refused; a label conflicts when the copied file holds its key with another value. `--division` is a `hub register` flag only, so `node register` refuses it as a usage error.
+**`node add`** records an existing repository as a node. It creates the repository's `constellation.toml` when missing and rewrites it when the reconciled manifest differs; conflicting supplied fields are refused. It also writes whatever `orbit workspace init` writes when Orbit has no workspace at the path. As with `node init`, it adds the node to the parent Hub's manifest, creating that manifest from the registry when it is missing and rewriting an existing one when reconciliation changes it. It synchronizes an existing, marked parent `INDEX.md` whether or not the manifest is written, leaving a missing or unmarked index alone. `--new-id` gives a copied directory an identity of its own, and with it `--name` may differ from the name in the copied `constellation.toml`. A conflicting description or label is still refused; a label conflicts when the copied file holds its key with another value. `--division` is a `hub add` flag only, so `node add` refuses it as a usage error.
 
-**Registering a Hub as a node makes a parent Hub.** `constellation node register ~/workshop --hub portfolio` adds `workshop` to `portfolio`. `workshop` stays a Hub with its own nodes and keeps its one id. The cycle check refuses a Hub that would become its own ancestor. Joining a parent grants nothing: the registry records membership, and authority stays where DM-05 puts it.
+**Registering a Hub as a node makes a parent Hub.** `constellation node add ~/workshop --hub portfolio` adds `workshop` to `portfolio`. `workshop` stays a Hub with its own nodes and keeps its one id. The cycle check refuses a Hub that would become its own ancestor. Joining a parent grants nothing: the registry records membership, and authority stays where DM-05 puts it.
 
 **A dependency** says one workspace needs another, such as a product needing shared crates. It may cross Hubs. In the first release it is recorded by id, shown both ways (`node show toolkit` lists what depends on it) and checked for cycles. Nothing else reads it yet.
 
@@ -430,17 +432,17 @@ constellation node remove lantern --confirm
 
 ## Templates
 
-A template is a directory tree that `hub init` or `node init` copies into a new workspace. Two are built into the program, and a user can register their own from any directory or Git repository. `template list`, `register` and `show` are in the first release, with `remove` beside them.
+A template is a directory tree that `hub init` or `node init` copies into a new workspace. Two are built into the program, and a user can register their own from any directory or Git repository. `template list`, `add` and `show` are in the first release, with `remove` beside them.
 
 ```bash
 constellation template list
 constellation template list --kind node
 constellation template show rust-cli
-constellation template register studio-hub ~/templates/studio-hub --kind hub \
+constellation template add studio-hub ~/templates/studio-hub --kind hub \
   --summary "Our Hub layout with release runbooks"
-constellation template register rust-cli \
+constellation template add rust-cli \
   git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
-constellation template register studio-hub ~/templates/studio-hub --refresh
+constellation template add studio-hub ~/templates/studio-hub --refresh
 ```
 
 ### The two paths
@@ -455,16 +457,16 @@ constellation node init toolkit --hub workshop
 **A template of the user's own** is registered once and then named.
 
 ```bash
-constellation template register studio-hub ~/templates/studio-hub --kind hub
+constellation template add studio-hub ~/templates/studio-hub --kind hub
 constellation hub init fieldnotes --template studio-hub
 
-constellation template register rust-cli \
+constellation template add rust-cli \
   git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
 constellation node init lantern --hub workshop --template rust-cli
 ```
 
 ```text
-$ constellation template register rust-cli git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
+$ constellation template add rust-cli git+https://github.com/constellation-works/rust-cli-template#agent-main --kind node
 resolved    agent-main to 2b51a84dd46992aa072bab79bdcb19720c7e7bae
 registered  rust-cli (node)  sha256:6c1f04d2…e2a9
 stored      ~/.constellation/templates/sha256-6c1f04d2…e2a9   read-only
@@ -525,7 +527,7 @@ A registered template is an unchanging snapshot. Registering reads the source on
 | Immutable | The snapshot is stored under `templates/sha256-<digest>/` with every file read-only. Nothing edits it. A different tree gets a different directory |
 | Checked at use | `init` computes the snapshot's digest again before copying. A mismatch is refused as `template_corrupt` |
 | Offline reuse | `init` needs no network and never reads the source again |
-| Explicit refresh | Only the following command replaces the registered snapshot mapping after reading the source again: `template register <name> <source> --refresh`. It stores a new snapshot and points the name at it. Workspaces already made keep the digest they were made from |
+| Explicit refresh | Only the following command replaces the registered snapshot mapping after reading the source again: `template add <name> <source> --refresh`. It stores a new snapshot and points the name at it. Workspaces already made keep the digest they were made from |
 | Reproducible | A workspace records the template's name and digest in its `constellation.toml`. Registering the same commit on another machine gives the same digest, and `--digest sha256:<hex>` makes registration fail unless it does |
 
 A snapshot no name points to any more is deleted at the refresh or removal that orphaned it. Each snapshot keeps a small record beside it with its name, source, revision and digest, which is how the registry's `template` rows are rebuilt.
@@ -590,7 +592,7 @@ NEXT         bash scripts/init.sh {{name}} --kind cli
 |---|---|---|
 | Everyone | The two built-in templates ship inside the program and change only with a release | First release |
 | One person | A directory, or a Git repository registered by its address. A repository can hold several templates, picked with `--subdir` | First release |
-| A team sharing a Hub | The Hub's manifest lists the templates the team uses, with source, commit and digest. `status` then prints the `template register` command, digest included, for any that are missing on this machine | First release |
+| A team sharing a Hub | The Hub's manifest lists the templates the team uses, with source, commit and digest. `status` then prints the `template add` command, digest included, for any that are missing on this machine | First release |
 | Anyone, by search | Template entries in a catalog, found like plugins and kept apart as `official/` and third-party in the same way | With [catalogs](#plugins-and-catalogs), after S4 |
 
 ```toml
@@ -904,12 +906,12 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | The name is taken | Refused at step 1, naming the workspace that holds it |
 | The path is registered to another workspace | Refused, naming that workspace |
 | The id is already registered at another path that still exists | Refused, naming both paths. See [Identity](#identity) for moves and copies |
-| `init` targets a directory that is not empty | Refused, pointing at `register` |
+| `init` targets a directory that is not empty | Refused, pointing at `add` |
 | A file `init` would write already exists (only on a re-run) | Identical: skipped. Different: kept and reported as `kept`. Never overwritten |
 | A rerun of `init` for the same workspace finds its own `constellation.toml` malformed or holding another workspace's id | Refused with `manifest_invalid` or `id_conflict` before any workspace change; the file, the tree and the registry are left alone |
 | A Hub `init` rerun finds its own manifest missing | Registry reconstruction restores members and dependencies, and includes a template entry only when a Hub or member origin pin matches the current registration's digest. A removed or refreshed registration without a matching pin contributes no entry at this phase. The Hub's own template is resolved against the current registration and Create uses its current snapshot. Identify writes its current template entry even if its digest changed and no pin matches, while retaining the Hub's original origin pin. If the Hub's own registered template was removed, `template_unknown` stops the rerun before the manifest is written |
 | Two commands at once | The second waits ten seconds for the home directory's lock, then fails with `busy` |
-| `registry.db` is lost | `init`, then `hub register` on each Hub. Hub ids, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots. Nodes come back under the rule in the row above: a contained directory that exists is restored by `hub register`, and a pathless node needs `constellation node register <path> --hub <hub>` once its clone's sanitized `origin` (credentials removed, as step 2 defines) matches its `remote` |
+| `registry.db` is lost | `init`, then `hub add` on each Hub. Hub ids, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots. Nodes come back under the rule in the row above: a contained directory that exists is restored by `hub add`, and a pathless node needs `constellation node add <path> --hub <hub>` once its clone's sanitized `origin` (credentials removed, as step 2 defines) matches its `remote` |
 | A manifest names a node that is not on this machine | The node is reported as `missing` and not written, whether it has no `path`, a refused one, or a directory that is not there. Nothing is cloned ([what waits](#what-waits)) |
 | A download fails its signature or its checksum | The download is deleted and nothing is installed. The version in use is unchanged |
 | A new tool version will not start or reports another version | It is left unlinked under `tools/` and reported. The version in use is unchanged |
@@ -953,14 +955,14 @@ Ada already has `~/code/umbrella` with repositories under it, and Orbit installe
 
 ```bash
 constellation tool list
-constellation hub register ~/code/umbrella --name umbrella --dry-run
-constellation hub register ~/code/umbrella --name umbrella
-constellation node register ~/code/umbrella/codebases/atlas --hub umbrella
-constellation node register ~/code/umbrella/codebases/toolkit --hub umbrella
+constellation hub add ~/code/umbrella --name umbrella --dry-run
+constellation hub add ~/code/umbrella --name umbrella
+constellation node add ~/code/umbrella/codebases/atlas --hub umbrella
+constellation node add ~/code/umbrella/codebases/toolkit --hub umbrella
 constellation node update atlas --dependency toolkit
 ```
 
-`tool list` shows Orbit as `external (npm)`. Nothing is installed over it and every later step uses it. The dry run shows the one file each `register` would add, a `constellation.toml` holding a new id, and that each directory already has an Orbit workspace to adopt. Finding the repositories is the agent's job: it lists the directory and runs `node register` for each one the user confirms. The CLI has no scan.
+`tool list` shows Orbit as `external (npm)`. Nothing is installed over it and every later step uses it. The dry run shows the one file each `add` would add, a `constellation.toml` holding a new id, and that each directory already has an Orbit workspace to adopt. Finding the repositories is the agent's job: it lists the directory and runs `node add` for each one the user confirms. The CLI has no scan.
 
 ### Resumed setup
 
@@ -972,23 +974,23 @@ Ada clones `workshop` and its nodes onto a second machine that has never run the
 
 ```bash
 constellation init
-constellation hub register ~/workshop
+constellation hub add ~/workshop
 constellation status
 ```
 
-`hub register` reads the Hub's id and its nodes from `constellation.toml`. `toolkit` and `lantern` sit inside the Hub, so each is matched to its own file and recorded with the same id as on the first machine. A node kept elsewhere has no `path` in the manifest, so `hub register` reports it as `missing`; `constellation node register <path> --hub workshop` restores it once its clone's sanitized `origin` (credentials removed, as step 2 defines) equals the manifest's `remote`. Orbit is bound by path where it knows the workspace. The same three commands restore a machine whose `registry.db` was deleted, except that a node kept elsewhere also needs its `node register` line.
+`hub add` reads the Hub's id and its nodes from `constellation.toml`. `toolkit` and `lantern` sit inside the Hub, so each is matched to its own file and recorded with the same id as on the first machine. A node kept elsewhere has no `path` in the manifest, so `hub add` reports it as `missing`; `constellation node add <path> --hub workshop` restores it once its clone's sanitized `origin` (credentials removed, as step 2 defines) equals the manifest's `remote`. Orbit is bound by path where it knows the workspace. The same three commands restore a machine whose `registry.db` was deleted, except that a node kept elsewhere also needs its `node add` line.
 
 ### Two Hubs, a division and a shared dependency
 
 Ada keeps products in `workshop` and research in `fieldnotes`. Both are in the division `studio`. `atlas`, in `fieldnotes`, uses the shared crates in `toolkit`, in `workshop`. A parent Hub, `portfolio`, coordinates both.
 
 ```bash
-constellation template register studio-hub ~/templates/studio-hub --kind hub
+constellation template add studio-hub ~/templates/studio-hub --kind hub
 constellation hub init fieldnotes --division studio --template studio-hub
 constellation node init atlas --hub fieldnotes --dependency toolkit
 constellation hub init portfolio
-constellation node register ~/workshop --hub portfolio
-constellation node register ~/fieldnotes --hub portfolio
+constellation node add ~/workshop --hub portfolio
+constellation node add ~/fieldnotes --hub portfolio
 constellation hub list --division studio
 constellation node show toolkit
 ```

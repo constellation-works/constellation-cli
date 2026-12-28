@@ -6,7 +6,7 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 
 | Code | Meaning | Fix |
 |---|---|---|
-| `template_corrupt` | A snapshot no longer matches its digest | `constellation template register <name> <source> --refresh` |
+| `template_corrupt` | A snapshot no longer matches its digest | `constellation template add <name> <source> --refresh` |
 | `template_unknown`, `template_kind_mismatch` | No template of the needed kind has the name | Use one `constellation template list --kind <kind>` shows |
 | `template_name_reserved` | Names starting `constellation-` belong to the built-in templates | Pick another name |
 | `template_source_differs` | The name is registered from another source | Pick another name, or `template remove` the old one with the user's yes |
@@ -16,7 +16,7 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 | `tree_entry_refused` | A Git template holds an unsupported entry: a submodule, a link target that is not UTF-8, or an occupied link path. A store refusal of a path also reports this code: see `tree_entry_refused` in [`recovery-store.md`](recovery-store.md) | Show the user the entry the error names |
 | `template_kind_missing` | Neither a manifest nor `--kind` says what it makes | Pass `--kind hub` or `--kind node` |
 | `template_digest_mismatch` | The tree's digest, or a registered name's, is not the one `--digest` named | Do not register it; the source is not what was shared. For a registered name whose source has moved on, `--refresh` reads it again |
-| `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template register <name> <source> --revision <commit> --refresh` with the user's yes |
+| `template_revision_differs` | A registered Git template is pinned to another commit than `--revision` | `constellation template add <name> <source> --revision <commit> --refresh` with the user's yes |
 | `template_source_missing` | The named source is not a directory | Check the path the error names; register a directory that exists |
 | `template_source_relative` | A relative source has no current directory to read it against | Pass an absolute directory |
 | `template_subdir_invalid` | `--subdir` names no directory inside the source | Pass a `--subdir` inside the source |
@@ -28,13 +28,13 @@ Codes from `template` commands, and from `hub init` or `node init` when they lay
 
 ## Legacy template source
 
-`remote_credentials` also comes from `hub init` or `node init` when neither `--remote` nor the Hub manifest holds a credential. The registered template that `init` lays down (named by `--template`, or recorded on the workspace for a rerun) has a Git source that still holds credentials. A source recorded before `template register` refused credentials keeps them. Init refuses before it changes anything.
+`remote_credentials` also comes from `hub init` or `node init` when neither `--remote` nor the Hub manifest holds a credential. The registered template that `init` lays down (named by `--template`, or recorded on the workspace for a rerun) has a Git source that still holds credentials. A source recorded before `template add` refused credentials keeps them. Init refuses before it changes anything.
 
 Do not read the recorded source back with `constellation template show` or `constellation template list` (including `--json` or the `template_list` MCP tool): each prints the unredacted source. Name the template from the command the user ran or from the workspace's record. Use the repository address with its user name and password removed; the user supplies it if you do not have it. Keep any `git+` prefix. Credentials stay in a Git credential helper or SSH agent.
 
 - **New workspace.** Register the clean address under a name no template holds, then run the same `init` with that name:
-  `constellation template register <new-name> <clean-address> --kind <hub|node>`, then `constellation hub init <name> --template <new-name>` (or `constellation node init <name> --hub <hub> --template <new-name>`). Leave the legacy registration as it is. Remove it with `constellation template remove <legacy-name> --confirm` only with the user's yes.
+  `constellation template add <new-name> <clean-address> --kind <hub|node>`, then `constellation hub init <name> --template <new-name>` (or `constellation node init <name> --hub <hub> --template <new-name>`). Leave the legacy registration as it is. Remove it with `constellation template remove <legacy-name> --confirm` only with the user's yes.
 - **Existing workspace.** A rerun resumes the template the workspace was started from, so `--template <new-name>` gets `template_differs`. Registering the clean address under the same name gets `template_source_differs`, and `--refresh` does not replace the recorded source. With the user's yes:
   1. `constellation template remove <legacy-name> --confirm`. Workspaces made from it are untouched.
-  2. `constellation template register <legacy-name> <clean-address> --kind <hub|node>`, with the same `--subdir` and `--revision` as the original registration if it had them. Ask the user for those values; do not read them from the registry, which prints the recorded source.
+  2. `constellation template add <legacy-name> <clean-address> --kind <hub|node>`, with the same `--subdir` and `--revision` as the original registration if it had them. Ask the user for those values; do not read them from the registry, which prints the recorded source.
   3. Run the same `init` again, without `--template` or with the name the workspace was started from.

@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-core library as it is: the apps, their flows and rules, the host and its ports, composition and the environment capture."
 created_date: 2026-11-25
-updated_date: 2026-12-22
+updated_date: 2026-12-28
 ---
 
 # constellation-core
@@ -109,7 +109,7 @@ app/                 Defines one app per subject; imports composition, host, nex
   hub/
     mod.rs           Command, Outcome, the reports, Error, exec; HubApp; the engine node shares; inspect() for status
     book.rs          every workspace, Hub, membership, dependency and binding, read once, with lookups
-    setup.rs         init and register: the seven converging steps, a dry run, a Hub's nodes restored
+    setup.rs         init and add: the seven converging steps, a dry run, a Hub's nodes restored
     identity.rs      a workspace's id: its own file, the Hub's manifest, the registry, else minted
     orbit.rs         orbit workspace list and init, run in the workspace; Orbit absent or not set up
     file.rs          constellation.toml, the Hub's manifest entries and INDEX.md block, the Formation house file

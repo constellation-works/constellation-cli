@@ -1,6 +1,6 @@
 Adopt an existing repository as a node of a Hub
 
-Usage: constellation node register [OPTIONS] <PATH>
+Usage: constellation node add [OPTIONS] <PATH>
 
 Arguments:
   <PATH>  The repository to adopt
@@ -24,9 +24,9 @@ Global options:
       --json             Shorthand for --format json [default: false]
 
 Examples:
-  constellation node register ~/workshop/codebases/toolkit --hub workshop
-  constellation node register ~/fieldnotes --hub workshop --dry-run
-  constellation node register ~/fieldnotes --hub workshop
+  constellation node add ~/workshop/codebases/toolkit --hub workshop
+  constellation node add ~/fieldnotes --hub workshop --dry-run
+  constellation node add ~/fieldnotes --hub workshop
 
 Writes the node's manifest, constellation.toml, creating it when missing and
 rewriting it when the adopted values differ. It adds the node to its

@@ -17,10 +17,16 @@ use crate::output::{catalog, init, plugin, status, template, tool, workspace};
 pub(crate) fn finish<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     outcome: Result<Output, Error>,
+    migration: Option<&str>,
 ) -> ExitCode {
     match outcome.and_then(|output| emit(sink, &output)) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => report(sink, &err),
+        Ok(()) => {
+            if let Some(message) = migration {
+                sink.warn(message);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => report(sink, &err, migration),
     }
 }
 
@@ -99,7 +105,7 @@ pub(crate) fn finish_completions<O: Write, E: Write>(
     cw_cli::completion::handle(matches, command, sink);
     match sink.finish().map_err(error::output_error) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => report(sink, &err),
+        Err(err) => report(sink, &err, None),
     }
 }
 

@@ -1,6 +1,6 @@
 Adopt an existing directory as a Hub
 
-Usage: constellation hub register [OPTIONS] <PATH>
+Usage: constellation hub add [OPTIONS] <PATH>
 
 Arguments:
   <PATH>  The directory to adopt
@@ -23,8 +23,8 @@ Global options:
       --json             Shorthand for --format json [default: false]
 
 Examples:
-  constellation hub register ~/fieldnotes --dry-run
-  constellation hub register ~/workshop
+  constellation hub add ~/fieldnotes --dry-run
+  constellation hub add ~/workshop
 
 Writes the manifest, constellation.toml, creating it when missing and
 rewriting it when the adopted values differ, and adopts Orbit's workspace at the path.
@@ -32,5 +32,5 @@ The managed INDEX.md block is synchronized when the file carries the
 markers; a missing INDEX.md is left alone. A listed node is registered
 automatically only when its path resolves inside the Hub to an existing
 directory on this machine.
-For a node with no path, run: constellation node register <path> --hub <hub>.
+For a node with no path, run: constellation node add <path> --hub <hub>.
 A copied directory takes --new-id.

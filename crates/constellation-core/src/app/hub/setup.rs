@@ -1,4 +1,4 @@
-//! `init` and `register`, for a Hub or a node: the seven steps. Step 1
+//! `init` and `add`, for a Hub or a node: the seven steps. Step 1
 //! checks everything that could refuse and writes nothing; each later step
 //! is skipped when its result is already there, so a re-run after a
 //! failure finishes the work and a second run changes nothing. Identity is
@@ -81,7 +81,7 @@ enum Binding {
     Made,
 }
 
-/// Run `init` or `register` for `role`.
+/// Run `init` or `add` for `role`.
 pub(crate) fn setup(
     ctx: &Ctx<'_>,
     role: Role,
@@ -714,7 +714,7 @@ fn check(
     })
 }
 
-/// A flag's value against the file's: on `register` a different value is
+/// A flag's value against the file's: on `add` a different value is
 /// refused, since the file wins.
 fn differ(
     field: &'static str,
@@ -1043,7 +1043,7 @@ pub(super) fn place_of(host: &Host, absolute: &Path) -> Result<PathBuf, Error> {
 }
 
 /// The command that resumes a setup of `name` at `path`, made by `how` as
-/// `role`. Only `node init` and `node register` take `--hub`: a Hub is
+/// `role`. Only `node init` and `node add` take `--hub`: a Hub is
 /// resumed by the `hub` form, which keeps the membership already recorded
 /// when it sits in another Hub.
 pub(super) fn rerun(
@@ -1061,7 +1061,7 @@ pub(super) fn rerun(
     let place = crate::next::shell_quote(&path.display().to_string());
     let args = match how {
         How::Init => format!("{} init {name}{hub} --path {place}", role.as_str()),
-        How::Register => format!("{} register {place}{hub}", role.as_str()),
+        How::Register => format!("{} add {place}{hub}", role.as_str()),
     };
     host.machine().command(&args)
 }
@@ -1776,8 +1776,8 @@ fn dry_run(ctx: &Ctx<'_>, plan: &Plan) -> Result<SetupReport, Error> {
     })
 }
 
-/// `hub register`'s second half: each node the Hub's manifest lists that
-/// sits on this machine is registered as `node register` would, adopting
+/// `hub add`'s second half: each node the Hub's manifest lists that
+/// sits on this machine is registered as `node add` would, adopting
 /// Orbit's workspace where Orbit knows it and never making one.
 fn restore_nodes(ctx: &Ctx<'_>, report: &SetupReport) -> Result<Vec<NodeFound>, Error> {
     let host = ctx.state();

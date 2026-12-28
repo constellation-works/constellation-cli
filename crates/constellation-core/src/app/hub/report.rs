@@ -277,7 +277,7 @@ fn detail(
                     Ok(operands) => next.push(Next::new(
                         Rank::Missing,
                         host.machine().command(&format!(
-                            "template register {} {operands} --digest {}",
+                            "template add {} {operands} --digest {}",
                             listed.name, listed.digest
                         )),
                         format!("{}'s manifest lists the template {}", row.name, listed.name),
@@ -522,7 +522,7 @@ fn absent_node(
     };
     let register = |path: &Path| {
         host.machine().command(&format!(
-            "node register {} --hub {}",
+            "node add {} --hub {}",
             shell_quote(&path.display().to_string()),
             hub.name
         ))
@@ -554,7 +554,7 @@ fn absent_node(
         (None, _, _) | (Some(_), false, None) => next.push(Next::new(
             Rank::Missing,
             host.machine()
-                .command(&format!("node register <path> --hub {}", hub.name)),
+                .command(&format!("node add <path> --hub {}", hub.name)),
             format!(
                 "{}'s manifest lists {}, kept outside the Hub",
                 hub.name, node.name

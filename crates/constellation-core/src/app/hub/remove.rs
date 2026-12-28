@@ -1,6 +1,6 @@
 //! `hub remove` and `node remove`: forget registry records. Files, each
 //! workspace's own `constellation.toml` and Orbit's workspace stay, so a
-//! later `register` restores the same id. A removed node also leaves its
+//! later `add` restores the same id. A removed node also leaves its
 //! Hub's manifest and `INDEX.md`.
 
 use super::book::Book;

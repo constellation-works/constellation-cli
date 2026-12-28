@@ -249,7 +249,7 @@ pub(super) fn remote_problem(remote: &str) -> Option<String> {
     check_url(remote)
 }
 
-/// The operands of `template register` for a manifest's `[[template]]`, each
+/// The operands of `template add` for a manifest's `[[template]]`, each
 /// one shell-quoted, or why they cannot be written safely.
 ///
 /// A `./` source is read relative to the Hub and may not leave it; any other
