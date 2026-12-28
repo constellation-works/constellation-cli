@@ -50,8 +50,11 @@ scripts when they differ from this binary's copy. `migrated` covers the
 registry when its older format is brought to this binary's format. `kept`
 means something is left alone, such as an edited `config.toml`.
 
-A second run changes nothing. `--dry-run` reports the steps and writes
-nothing. `init` never edits a shell profile: it prints the `export PATH=...`
+A second run leaves the setup files and registry records unchanged and
+reports each step `unchanged`. It still appends a start and an outcome for
+that `init` to the audit log, `audit.jsonl` (see [Audit log](#audit-log)).
+`--dry-run` reports the steps and writes nothing, not even an audit entry.
+`init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 
 `init` deletes nothing under the guide skill's directory, and no step reports

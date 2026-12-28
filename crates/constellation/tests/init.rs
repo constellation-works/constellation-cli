@@ -1,5 +1,6 @@
 //! `init` through the built binary: the home directory and the guide skill,
-//! a second run that changes nothing, the scope `--root` sets, a home
+//! a second run whose setup steps are unchanged but which still appends
+//! its audit start and outcome, the scope `--root` sets, a home
 //! that cannot be written (STD-01 R5, R28, R31), and the `PATH` line that
 //! `init` and `status` suggest, which POSIX `sh` keeps literal (STD-05 R28).
 #![cfg_attr(
@@ -25,6 +26,15 @@ use support::release::present;
 
 fn json(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("one JSON document")
+}
+
+/// Every record of the audit log under `root`, one JSON object per line.
+fn audit_records(root: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(root.join("audit.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
 }
 
 #[test]
@@ -91,6 +101,7 @@ fn init_writes_the_home_and_the_guide_and_a_second_run_is_unchanged() {
     let home: Vec<_> = std::fs::read_dir(fx.home()).unwrap().collect();
     assert!(home.is_empty(), "a scoped init wrote into HOME: {home:?}");
 
+    let audit_before = audit_records(&root).len();
     let again = json(
         &fx.ok(&[
             "--root",
@@ -105,6 +116,19 @@ fn init_writes_the_home_and_the_guide_and_a_second_run_is_unchanged() {
     for step in again["steps"].as_array().unwrap() {
         assert_eq!(step["result"], "unchanged", "{step}");
     }
+    // The setup steps are unchanged, but a completed non-dry-run repeat
+    // still appends its audit start and outcome (docs/usage.md, Audit log).
+    let appended = audit_records(&root).split_off(audit_before);
+    let [start, outcome] = appended.as_slice() else {
+        panic!("expected a start and an outcome, got {appended:?}");
+    };
+    assert_eq!(start["phase"], "started", "{start}");
+    assert_eq!(start["command"], "init", "{start}");
+    assert_eq!(outcome["phase"], "outcome", "{outcome}");
+    assert_eq!(outcome["id"], start["id"], "{outcome}");
+    assert_eq!(outcome["command"], "init", "{outcome}");
+    assert_eq!(outcome["status"], "success", "{outcome}");
+    assert!(outcome["error_code"].is_null(), "{outcome}");
 
     let status = json(&fx.ok(&["--root", root_arg, "status", "--json"]).stdout);
     assert_eq!(status["home"]["state"], "ready");
