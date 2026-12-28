@@ -18,6 +18,7 @@ use super::{Change, ChangeReport, ChangeResult, Detail, Error, NamespaceState, r
 use crate::app::catalog;
 use crate::composition::Ctx;
 use crate::host::Host;
+use crate::next::shell_quote;
 
 /// Which of the two commands runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,14 +195,14 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 /// The steps, as the plan prints them.
 fn steps(detail: &Detail, staged: &Path, use_upgrade: bool) -> Vec<String> {
     let version = &detail.version;
+    let place = shell_quote(&staged.display().to_string());
     let hand = if use_upgrade {
         format!(
-            "run `orbit plugin upgrade {} {}`; Orbit disables it if it asks for more",
-            detail.entry.namespace,
-            staged.display()
+            "run `orbit plugin upgrade {} {place}`; Orbit disables it if it asks for more",
+            detail.entry.namespace
         )
     } else {
-        format!("run `orbit plugin add {}`", staged.display())
+        format!("run `orbit plugin add {place}`")
     };
     vec![
         format!(

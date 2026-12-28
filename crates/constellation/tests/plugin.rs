@@ -1088,6 +1088,85 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
     }
 }
 
+/// The Orbit handoff command in `plugin <verb>`'s plan, the same in the
+/// JSON and the human view.
+fn planned_handoff(fx: &Fixture, root: &str, verb: &str, plugin: &str) -> String {
+    let args = scoped(root, &["plugin", verb, plugin]);
+    let mut json_args = args.clone();
+    json_args.push("--json");
+    let plan = json(&fx.ok(&json_args).stdout);
+    assert_eq!(plan["result"], "planned");
+    let step = plan["steps"][4].as_str().expect("the handoff step");
+    let (_, rest) = step.split_once('`').expect("the step opens a command");
+    let (command, _) = rest.rsplit_once('`').expect("the step closes a command");
+    let text = fx.ok(&args);
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("STEP 5") && line.ends_with(step)),
+        "the human plan must print the same command: {text}"
+    );
+    command.to_owned()
+}
+
+#[test]
+fn plugin_plans_keep_the_staging_path_as_one_shell_argument() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    let root = fx.elsewhere("team data/it's/constellation");
+    for ancestor in root.ancestors().take(4).skip(1) {
+        fs::set_permissions(ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let root_arg = root.to_str().unwrap();
+    let plugin = "acme/release-notes";
+    fx.ok(&scoped(root_arg, &["init"]));
+    init_orbit(&root.join("orbit"));
+    fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
+
+    let staged = root.join("staging/acme/release-notes/1.2.0");
+    let add = planned_handoff(&fx, root_arg, "install", plugin);
+    assert_eq!(
+        shell_words(&fx, &add),
+        ["orbit", "plugin", "add", staged.to_str().unwrap()]
+    );
+
+    let shown = json(
+        &fx.ok(&scoped(root_arg, &["plugin", "show", plugin, "--json"]))
+            .stdout,
+    );
+    let digest = shown["digest"].as_str().unwrap();
+    fx.ok(&scoped(
+        root_arg,
+        &["plugin", "install", plugin, "--digest", digest, "--confirm"],
+    ));
+    let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+    let next_digest = fx.digest_of(&source, &revision);
+    let next = entry(
+        "release-notes",
+        "Draft release notes",
+        &[("1.3.0", &source, &revision, &next_digest)],
+    );
+    fx.repository(
+        &fx.elsewhere("catalogs/acme"),
+        &[("plugins/release-notes.toml", &next, false)],
+    );
+    fx.ok(&scoped(root_arg, &["catalog", "fetch", "acme"]));
+
+    let staged = root.join("staging/acme/release-notes/1.3.0");
+    let upgrade = planned_handoff(&fx, root_arg, "upgrade", plugin);
+    assert_eq!(
+        shell_words(&fx, &upgrade),
+        [
+            "orbit",
+            "plugin",
+            "upgrade",
+            "release-notes",
+            staged.to_str().unwrap()
+        ]
+    );
+}
+
 #[test]
 fn a_scoped_upgrade_plan_prints_its_root_as_one_argument_the_shell_reads_back() {
     let fx = Fixture::new();
