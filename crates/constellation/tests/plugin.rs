@@ -1510,6 +1510,54 @@ fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
 }
 
 #[test]
+fn unscoped_plugin_list_distinguishes_implicit_and_explicit_default_paths() {
+    let fx = Fixture::new();
+    let state = fx.stub_orbit("0.63.0");
+    let root = fx.home().join(".orbit");
+    init_orbit(&root);
+    fs::write(state.join("established-home"), "").unwrap();
+    let run = |args: &[&str], explicit: bool| {
+        let mut cmd = fx.cmd(args);
+        cmd.env_remove("CONSTELLATION_ROOT");
+        if explicit {
+            cmd.env("ORBIT_ROOT", &root);
+        }
+        let output = cmd.output_with_deadline().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run(&["init"], false);
+    run(&["plugin", "list", "--json"], false);
+    assert_eq!(fx.orbit_roots(&state), ["unset"]);
+    assert!(!root.join(".orbit").exists());
+
+    fs::remove_file(state.join("established-home")).unwrap();
+    run(&["plugin", "list", "--json"], true);
+    assert_eq!(fx.orbit_roots(&state), ["unset", root.to_str().unwrap()]);
+}
+
+#[test]
+fn orbit_failure_reads_pretty_json_on_stderr_after_tracing() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    fs::write(state.join("fail-plugin-list-json-stderr"), "").unwrap();
+    let output = fx.run(&["plugin", "list", "--json"]);
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_failed");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("Cannot open task index"),
+        "{error}"
+    );
+}
+
+#[test]
 fn unscoped_uninitialized_orbit_is_not_contacted() {
     let fx = Fixture::new();
     fx.publish_catalogs();
@@ -1577,6 +1625,21 @@ fn orbit_failure_preserves_ordinary_diagnostic_with_second_word_error() {
         "{message}"
     );
     assert!(!message.contains("it exited 1"), "{message}");
+}
+
+#[test]
+fn orbit_failure_without_a_message_reports_the_exit_code() {
+    let fx = Fixture::new();
+    let state = ready(&fx);
+    fs::write(state.join("fail-plugin-list-empty"), "").unwrap();
+
+    let output = fx.run(&["plugin", "list", "--json"]);
+
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_failed");
+    let message = error["error"].as_str().unwrap();
+    assert!(message.ends_with("it exited 7"), "{message}");
 }
 
 #[test]

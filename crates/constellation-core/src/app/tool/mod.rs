@@ -795,14 +795,20 @@ pub(crate) fn inspect(
     Ok((tools, next))
 }
 
-/// `call` with the user's home and Orbit's root, which Orbit reads its own
-/// state from: every call to Orbit's own commands carries them.
+/// Pass the user's home and any explicit or validated scoped root. The
+/// default config directory is a readiness probe, not an Orbit override:
+/// exporting it would make Orbit look for a second store under `~/.orbit`.
 pub(crate) fn orbit_env(host: &Host, mut call: Call, root: Option<&std::path::Path>) -> Call {
     let machine = host.machine();
     if let Some(home) = machine.user_home() {
         call = call.env("HOME", home.as_os_str());
     }
-    if let Some(root) = root {
+    let override_root = if machine.scoped() {
+        root
+    } else {
+        machine.set_dir(&ORBIT_ROOT)
+    };
+    if let Some(root) = override_root {
         call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
     }
     call
