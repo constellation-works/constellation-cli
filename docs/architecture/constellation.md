@@ -1,12 +1,15 @@
 ---
 type: architecture
 summary: "The constellation binary crate as it is: the command line, each command's view, and the MCP server."
+reader: a developer tracing the constellation CLI and MCP surface
+question: "What does the `constellation` component own?"
 created_date: 2026-11-25
 updated_date: 2026-12-28
 ---
 
 # constellation
 
+The `constellation` component owns the CLI command surface, each command's view, and the MCP server.
 The [shared rules](../../ARCHITECTURE.md#module-rules) and [dependency table](../../ARCHITECTURE.md#crates) apply to this component.
 Why it is shaped this way is in the feature design docs listed on the
 [feature board](../design/FEATURES.md).
@@ -98,27 +101,18 @@ its own. Errors reach stderr and the exit code only through the kit's
 `Sink::report`, which returns the `Exit` the error's kind calls for; the
 template supplies only the remedy (`error.rs`).
 
-The MCP surface is a second mapping onto the same commands, not a second
-set. A tool's input is its command's clap `Args` struct, which also derives
-`Deserialize` and `JsonSchema`, so the parser, `--help` and the tool's
-schema come from one declaration (STD-01 R25); its description is the
-command's summary. The tool's function wraps the input in the CLI's
-`Command` and calls the same handler as the command line, so both reach the
-core through `app::<app>::exec` and the kit's `cw_app::exec`; a tool holds
-no rule, store call or file access. Its result is the value `--json` prints
-(`Payload::json`), and a failure is the command's own error and code, which
-`cw-mcp` answers as a tool error. Two exceptions qualify those rules. The
-`completions` tool returns an object with a `script` field holding the
-script, while the command line prints the raw script even with `--json`.
-And `hub_register`, `node_register` and `template_register` are deprecated
-aliases for `hub_add`, `node_add` and `template_add`, with the same
-arguments and handler: each carries its own deprecation description
-(`<noun>_register is deprecated. Use <noun>_add instead.`) rather than the
-command's summary, and each result adds a `warnings` entry carrying that
-notice (`legacy_register` in `mcp/mod.rs`). The server runs against the runtime `run`
-started from the captured `Env`, reads no environment of its own, and never
-writes to stdout outside the protocol. Each call's `Origin` is the `mcp`
-surface and the client's name, so the audit log tells the surfaces apart.
-To add a tool for a new command, give its `Args` the same derives and add
-one line to `tools()` in `mcp/mod.rs`; a test fails while a command has no
-tool or a tool's parameters differ from its command's arguments.
+## MCP surface
+
+The MCP surface maps the same commands; it is not a separate command set. Each tool takes its command's clap `Args` type, which derives `Deserialize` and `JsonSchema`. That single declaration drives the parser, `--help`, and tool schema (STD-01 R25), and the tool description uses the command summary.
+
+A tool wraps its input in the CLI `Command` and calls the same handler as the command line. Both surfaces reach the core through `app::<app>::exec` and the kit's `cw_app::exec`; tools contain no rule, store call, or file access. The tool result is `Payload::json`, the value printed by `--json`; failures use the command's error and code, which `cw-mcp` returns as a tool error.
+
+The server uses the runtime started by `run` from captured `Env`, reads no environment variables of its own, and writes no stdout outside the protocol. Each call's `Origin` records the `mcp` surface and client name so audit entries distinguish the surfaces.
+
+To add a tool for a command, derive `Deserialize` and `JsonSchema` on its `Args` and add one line to `tools()` in `mcp/mod.rs`. A test fails if a command lacks a tool or if its tool parameters differ from the command arguments.
+
+### MCP exceptions
+
+`completions` returns an object with a `script` field, while the command line prints the raw script even with `--json`.
+
+`hub_register`, `node_register` and `template_register` are deprecated aliases for `hub_add`, `node_add` and `template_add`, with the same arguments and handler. Each alias has a deprecation description (`<noun>_register is deprecated. Use <noun>_add instead.`) instead of the command summary, and adds a `warnings` entry with that notice (`legacy_register` in `mcp/mod.rs`).
