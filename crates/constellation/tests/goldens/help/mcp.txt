@@ -1,4 +1,4 @@
-Serve every command as an MCP tool on stdin and stdout
+Serve the leaf commands as MCP tools on stdin and stdout
 
 Usage: constellation mcp [OPTIONS]
 
@@ -16,3 +16,8 @@ Examples:
   constellation --root ~/data mcp
 
 Point an MCP client at the command. It serves until its input closes.
+Tools are the leaf commands — those with no subcommands — plus the
+deprecated hub_register, node_register and template_register aliases
+for hub_add, node_add and template_add. There is no tool for the root,
+the grouping nouns (hub, node, template, tool, catalog, plugin), mcp
+itself, or the generated help.

@@ -426,9 +426,12 @@ that root for later Orbit operations too. For example, after installing under
 
 ## MCP server
 
-`constellation mcp` serves every command as a Model Context Protocol tool on
-stdin and stdout, for an agent's MCP client, until the client closes its
-input:
+`constellation mcp` serves the leaf commands as Model Context Protocol
+tools on stdin and stdout, for an agent's MCP client, until the client
+closes its input. A leaf command is one with no subcommands: `init`,
+`status` and `completions`, and every verb of `hub`, `node`, `template`,
+`tool`, `catalog` and `plugin`. The root command, those grouping nouns on
+their own, `mcp` itself and the generated `help` have no tool:
 
 ```sh
 constellation --root <DIR> mcp
@@ -436,7 +439,10 @@ constellation --root <DIR> mcp
 
 Each tool is named after its command, with `_` between the words
 (`status`, `tool_install`), takes the command's arguments as JSON fields, and returns what
-the command prints with `--json`. The one different shape is `completions`:
+the command prints with `--json`. Beside `hub_add`, `node_add` and
+`template_add` sit the deprecated `hub_register`, `node_register` and
+`template_register` aliases, with the same arguments; each returns a
+migration notice in `warnings`. The one different shape is `completions`:
 the command line prints the raw script even with `--json`, while the tool
 returns a JSON object whose `script` field holds that same script. When a successful call has warnings (an
 audit line that could not be written, or unreadable store records skipped on
