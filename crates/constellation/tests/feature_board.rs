@@ -145,6 +145,16 @@ fn the_board_lists_designs_by_id_and_refuses_ids_and_project_folders_that_break_
         ),
         (&[("0-home", Some("DS-00"))], true, "folder must be 0-house"),
         (&[("house", Some("DS-00"))], true, "folder must be 0-house"),
+        (
+            &[("_archived/retired", Some("DS-00"))],
+            false,
+            "folder must be 0-house",
+        ),
+        (
+            &[("_archived/0-house", Some("DS-00"))],
+            false,
+            "folder must be 0-house",
+        ),
         (&[("0-house", Some("DS-01"))], true, "must be DS-00"),
         (&[("0-house", Some("DS-00"))], false, "needs 3_vision.md"),
     ] {
