@@ -2,7 +2,7 @@
 title: Kit — Decisions
 owner: claude
 created_date: 2026-11-27
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-11-27
 status: Accepted
 feature: kit
@@ -111,6 +111,10 @@ vendored files, breaks the vendoring check and the rule never to edit them.
 
 **Recorded:** 2026-12
 **Code anchors:** `scripts/cleanup-branches.sh`; `Makefile` `cleanup-branches`
+**Principles:** CP-1 over CP-4, because unsaved work is saved as
+patches and archives and unmerged tips are pinned before removal;
+CP-8, because the missing owner record is carried as a dated deviation
+with an owner-record repair due by 2027-01-31.
 
 ### Context
 
