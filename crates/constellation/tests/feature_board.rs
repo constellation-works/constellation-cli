@@ -39,6 +39,10 @@ impl Repo {
         Self { temp, script }
     }
 
+    fn manifest(&self, contents: &str) {
+        fs::write(self.temp.path().join("constellation.toml"), contents).unwrap();
+    }
+
     /// Run the generator over only `designs`; the board it wrote, or its refusal.
     fn board(&self, designs: &[(&str, Option<&str>)], vision: bool) -> Result<String, String> {
         let root = self.temp.path();
@@ -81,6 +85,28 @@ fn design(root: &Path, folder: &str, id: Option<&str>) {
 #[test]
 fn the_board_lists_designs_by_id_and_refuses_ids_and_project_folders_that_break_r18() {
     let repo = Repo::new();
+
+    for manifest in [
+        "[workspace] # the table header may have a comment\nname = \"house\"\n",
+        "[workspace]\nname = 'house'\n",
+    ] {
+        repo.manifest(manifest);
+        let listed = repo.board(&[("0-house", Some("DS-00"))], true).unwrap();
+        assert!(
+            listed.contains("[0-house](0-house/1_overview.md)"),
+            "{listed}"
+        );
+    }
+
+    repo.manifest("[workspace]\nversion = \"1\"\n");
+    let error = repo.board(&[("0-house", Some("DS-00"))], true).unwrap_err();
+    assert!(
+        error.contains("constellation.toml: no [workspace] name"),
+        "{error}"
+    );
+    assert!(!error.contains("Traceback"), "{error}");
+
+    repo.manifest("[workspace]\nname = \"house\"\n");
     let listed = repo
         .board(
             &[
