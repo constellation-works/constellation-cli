@@ -66,7 +66,7 @@ def check_project_folder(directory, design_id):
     if not numbered and design_id != PROJECT_ID:
         return
     project = f"0-{repository_name()}"
-    if directory.name != project:
+    if directory.parent != DESIGN or directory.name != project:
         raise ValueError(f"{directory.name}: the project design folder must be {project}")
     if design_id != PROJECT_ID:
         raise ValueError(f"{directory.name}: the project design must be {PROJECT_ID}, not {design_id}")
@@ -99,8 +99,9 @@ def render():
             raise ValueError(f"{directory.name}: id {design_id} is already {other}'s")
         stage = "archived" if directory in archived else fields["stage"]
         designs[design_id] = (link, fields, stage)
-        if directory not in archived:
+        if directory not in archived or design_id == PROJECT_ID:
             check_project_folder(directory, design_id)
+        if directory not in archived:
             features[stage].append((link, fields))
 
     lines = [
