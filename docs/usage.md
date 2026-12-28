@@ -11,8 +11,8 @@ updated_date: 2026-12-28
 
 This page tells a person using `constellation` day to day how to set up the
 home directory and run each command, and lists the settings each one takes.
-Run `constellation --help` for command groups and global flags, or add `--help`
-after a command for its arguments and examples.
+Run `constellation --help` for the single flat list of commands and the
+global flags, or add `--help` after a command for its arguments and examples.
 
 ## Contents
 
