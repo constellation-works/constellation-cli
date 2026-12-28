@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation-core library as it is: the apps, their flows and rules, the host and its ports, composition and the environment capture."
 created_date: 2026-11-25
-updated_date: 2026-12-22
+updated_date: 2026-12-28
 ---
 
 # constellation-core
