@@ -346,8 +346,10 @@ restructured.
   forwards functions from `compat`, `manifest` and `permission`.
 - **R60, no deviation.** The units under `app/` are application units.
   The rule exempts them, so they may receive the whole `Host`.
-- **R61, nothing to declare.** No unit is split into subdomains. Hub,
-  tool, plugin and the other units have leaf files and a `rule/` folder.
+- **R61, nothing to declare.** No unit is split into subdomains. Hub and
+  Template keep rules in sibling `rule.rs` leaf modules; Tool, Catalog and
+  Plugin use `rule/` module directories; Home, Node and Status have no rule
+  module.
   The existing gate refuses import cycles between units.
 
 ### Consequences
