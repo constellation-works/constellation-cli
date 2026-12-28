@@ -1,4 +1,4 @@
-//! The release check against Orbit's real v0.60.0 list, a test key and the pinned Formation keys.
+//! Release checks against published Orbit and Scribe lists, a test key and Formation's pinned keys.
 
 use rsa::PrivateKey;
 use rsa::pkcs1v15::SigningKey;
@@ -47,6 +47,52 @@ fn orbit_s_real_release_list_verifies_with_the_compiled_in_key() {
         )
         .unwrap();
     assert_eq!(key, "orbit-release-key-3");
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use rsa::sha2::Digest as _;
+
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[test]
+fn scribe_pins_only_the_approved_public_key_file() {
+    let [key] = super::SCRIBE else {
+        panic!("Scribe must trust exactly one release key");
+    };
+    assert_eq!(
+        sha256_hex(key.public_key_pem.as_bytes()),
+        "3b6b19fe1a64721a315bbea32a399e46aebc7f4bf1d08f887d380ad60b43829a"
+    );
+}
+
+#[test]
+fn scribe_accepts_the_list_signed_by_key_2() {
+    let key = ReleaseKeys::scribe()
+        .verify(
+            "scribe-checksums.txt",
+            include_bytes!("../../../testdata/scribe-0.10.0-checksums.txt"),
+            include_bytes!("../../../testdata/scribe-0.10.0-checksums.txt.sig"),
+            date!(2026 - 12 - 28),
+        )
+        .unwrap();
+    assert_eq!(key, "scribe-release-key-2");
+}
+
+#[test]
+fn scribe_refuses_the_list_signed_by_key_1() {
+    let error = ReleaseKeys::scribe()
+        .verify(
+            "scribe-checksums.txt",
+            include_bytes!("../../../testdata/scribe-0.7.2-checksums.txt"),
+            include_bytes!("../../../testdata/scribe-0.7.2-checksums.txt.sig"),
+            date!(2026 - 12 - 28),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "signature_invalid");
 }
 
 #[test]
@@ -113,7 +159,6 @@ fn checksum_for_finds_bare_and_path_qualified_entries() {
 #[test]
 fn formation_trusts_both_its_published_keys_by_fingerprint() {
     use rsa::pkcs8::{DecodePublicKey as _, EncodePublicKey as _};
-    use rsa::sha2::Digest as _;
 
     let published = [
         (
@@ -132,9 +177,7 @@ fn formation_trusts_both_its_published_keys_by_fingerprint() {
                 .unwrap()
                 .to_public_key_der()
                 .unwrap();
-            let digest = Sha256::digest(der.as_bytes());
-            let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            (key.id, hex)
+            (key.id, sha256_hex(der.as_bytes()))
         })
         .collect();
     let expected: Vec<(&str, String)> = published

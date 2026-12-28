@@ -1,0 +1,7 @@
+14d6721b02bc12e338b8543b065544a893eef52fdb00923b1884d587f02abde8  scribe-npm-0.10.0.tgz
+4a7699dbc74e23a7c5565960d57d675f7b9046c43956d4d35ead215c2107ad4d  install.sh
+1e622a5b6046d4d231062fe05499d3c8b166b58aceafd2e36dd997d1e348b458  scribe-aarch64-apple-darwin
+326e0b7096cd7fc9e45e3c193a0f45cd31d8ee766dd8bb71d9aee5e84c174ba1  scribe-x86_64-apple-darwin
+0c690481cbb61d4f98f5866f81ab1da8109e7a5cb27cf10d248004b1155d6361  scribe-aarch64-unknown-linux-gnu
+729673c66cc7de17db1bb91afdf339cea852c7ac5e64bbc30384078a1a5b0256  scribe-x86_64-unknown-linux-gnu
+# scribe-release v0.10.0
