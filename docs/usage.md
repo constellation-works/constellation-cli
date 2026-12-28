@@ -86,10 +86,14 @@ folder, not one per entry. A name that is not UTF-8 is left in place but
 gets no step at all.
 
 A shipped file is instead `kept`, with the reason, when it cannot be read
-(for example, a file open to other users or over 1 MiB), when its previous
-bytes cannot be saved, or when a link or a folder is in its way. `status`
-then keeps reporting that the guide differs; move the entry aside and run
-`init` again.
+(for example, a file open to other users or over 1 MiB), when something is
+in its way at the file itself or at its saved copy, or when that saved copy
+already holds different bytes. In each `kept` case the shipped file is left
+alone. A filesystem error while creating the saved copy is different:
+`init` aborts with that error instead of reporting `kept`, and it leaves
+the existing shipped file intact, because it replaces the file only after
+the previous bytes are saved. `status` then keeps reporting that the guide
+differs; move the entry aside and run `init` again.
 
 ## Status
 
