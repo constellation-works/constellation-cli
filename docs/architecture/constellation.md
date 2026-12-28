@@ -2,7 +2,7 @@
 type: architecture
 summary: "The constellation binary crate as it is: the command line, each command's view, and the MCP server."
 created_date: 2026-11-25
-updated_date: 2026-12-22
+updated_date: 2026-12-28
 ---
 
 # constellation
@@ -67,7 +67,7 @@ command/             Maps command arguments to apps and payloads; imports error 
   <noun>.rs          arguments -> app::<app>::Command; exec; Outcome -> payload; render, then settle
   common/            command machinery two or more commands share
 mcp/                 Serves commands as MCP tools; imports cli, command, error and output.
-  mod.rs             tools(): each command's Args as the input, its summary as the description, its handler as the call; server, serve
+  mod.rs             tools(): each command's Args as the input, its summary as the description (three register aliases excepted), its handler as the call; server, serve
 output/              Renders payloads and command views through the kit; imports error.
   mod.rs             module wiring and re-exports only
   common/            output machinery two or more commands share
@@ -107,7 +107,15 @@ command's summary. The tool's function wraps the input in the CLI's
 core through `app::<app>::exec` and the kit's `cw_app::exec`; a tool holds
 no rule, store call or file access. Its result is the value `--json` prints
 (`Payload::json`), and a failure is the command's own error and code, which
-`cw-mcp` answers as a tool error. The server runs against the runtime `run`
+`cw-mcp` answers as a tool error. Two exceptions qualify those rules. The
+`completions` tool returns an object with a `script` field holding the
+script, while the command line prints the raw script even with `--json`.
+And `hub_register`, `node_register` and `template_register` are deprecated
+aliases for `hub_add`, `node_add` and `template_add`, with the same
+arguments and handler: each carries its own deprecation description
+(`<noun>_register is deprecated. Use <noun>_add instead.`) rather than the
+command's summary, and each result adds a `warnings` entry carrying that
+notice (`legacy_register` in `mcp/mod.rs`). The server runs against the runtime `run`
 started from the captured `Env`, reads no environment of its own, and never
 writes to stdout outside the protocol. Each call's `Origin` is the `mcp`
 surface and the client's name, so the audit log tells the surfaces apart.
