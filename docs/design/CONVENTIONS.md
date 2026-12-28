@@ -48,9 +48,11 @@ roadmap, changelog or tutorial inside a feature folder.
 
 Every numbered doc keeps the frontmatter from `_templates/` (`title` equals
 the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
-matches the filename; `created_date` stays as first written and
-`updated_date` changes with every content edit, STD-06 R4). The entry document also carries the delivery `stage`
-and `next` step. Give each design a permanent `id: DS-nn` in its overview
+matches the filename; `created_date` stays as first written;
+`updated_date` records the date of the latest content edit and stays the
+same for further edits on that date; both dates use `YYYY-MM-DD`; STD-06 R4,
+STD-09 R29). The entry document also carries the delivery `stage` and `next`
+step. Give each design a permanent `id: DS-nn` in its overview
 (STD-06 R18). Assign the next unused number in creation order starting at
 `DS-01`. Keep it out of the folder name and never reuse or change it.
 The project design has `DS-00` and lives in `0-constellation-cli/` with
