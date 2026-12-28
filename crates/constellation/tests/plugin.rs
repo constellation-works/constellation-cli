@@ -1090,16 +1090,20 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
 
 /// The Orbit handoff command in `plugin <verb>`'s plan, the same in the
 /// JSON and the human view.
-fn planned_handoff(fx: &Fixture, root: &str, verb: &str, plugin: &str) -> String {
-    let args = scoped(root, &["plugin", verb, plugin]);
+fn planned_handoff(
+    ok: &impl Fn(&[&str]) -> std::process::Output,
+    verb: &str,
+    plugin: &str,
+) -> String {
+    let args = vec!["plugin", verb, plugin];
     let mut json_args = args.clone();
     json_args.push("--json");
-    let plan = json(&fx.ok(&json_args).stdout);
+    let plan = json(&ok(&json_args).stdout);
     assert_eq!(plan["result"], "planned");
     let step = plan["steps"][4].as_str().expect("the handoff step");
     let (_, rest) = step.split_once('`').expect("the step opens a command");
     let (command, _) = rest.rsplit_once('`').expect("the step closes a command");
-    let text = fx.ok(&args);
+    let text = ok(&args);
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(
         text.lines()
@@ -1111,35 +1115,69 @@ fn planned_handoff(fx: &Fixture, root: &str, verb: &str, plugin: &str) -> String
 
 #[test]
 fn plugin_plans_keep_the_staging_path_as_one_shell_argument() {
+    check_plugin_plan(Some("orbit"));
+}
+
+#[test]
+fn plugin_plans_keep_the_explicit_scoped_registry() {
+    check_plugin_plan(Some("team's registry"));
+}
+
+#[test]
+fn plugin_plans_keep_unscoped_orbit_commands_bare() {
+    check_plugin_plan(None);
+}
+
+fn check_plugin_plan(registry: Option<&str>) {
     let fx = Fixture::new();
     fx.publish_catalogs();
-    fx.stub_orbit("0.60.0");
-    let root = fx.elsewhere("team data/it's/constellation");
-    for ancestor in root.ancestors().take(4).skip(1) {
-        fs::set_permissions(ancestor, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let root_arg = root.to_str().unwrap();
+    let state = fx.stub_orbit("0.60.0");
+    let root = if registry.is_some() {
+        fx.private_folder("team's data")
+    } else {
+        fx.home().join(".constellation")
+    };
+    let orbit = registry.map_or_else(|| fx.home().join(".orbit"), |name| root.join(name));
+    let ok = |args: &[&str]| {
+        let mut cmd = fx.cmd(&[]);
+        cmd.env_remove("CONSTELLATION_ROOT");
+        match registry {
+            Some("orbit") => {
+                cmd.arg("--root").arg(&root);
+            }
+            Some(_) => {
+                cmd.env("CONSTELLATION_ROOT", &root)
+                    .env("ORBIT_ROOT", &orbit);
+            }
+            None => {}
+        }
+        cmd.args(args);
+        let out = cmd.output_with_deadline().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
     let plugin = "acme/release-notes";
-    fx.ok(&scoped(root_arg, &["init"]));
-    init_orbit(&root.join("orbit"));
-    fx.ok(&scoped(root_arg, &["catalog", "add", "acme", ACME_URL]));
+    ok(&["init"]);
+    init_orbit(&orbit);
+    ok(&["catalog", "add", "acme", ACME_URL]);
 
+    let mut prefix = vec!["orbit"];
+    if registry.is_some() {
+        prefix.extend(["--root", orbit.to_str().unwrap()]);
+    }
     let staged = root.join("staging/acme/release-notes/1.2.0");
-    let add = planned_handoff(&fx, root_arg, "install", plugin);
-    assert_eq!(
-        shell_words(&fx, &add),
-        ["orbit", "plugin", "add", staged.to_str().unwrap()]
-    );
+    let add = planned_handoff(&ok, "install", plugin);
+    let mut expected = prefix.clone();
+    expected.extend(["plugin", "add", staged.to_str().unwrap()]);
+    assert_eq!(shell_words(&fx, &add), expected);
 
-    let shown = json(
-        &fx.ok(&scoped(root_arg, &["plugin", "show", plugin, "--json"]))
-            .stdout,
-    );
+    let shown = json(&ok(&["plugin", "show", plugin, "--json"]).stdout);
     let digest = shown["digest"].as_str().unwrap();
-    fx.ok(&scoped(
-        root_arg,
-        &["plugin", "install", plugin, "--digest", digest, "--confirm"],
-    ));
+    ok(&["plugin", "install", plugin, "--digest", digest, "--confirm"]);
     let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
     let next_digest = fx.digest_of(&source, &revision);
     let next = entry(
@@ -1151,20 +1189,33 @@ fn plugin_plans_keep_the_staging_path_as_one_shell_argument() {
         &fx.elsewhere("catalogs/acme"),
         &[("plugins/release-notes.toml", &next, false)],
     );
-    fx.ok(&scoped(root_arg, &["catalog", "fetch", "acme"]));
-
+    ok(&["catalog", "fetch", "acme"]);
     let staged = root.join("staging/acme/release-notes/1.3.0");
-    let upgrade = planned_handoff(&fx, root_arg, "upgrade", plugin);
-    assert_eq!(
-        shell_words(&fx, &upgrade),
-        [
-            "orbit",
-            "plugin",
-            "upgrade",
-            "release-notes",
-            staged.to_str().unwrap()
-        ]
-    );
+    let upgrade = planned_handoff(&ok, "upgrade", plugin);
+    prefix.extend([
+        "plugin",
+        "upgrade",
+        "release-notes",
+        staged.to_str().unwrap(),
+    ]);
+    assert_eq!(shell_words(&fx, &upgrade), prefix);
+    ok(&[
+        "plugin",
+        "upgrade",
+        plugin,
+        "--digest",
+        &next_digest,
+        "--confirm",
+    ]);
+    let expected_root = registry.map_or("unset", |_| orbit.to_str().unwrap());
+    for verb in ["plugin add ", "plugin upgrade "] {
+        assert!(
+            fx.orbit_calls(&state)
+                .iter()
+                .zip(fx.orbit_roots(&state))
+                .any(|(call, root)| call.starts_with(verb) && root == expected_root)
+        );
+    }
 }
 
 #[test]
