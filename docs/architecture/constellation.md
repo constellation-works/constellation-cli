@@ -23,7 +23,8 @@ Why it is shaped this way is in the feature design docs listed on the
   `Outcome` to a payload.
 - Each command's human view (a table or a detail text) and its JSON.
 - The remedy printed for an error, and the surface's own failures.
-- The MCP server: one tool per command, with protocol output handled by
+- The MCP server: one tool per callable leaf command, plus the three
+  deprecated `*_register` aliases, with protocol output handled by
   `cw-mcp`.
 - CLI payloads and error output go through the kit's `cw-cli` sink.
   `cw-cli` initializes logging separately, outside the sink.
@@ -70,7 +71,7 @@ command/             Maps command arguments to apps and payloads; imports error 
   <noun>.rs          arguments -> app::<app>::Command; exec; Outcome -> payload; render, then settle
   common/            command machinery two or more commands share
 mcp/                 Serves commands as MCP tools; imports cli, command, error and output.
-  mod.rs             tools(): each command's Args as the input (completions excepted: its own CompletionArgs), its summary as the description (three register aliases excepted), its handler as the call (completions excepted: a direct closure); server, serve
+  mod.rs             tools(): each leaf command's Args as the input (completions excepted: its own CompletionArgs; grouping nouns, `mcp` and `help` have no tool), its summary as the description (three register aliases excepted, each beside its `*_add` tool), its handler as the call through `call` (completions excepted: a direct closure); server, serve
 output/              Renders payloads and command views through the kit; imports error.
   mod.rs             module wiring and re-exports only
   common/            output machinery two or more commands share
@@ -103,20 +104,18 @@ template supplies only the remedy (`error.rs`).
 
 ## MCP surface
 
-The MCP surface maps the same commands; it is not a separate command set. Each tool takes its command's clap `Args` type, which derives `Deserialize` and `JsonSchema`. That single declaration drives the parser, `--help`, and tool schema (STD-01 R25), and the tool description uses the command summary (the deprecated aliases excepted). The `completions` tool is the exception: it has its own input type, as [MCP exceptions](#mcp-exceptions) describes.
+The MCP surface maps the callable leaf commands — every command with no subcommands — and is not a separate command set. It offers no tool for the root, for `mcp` itself, for the generated `help`, or for a grouping noun (`hub`, `node`, `template`, `tool`, `catalog`, `plugin`) on its own. Tool names join the command path with `_` (`hub_init`, `template_add`). Each tool except `completions` takes its command's clap `Args` type, which derives `Deserialize` and `JsonSchema`. That single declaration drives the parser, `--help`, and tool schema (STD-01 R25), and the tool description uses the command summary (the deprecated aliases excepted). The `completions` tool is the exception: it has its own input type, as [MCP exceptions](#mcp-exceptions) describes.
 
-A tool wraps its input in the CLI `Command` and calls the same handler as the command line, which reaches the core through `app::<app>::exec` and the kit's `cw_app::exec`. Tools contain no rule, store call, or file access. The `completions` tool is the exception: it reaches neither, as [MCP exceptions](#mcp-exceptions) describes.
+Startup is its own path: `run` composes the runtime with `constellation_core::start`, then matches the `mcp` invocation and returns through `mcp::serve` before `command::run`. The server therefore runs against that runtime, reads no environment variables of its own, and writes no stdout outside the protocol. Each later tool call goes through `mcp::call`, which wraps its input in the CLI `Command` and calls the same handler as the command line, which reaches the core through `app::<app>::exec` and the kit's `cw_app::exec`, with an `Origin` recording the `mcp` surface and client name so audit entries distinguish the surfaces. Tools contain no rule, store call, or file access. The `completions` tool is the exception: it reaches neither, as [MCP exceptions](#mcp-exceptions) describes.
 
-Other tools return `Payload::json`, the value printed by `--json`; failures use the command's error and code, which `cw-mcp` returns as a tool error.
+A successful tool's structured content is the value `--json` prints (`Payload::json`), plus applicable warnings. `mcp::call` appends the outcome's store warnings (records omitted from the snapshot), then an audit warning when the call's audit line could not be written, to a JSON-object payload's `warnings` array — creating that array when the payload has none and appending to it when it does — and logs each warning as well. On the command line those warnings go to stderr and stay out of the `--json` payload. The `*_register` aliases append their migration notice after those warnings. Failures use the command's error and code, which `cw-mcp` returns as a tool error.
 
-The server uses the runtime started by `run` from captured `Env`, reads no environment variables of its own, and writes no stdout outside the protocol. Each call's `Origin` records the `mcp` surface and client name so audit entries distinguish the surfaces.
-
-To add a tool for a command, derive `Deserialize` and `JsonSchema` on its `Args` and add one line to `tools()` in `mcp/mod.rs`. A test fails if a command lacks a tool or if its tool parameters differ from the command arguments.
+To add a tool for a leaf command, derive `Deserialize` and `JsonSchema` on its `Args` and add one line to `tools()` in `mcp/mod.rs`. A test fails if a leaf command lacks a tool or if its tool parameters differ from the command arguments.
 
 ### MCP exceptions
 
 `completions` is the one tool that does not take its command's arguments or call its handler. On the command line, it is a subcommand that `cli.rs` mounts from `cw_cli::completion::command()`. `run` prints its script through the sink after parsing, before `constellation_core::start`, so it never builds a runtime or a `Command`.
 
-The MCP `completions` tool takes its own `CompletionArgs` input, a `shell` of `bash`, `zsh` or `fish`. It calls `output::completion_scripts` directly with the root command, without `Command`, `command::run`, or `cw_app::exec`. Its result is an object with a `script` field, while the command line prints the raw script even with `--json`.
+The MCP `completions` tool takes its own `CompletionArgs` input, a `shell` of `bash`, `zsh` or `fish`. Its closure ignores the runtime and origin and calls `output::completion_scripts` directly with the root command, without `mcp::call`, `Command`, `command::run`, or `cw_app::exec`, so no warnings attach. Its result is an object with a `script` field, while the command line prints the raw script even with `--json`.
 
-`hub_register`, `node_register` and `template_register` are deprecated aliases for `hub_add`, `node_add` and `template_add`, with the same arguments and handler. Each alias has a deprecation description (`<noun>_register is deprecated. Use <noun>_add instead.`) instead of the command summary, and adds a `warnings` entry with that notice (`legacy_register` in `mcp/mod.rs`).
+`hub_register`, `node_register` and `template_register` are deprecated aliases for `hub_add`, `node_add` and `template_add`, with the same arguments and handler. Each alias has a deprecation description (`<noun>_register is deprecated. Use <noun>_add instead.`) instead of the command summary, and appends a `warnings` entry with that notice after any store or audit warnings from the same call (`legacy_register` in `mcp/mod.rs`).

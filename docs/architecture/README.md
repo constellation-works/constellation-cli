@@ -47,23 +47,48 @@ One command line, from the arguments to the bytes on stdout:
    settles the audit record. A failure goes to stderr through the kit's
    error report, with the exit code its kind calls for.
 
-`constellation mcp` takes the same path from step 3. Its Model Context
-Protocol (MCP) server offers each command as a tool. A tool's input is its
-command's arguments, and the tool calls the same handler, so it reaches the
-same `exec` and returns what `--json` prints.
+`constellation mcp` shares step 3, then takes its own startup path. After
+`constellation_core::start` builds the runtime, `run` matches the `mcp`
+invocation and returns through `mcp::serve` — the kit's `cw-mcp` server on
+stdin and stdout — before `command::run`. Serving is per-call dispatch from
+there: each tool wraps its input in the CLI `Command` and calls the same
+handler as the command line, so it reaches the same `exec`.
+
+The callable inventory is the leaf commands — every command with no
+subcommands — named by their path joined with `_` (for example,
+`template_add`): `init`, `status` and `completions`; each `hub` and `node`
+verb (`init`, `add`, `list`, `show`, `update`, `remove`); each `template`
+verb (`add`, `list`, `show`, `remove`); each `tool` verb (`list`, `show`,
+`install`, `upgrade`, `uninstall`); each `catalog` verb (`add`, `list`,
+`show`, `fetch`, `remove`); and each `plugin` verb (`search`, `show`,
+`install`, `upgrade`, `uninstall`, `list`). The root, `mcp` itself, the
+generated `help`, and the grouping nouns (`hub`, `node`, `template`,
+`tool`, `catalog`, `plugin` on their own) have no tool. Three deprecated
+aliases sit beside the `*_add` tools: `hub_register`, `node_register` and
+`template_register` (see [constellation](constellation.md#mcp-exceptions)).
+
+A successful tool's structured content is its command's `--json` payload,
+plus any warnings the command line sends to stderr: store warnings for
+records omitted from the snapshot and, for a mutating call, an audit
+warning when its audit line could not be written. Those warnings are
+appended to the payload object's `warnings` array (created when the
+payload has none); the register aliases then append their migration
+notice. `completions` is the exception: its structured content is only
+`{"script": ...}`, with no handler call and no warnings.
 
 ## Exceptions
 
-`completions` is the one command whose path differs. On the command line,
-`run` prints the script after parsing, before step 3: it never builds the
-runtime, a `Command`, or a `cw_app::exec` call.
+Two invocations leave the step 4–6 path, at different points.
 
-The MCP `completions` tool takes its own `shell` input and generates the
-scripts directly, without the handler, `command::run`, or `cw_app::exec`.
-Its result is an object with a `script` field, while the command line prints
-the raw script even with `--json`.
+`mcp` leaves after step 3, as above: the server starts from the composed
+runtime and returns through `mcp::serve` without `command::run` for the
+`mcp` invocation itself; only later tool calls enter the handler.
 
-The [constellation](constellation.md) page also names the deprecated
-`hub_register`, `node_register` and `template_register` aliases, which call
-the same handler as their `*_add` commands, and the `warnings` entry their
-results add.
+`completions` leaves before step 3. On the command line, `run` prints the
+script after parsing: it never builds the runtime, a `Command`, or a
+`cw_app::exec` call, and prints the raw script even with `--json`.
+
+The MCP `completions` tool likewise takes its own `shell` input and
+generates the scripts directly, without the handler, `command::run`, or
+`cw_app::exec`. Its result is an object with a `script` field, while the
+command line prints the raw script even with `--json`.
