@@ -22,7 +22,9 @@ Examples:
 A completed non-dry-run init appends a start and an outcome to the audit
 log, audit.jsonl. A second run leaves the setup files and registry records
 unchanged and reports completed steps unchanged. Extra guide entries remain
-kept, and a scoped run without --skill-dir reports its guide link skipped.
+in place, and those whose names can be listed are reported kept. An entry
+whose name cannot be listed gets no step, and a scoped run without
+--skill-dir reports its guide link skipped.
 A --dry-run reports each step and writes nothing, including audit records.
 Under --root the guide is linked only into --skill-dir.";
 

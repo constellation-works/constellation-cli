@@ -51,8 +51,9 @@ registry when its older format is brought to this binary's format. `kept`
 means something is left alone, such as an edited `config.toml`.
 
 A second run leaves the setup files and registry records unchanged and
-reports completed steps `unchanged`. Extra guide entries remain `kept`, and a
-scoped run without `--skill-dir` reports its guide link `skipped`. It still
+reports completed steps `unchanged`. Extra guide entries remain in place;
+those whose names can be listed are reported `kept`, and a scoped run
+without `--skill-dir` reports its guide link `skipped`. It still
 appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
 (see [Audit log](#audit-log)). `--dry-run` reports the steps and writes
 nothing, not even an audit entry.
@@ -60,8 +61,9 @@ nothing, not even an audit entry.
 line that puts `bin/` on `PATH`.
 
 `init` deletes nothing under the guide skill's directory, and no step reports
-`removed`. A file, folder or link this binary does not ship is reported
-`kept`, whether you added it or an older version wrote it. A shipped guide
+`removed`. A file, folder or link this binary does not ship is left in place,
+whether you added it or an older version wrote it; when its name can be
+listed, it is reported `kept`. A shipped guide
 file that differs from the binary's copy is `replaced` instead. Before
 replacing it, `init` saves its previous bytes as
 `skills/constellation-guide.saved/<file>.<sha256>`, and the step's detail
@@ -77,7 +79,8 @@ link is made outside the home unless `--skill-dir <DIR>` names where, and
 ### Rare cases: a guide entry is kept instead
 
 A folder with no shipped file inside it gets one `kept` step for the whole
-folder, not one per entry. A name that is not UTF-8 gets no step at all.
+folder, not one per entry. A name that is not UTF-8 is left in place but
+gets no step at all.
 
 A shipped file is instead `kept`, with the reason, when it cannot be read
 (for example, a file open to other users or over 1 MiB), when its previous
