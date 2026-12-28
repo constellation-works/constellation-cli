@@ -19,7 +19,13 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 /// and directories are accepted, each inside `dest` under a usable relative
 /// name: an absolute path, a `..`, a name that becomes empty after
 /// normalization (such as `.`), a link or a device refuses the whole
-/// archive. A file with an execute bit is written `0700`, any other `0600`.
+/// archive. A file with an execute bit is requested with mode `0700`, any
+/// other with `0600`, both as creation modes passed to `open(2)`. The process
+/// umask applies to those modes: each bit set in the umask is cleared from
+/// the requested mode, so a restrictive umask can leave a file without owner
+/// bits (a umask of `0400` yields `0300` and `0200`). The unpacker sets no
+/// permissions after creating a file. Directories are requested as `0700`
+/// under the same umask rule.
 ///
 /// # Errors
 ///
