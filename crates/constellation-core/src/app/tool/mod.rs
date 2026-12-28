@@ -16,7 +16,7 @@ mod upgrade;
 
 use constellation_store::contract::{Tool, Version};
 use constellation_store::tree::Entry;
-use constellation_system::Call;
+use constellation_system::{Call, Reply};
 use cw_app::{App, AuditMeta, Finished, Origin};
 use cw_base::Kind;
 use std::path::{Component, Path, PathBuf};
@@ -832,6 +832,61 @@ pub(crate) fn orbit_env(host: &Host, mut call: Call, root: Option<&std::path::Pa
         call = call.env(ORBIT_ROOT.name_for(APP), root.as_os_str());
     }
     call
+}
+
+/// Prefer Orbit's structured `error` message over a single diagnostic line.
+///
+/// Checks stdout as a JSON error object, then scans stderr for a top-level
+/// JSON object on any line starting with `{` so leading or trailing plain
+/// diagnostic lines do not hide the message. Falls back to the first
+/// non-tracing stderr line, or `None` when the failure carried no message.
+pub(crate) fn orbit_error_detail(reply: &Reply) -> Option<String> {
+    json_error(&reply.stdout)
+        .or_else(|| stderr_json_error(&reply.stderr))
+        .or_else(|| match reply.first_error_line() {
+            "" => None,
+            line => Some(line.to_owned()),
+        })
+}
+
+/// The message from an Orbit JSON error response, when present.
+fn json_error(bytes: &[u8]) -> Option<String> {
+    error_field(&serde_json::from_slice::<serde_json::Value>(bytes).ok()?)
+}
+
+/// The `error` string from a top-level JSON object, when present.
+fn error_field(value: &serde_json::Value) -> Option<String> {
+    value
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+/// Extract the top-level `error` string from a JSON object in stderr,
+/// ignoring plain diagnostic lines before or after the object.
+fn stderr_json_error(stderr: &str) -> Option<String> {
+    let mut offset = 0;
+    let mut parsed_until = 0;
+    for line in stderr.split_inclusive('\n') {
+        let line_start = offset;
+        offset += line.len();
+        if line_start < parsed_until {
+            continue;
+        }
+        let start = line_start + (line.len() - line.trim_start().len());
+        if !stderr[start..].starts_with('{') {
+            continue;
+        }
+        let mut values =
+            serde_json::Deserializer::from_str(&stderr[start..]).into_iter::<serde_json::Value>();
+        if let Some(Ok(value)) = values.next() {
+            parsed_until = start + values.byte_offset();
+            if let Some(message) = error_field(&value) {
+                return Some(message);
+            }
+        }
+    }
+    None
 }
 
 /// Every tool, in order.

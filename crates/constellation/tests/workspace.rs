@@ -4476,3 +4476,107 @@ fn node_add_without_hub_takes_the_hub_of_this_directory_before_the_paths() {
         "{beta_nodes}"
     );
 }
+
+#[test]
+fn orbit_list_json_stderr_reports_error_in_hub_init_and_show() {
+    let world = World::new();
+    let ready = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(ready["state"], "ready");
+
+    for marker in ["fail-list-json-stderr", "fail-list-json-stderr-surrounded"] {
+        fs::write(world.orbit.join(marker), "").unwrap();
+
+        let failed = world.run(&["--json", "hub", "init", "other"]);
+        assert_ne!(failed.status.code(), Some(0), "{marker}: init succeeded");
+        let error: serde_json::Value =
+            serde_json::from_slice(&failed.stderr).expect("a JSON error");
+        assert_eq!(error["code"], "orbit_failed", "{marker}: {error}");
+        let message = error["error"].as_str().unwrap();
+        assert!(
+            message.contains("workspace registry unavailable"),
+            "{marker}: {message}"
+        );
+        assert!(!message.contains("failed: {"), "{marker}: {message}");
+        assert!(!message.contains("leading note"), "{marker}: {message}");
+        assert!(!message.contains("trailing note"), "{marker}: {message}");
+
+        let shown = world.ok(&["hub", "show", "workshop"]);
+        let check = shown["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["check"] == "orbit")
+            .expect("an orbit check");
+        assert_eq!(check["ok"], false, "{marker}: {check}");
+        let detail = check["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("workspace registry unavailable"),
+            "{marker}: {detail}"
+        );
+        assert!(!detail.contains("failed: {"), "{marker}: {detail}");
+        assert!(!detail.contains("leading note"), "{marker}: {detail}");
+        assert!(!detail.contains("trailing note"), "{marker}: {detail}");
+
+        fs::remove_file(world.orbit.join(marker)).unwrap();
+    }
+}
+
+#[test]
+fn orbit_init_json_stderr_reports_error() {
+    let world = World::new();
+    fs::write(world.orbit.join("fail-init-json-stderr"), "").unwrap();
+
+    let failed = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(failed.status.code(), Some(0), "init succeeded");
+    let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
+    assert_eq!(error["code"], "orbit_failed", "{error}");
+    let message = error["error"].as_str().unwrap();
+    assert!(
+        message.contains("base branch main does not exist"),
+        "{message}"
+    );
+    assert!(!message.contains("failed: {"), "{message}");
+}
+
+#[test]
+fn orbit_empty_failures_keep_current_messages() {
+    let world = World::new();
+    fs::write(world.orbit.join("fail-init-empty"), "").unwrap();
+
+    let init_failed = world.run(&["--json", "hub", "init", "workshop"]);
+    assert_ne!(init_failed.status.code(), Some(0), "init succeeded");
+    let init_error: serde_json::Value =
+        serde_json::from_slice(&init_failed.stderr).expect("a JSON error");
+    assert_eq!(init_error["code"], "orbit_failed", "{init_error}");
+    let init_message = init_error["error"].as_str().unwrap();
+    assert!(init_message.contains("failed: exited 7"), "{init_message}");
+
+    fs::remove_file(world.orbit.join("fail-init-empty")).unwrap();
+    let ready = world.ok(&["hub", "init", "workshop"]);
+    assert_eq!(ready["state"], "ready");
+
+    fs::write(world.orbit.join("fail-list-empty"), "").unwrap();
+    let list_failed = world.run(&["--json", "hub", "init", "other"]);
+    assert_ne!(list_failed.status.code(), Some(0), "list succeeded");
+    let list_error: serde_json::Value =
+        serde_json::from_slice(&list_failed.stderr).expect("a JSON error");
+    assert_eq!(list_error["code"], "orbit_failed", "{list_error}");
+    let list_message = list_error["error"].as_str().unwrap();
+    assert!(
+        list_message.contains("orbit workspace list --json failed: ;"),
+        "{list_message}"
+    );
+
+    let shown = world.ok(&["hub", "show", "workshop"]);
+    let check = shown["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "orbit")
+        .expect("an orbit check");
+    assert_eq!(check["ok"], false, "{check}");
+    assert_eq!(
+        check["detail"].as_str().unwrap(),
+        "orbit workspace list --json failed: "
+    );
+}

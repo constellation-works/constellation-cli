@@ -181,38 +181,10 @@ fn run(host: &Host, call: &Call) -> Result<Reply, Error> {
     } else {
         Err(Error::OrbitFailed {
             command: call.display(),
-            detail: json_error(&reply.stdout)
-                .or_else(|| stderr_error(&reply))
-                .unwrap_or_else(|| match reply.first_error_line() {
-                    "" => format!("it exited {}", exit(reply.code)),
-                    line => line.to_owned(),
-                }),
+            detail: tool::orbit_error_detail(&reply)
+                .unwrap_or_else(|| format!("it exited {}", exit(reply.code))),
         })
     }
-}
-
-/// The message from an Orbit JSON error response, when present.
-fn json_error(bytes: &[u8]) -> Option<String> {
-    serde_json::from_slice::<serde_json::Value>(bytes)
-        .ok()?
-        .get("error")?
-        .as_str()
-        .map(str::to_owned)
-}
-
-/// Keep the whole JSON object after any leading tracing diagnostics.
-fn stderr_error(reply: &Reply) -> Option<String> {
-    let first = reply.first_error_line();
-    if !first.starts_with('{') {
-        return None;
-    }
-    let payload = reply
-        .stderr
-        .lines()
-        .skip_while(|line| line.trim() != first)
-        .collect::<Vec<_>>()
-        .join("\n");
-    json_error(payload.as_bytes())
 }
 
 fn exit(code: Option<i32>) -> String {

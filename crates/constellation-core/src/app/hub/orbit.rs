@@ -91,7 +91,7 @@ impl Orbit {
         if !reply.success() {
             return Err(Error::OrbitFailed {
                 action: String::from("orbit workspace list --json"),
-                detail: reply.first_error_line().to_owned(),
+                detail: tool::orbit_error_detail(&reply).unwrap_or_default(),
             });
         }
         Ok(constellation_store::orbit::parse_workspace_list(
@@ -121,10 +121,8 @@ impl Orbit {
         if reply.success() {
             Ok(())
         } else {
-            let mut detail = reply.first_error_line().to_owned();
-            if detail.is_empty() {
-                detail = format!("exited {}", reply.code.unwrap_or(-1));
-            }
+            let detail = tool::orbit_error_detail(&reply)
+                .unwrap_or_else(|| format!("exited {}", reply.code.unwrap_or(-1)));
             Err(Error::OrbitFailed {
                 action: self.command(&format!(
                     "workspace init --name {} --base-branch {}",
