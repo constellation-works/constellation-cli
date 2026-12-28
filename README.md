@@ -69,7 +69,7 @@ cargo install --path crates/constellation --locked
 - **Verified installs.** The CLI checks signed releases of Orbit, Canon, Scribe and Formation before running them. It recognises existing installations and leaves them in their owner's hands.
 - **Workspaces from a template.** A Hub is a repository that coordinates other repositories, its nodes. Make new ones or adopt those you have.
 - **Plugins you can check.** Orbit plugins come from Git catalogs and are installed only when their content matches the digest you confirm.
-- **Made for agents too.** Every command can print JSON, an MCP server offers the same commands, and a guide skill tells Claude Code and Codex how to use them.
+- **Made for agents too.** Commands print a structured result as JSON with `--json` — the exception is `completions`, which prints the raw shell script for your shell to load — an MCP server offers the same commands (its `completions` tool returns that script in a `script` field), and a guide skill tells Claude Code and Codex how to use them.
 
 ## Learn more
 

@@ -681,6 +681,23 @@ fn completions_prints_scripts_for_bash_zsh_and_fish_and_rejects_unknown_shell() 
         for command in ["status", "init", "tool", "hub", "node"] {
             assert!(script.contains(command), "{shell}: missing {command}");
         }
+
+        // STD-04 R13: `--json` is documented not to change `completions`:
+        // the raw script, byte for byte, so shell loading keeps working.
+        let mut json_cmd = fx.cmd(&["--json", "completions", shell]);
+        json_cmd.env_remove("CONSTELLATION_ROOT").env_remove("HOME");
+        let json_out = json_cmd.output_with_deadline().unwrap();
+        assert_eq!(
+            json_out.status.code(),
+            Some(0),
+            "{shell} --json: {}",
+            support::text(&json_out.stderr)
+        );
+        assert!(json_out.stderr.is_empty(), "{shell} --json");
+        assert_eq!(
+            json_out.stdout, out.stdout,
+            "{shell} --json prints the raw script, not a JSON document"
+        );
     }
 
     let bogus = fx.run(&["completions", "powershell"]);
