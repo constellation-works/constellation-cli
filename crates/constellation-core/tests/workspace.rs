@@ -139,6 +139,10 @@ impl FileTree for InterruptingTree {
         LocalTree.materialize(dest, files)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.publish_dir(staged, dest)
+    }
+
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
         LocalTree.walk(root, exclude)
     }
@@ -283,6 +287,10 @@ impl FileTree for HubManifestFlipTree {
 
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
         self.inner.materialize(dest, files)
+    }
+
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.publish_dir(staged, dest)
     }
 
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
@@ -439,6 +447,10 @@ impl FileTree for DestinationRaceTree {
 
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error> {
         LocalTree.materialize(dest, files)
+    }
+
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        LocalTree.publish_dir(staged, dest)
     }
 
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {

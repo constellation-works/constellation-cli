@@ -136,6 +136,10 @@ impl FileTree for FailingLinkTree {
         self.inner.materialize(dest, files)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        self.inner.publish_dir(staged, dest)
+    }
+
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
         self.inner.walk(root, exclude)
     }
@@ -1751,6 +1755,109 @@ fn altered_lists_and_binaries_are_refused_before_execution_or_linking() {
             assert_eq!(relative_tree(&world), before);
         }
     }
+}
+
+#[test]
+fn a_failed_standalone_placement_publishes_nothing_and_retries_cleanly() {
+    for tool in [Tool::Canon, Tool::Scribe, Tool::Formation] {
+        for failed in ["write", "publish"] {
+            let case = format!("{tool}: failed {failed}");
+            let world = World::new();
+            world.publish_binary(tool, "0.59.0");
+            run(
+                &world,
+                Command::Install {
+                    tool,
+                    version: Some(Version::from_str("0.59.0").unwrap()),
+                    dry_run: false,
+                },
+            )
+            .unwrap();
+            world.publish_binary(tool, "0.60.0");
+            let tree = &world.fakes.tree;
+            let tool_dir = world.home.join(format!("tools/{tool}"));
+            tree.put_file(&tool_dir.join("notes"), b"not the installer's", false);
+            let before = relative_tree(&world);
+            let rows = world.rows();
+            let command = || Command::Install {
+                tool,
+                version: Some(Version::from_str("0.60.0").unwrap()),
+                dry_run: false,
+            };
+
+            let code = if failed == "write" {
+                tree.tear_next_materialize();
+                "io_error"
+            } else {
+                world.runtime.state().interrupt_once("publish");
+                "interrupted_step"
+            };
+            let err = run(&world, command()).unwrap_err();
+            assert_eq!(err.code(), code, "{case}: {err}");
+            // The link, receipts, other files, version directories and
+            // staging are all as they were.
+            assert_eq!(relative_tree(&world), before, "{case}");
+            assert_eq!(world.rows(), rows, "{case}: the registry changed");
+
+            // A process killed while writing leaves its stage behind.
+            tree.put_file(
+                &tool_dir.join(".incoming/stage").join(tool.name()),
+                b"torn",
+                true,
+            );
+            let Outcome::Installed(report) = run(&world, command()).unwrap() else {
+                panic!()
+            };
+            assert_eq!(report.result, InstallResult::Installed, "{case}");
+            let binary = tool_dir.join("0.60.0").join(tool.name());
+            assert_eq!(
+                tree.file(&binary).unwrap(),
+                format!("{tool} 0.60.0 binary").as_bytes(),
+                "{case}"
+            );
+            assert_eq!(
+                tree.describe()[&world.home.join(format!("bin/{tool}"))],
+                format!("link {}", binary.display()),
+                "{case}"
+            );
+            assert_eq!(
+                tree.file(&tool_dir.join("notes")).unwrap(),
+                b"not the installer's",
+                "{case}"
+            );
+            assert_eq!(
+                tree.entry(&tool_dir.join(".incoming")).unwrap(),
+                Entry::Missing,
+                "{case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_at_a_standalone_version_directory_is_refused_and_kept() {
+    let world = World::new();
+    world.publish_binary(Tool::Canon, "0.60.0");
+    let occupied = world.home.join("tools/canon/0.60.0");
+    world.fakes.tree.put_file(&occupied, b"mine", false);
+    let err = run(
+        &world,
+        Command::Install {
+            tool: Tool::Canon,
+            version: Some(Version::from_str("0.60.0").unwrap()),
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "path_occupied", "{err}");
+    assert_eq!(world.fakes.tree.file(&occupied).unwrap(), b"mine");
+    assert!(
+        !world
+            .fakes
+            .tree
+            .describe()
+            .contains_key(&world.home.join("bin/canon"))
+    );
 }
 
 #[test]

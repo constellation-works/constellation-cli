@@ -85,6 +85,10 @@ impl FileTree for LocalTree {
         tree::materialize(dest, files)
     }
 
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error> {
+        tree::publish_dir(staged, dest)
+    }
+
     fn walk(&self, root: &Path, exclude: &[&str]) -> Result<Walk, cw_base::Error> {
         tree::walk(root, exclude)
     }

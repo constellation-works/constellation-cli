@@ -142,6 +142,14 @@ pub trait FileTree: Debug + Send + Sync {
     /// `tree_entry_refused`, `path_occupied`, `io_error`.
     fn materialize(&self, dest: &Path, files: &[TreeFile]) -> Result<Change, cw_base::Error>;
 
+    /// Rename the fully written directory `staged` to `dest`, which must
+    /// not exist.
+    ///
+    /// # Errors
+    ///
+    /// `path_occupied`, `io_error`.
+    fn publish_dir(&self, staged: &Path, dest: &Path) -> Result<Change, cw_base::Error>;
+
     /// Every entry under `root`, leaving out the top-level names in
     /// `exclude`, which the result lists.
     ///
