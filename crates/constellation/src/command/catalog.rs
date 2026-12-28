@@ -66,15 +66,15 @@ fetches it afresh.";
 /// Verbs on the `catalog` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
-    /// Add a third-party plugin catalog under a name you choose, and fetch it
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(CatalogAddArgs),
     /// List the known catalogs, or the official catalog's listed directory
     #[command(after_help = LIST_EXAMPLES)]
     List(CatalogListArgs),
     /// Show one catalog: where it comes from, its commit and its plugins
     #[command(after_help = SHOW_EXAMPLES)]
     Show(CatalogNameArgs),
+    /// Add a third-party plugin catalog under a name you choose, and fetch it
+    #[command(after_help = ADD_EXAMPLES)]
+    Add(CatalogAddArgs),
     /// Fetch one catalog again, or every known one
     #[command(after_help = FETCH_EXAMPLES)]
     Fetch(CatalogFetchArgs),

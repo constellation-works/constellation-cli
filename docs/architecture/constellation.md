@@ -35,7 +35,7 @@ Why it is shaped this way is in the feature design docs listed on the
 - [lib.rs](../../crates/constellation/src/lib.rs): `run`, the wiring from the
   arguments to the rendered result.
 - [cli.rs](../../crates/constellation/src/cli.rs): the root command, the global
-  flags and the grouped root help.
+  flags and the flat root help.
 - [command/](../../crates/constellation/src/command/): one module per noun, its
   arguments and its handlers.
 - [mcp/](../../crates/constellation/src/mcp/): the tool list and the server.

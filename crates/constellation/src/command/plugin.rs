@@ -79,12 +79,15 @@ Examples:
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum PluginCommand {
-    /// Search the fetched catalogs for plugins
-    #[command(after_help = SEARCH_EXAMPLES)]
-    Search(PluginSearchArgs),
+    /// List the plugins this CLI installed and those the tool holds
+    #[command(after_help = LIST_EXAMPLES)]
+    List(PluginListArgs),
     /// Show what a plugin is and what it asks for, before installing it
     #[command(after_help = SHOW_EXAMPLES, disable_version_flag = true)]
     Show(PluginShowArgs),
+    /// Search the fetched catalogs for plugins
+    #[command(after_help = SEARCH_EXAMPLES)]
+    Search(PluginSearchArgs),
     /// Hand a plugin's verified bytes to its tool, disabled
     #[command(after_help = INSTALL_EXAMPLES, disable_version_flag = true)]
     Install(PluginChangeArgs),
@@ -94,9 +97,6 @@ pub(crate) enum PluginCommand {
     /// Remove a plugin this CLI installed, with its tool's own removal
     #[command(after_help = UNINSTALL_EXAMPLES)]
     Uninstall(PluginUninstallArgs),
-    /// List the plugins this CLI installed and those the tool holds
-    #[command(after_help = LIST_EXAMPLES)]
-    List(PluginListArgs),
 }
 
 /// Arguments to `plugin search`, and the `plugin_search` tool's input.

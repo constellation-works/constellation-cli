@@ -41,7 +41,7 @@ fn piped_root_help_groups_commands_and_ignores_terminal_settings() {
     assert!(wide.stderr.is_empty() && narrow.stderr.is_empty());
     let rendered = support::text(&wide.stdout);
     assert!(rendered.contains(
-        "Setup:\n  init         Set up Constellation: its home directory, registry and guide skill\n"
+        "Commands:\n  init         Set up Constellation: its home directory, registry and guide skill\n"
     ));
     assert!(rendered.contains("  status       Show what exists and what to do next\n"));
     assert!(rendered.contains("  completions  Print shell completions\n"));
@@ -615,6 +615,23 @@ fn plugin_help_examples_run_through_the_binary() {
     check_help(&fx, |group| group == "plugin");
 }
 
+/// Where a page's examples run among all pages': the examples assume the
+/// objects earlier examples created, so creates run before the reads,
+/// changes and finishes that name them, whatever order the help lists
+/// the verbs in (STD-01 R41). Noun and root pages carry lifecycle
+/// scripts and run with the creates, in page order.
+fn execution_rank(path: &str) -> usize {
+    match path.rsplit(' ').next().unwrap_or_default() {
+        // `add` adopts a directory an earlier `init` made, so it follows.
+        "init" | "install" | "open" => 0,
+        "add" => 1,
+        "list" | "show" | "search" => 2,
+        "update" | "fetch" | "upgrade" => 3,
+        "remove" | "uninstall" | "close" | "settle" | "retire" => 4,
+        _ => 0,
+    }
+}
+
 fn check_help(fx: &Fixture, include: impl Fn(&str) -> bool) {
     let mut sources = Vec::new();
     for (path, _) in constellation::every_command() {
@@ -629,6 +646,7 @@ fn check_help(fx: &Fixture, include: impl Fn(&str) -> bool) {
         }
     }
     assert!(!sources.is_empty());
+    sources.sort_by_key(|(path, _)| execution_rank(path));
     run_examples(fx, sources);
 }
 
