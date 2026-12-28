@@ -157,10 +157,13 @@ fn read_config(host: &Host, path: &Path) -> Result<Config, Error> {
 }
 
 /// The guide skill's files, each written when it differs from the copy
-/// inside the binary. Nothing under the skill's directory is deleted: an
-/// entry this build does not ship is reported `kept`, and a shipped file's
-/// differing bytes are saved before it is replaced (STD-03 R29). Links into
-/// the directory from provider folders are never touched.
+/// inside the binary. Nothing under the skill's directory is deleted. Each
+/// listed extra entry is left in place and reported `kept`; a non-directory
+/// entry at a directory prefix of a shipped path has no extra-entry step, and
+/// each blocked shipped file is reported `kept` with the obstruction in its
+/// detail. A shipped file's differing bytes are saved before it is replaced
+/// (STD-03 R29). Links into the directory from provider folders are never
+/// touched.
 fn write_skill(host: &Host, skill_home: &Path, mode: Mode) -> Result<Vec<Step>, Error> {
     let extra = extra_skill_entries(host, skill_home)?;
     let mut steps = Vec::new();

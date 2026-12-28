@@ -51,9 +51,12 @@ registry when its older format is brought to this binary's format. `kept`
 means something is left alone, such as an edited `config.toml`.
 
 A second run leaves the setup files and registry records unchanged and
-reports completed steps `unchanged`. Extra guide entries remain in place;
-those whose names can be listed are reported `kept`, and a scoped run
-without `--skill-dir` reports its guide link `skipped`. It still
+reports completed steps `unchanged`. Extra guide entries remain in place. A
+listable extra entry gets its own `kept` step only when it does not obstruct a
+shipped file. A file or link at a directory prefix of shipped files, such as
+`references`, has no separate extra-entry step; each blocked shipped file gets
+a `kept` step whose detail names the obstruction. A scoped run without
+`--skill-dir` reports its guide link `skipped`. It still
 appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
 (see [Audit log](#audit-log)). A successful `--dry-run` reports the steps and
 writes nothing, not even an audit entry. If an existing registry lacks
@@ -83,7 +86,9 @@ link is made outside the home unless `--skill-dir <DIR>` names where, and
 
 A folder with no shipped file inside it gets one `kept` step for the whole
 folder, not one per entry. A name that is not UTF-8 is left in place but
-gets no step at all.
+gets no step at all. A file or link at a directory prefix of a shipped path,
+such as `references`, stays in place without an extra-entry step; each shipped
+file it blocks is instead `kept`, with the obstruction named in its detail.
 
 A shipped file is instead `kept`, with the reason, when it cannot be read
 (for example, a file open to other users or over 1 MiB), when something is

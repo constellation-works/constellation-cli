@@ -334,6 +334,47 @@ fn a_repeat_init_keeps_added_guide_files_and_saves_an_edited_one() {
     assert_eq!(files_in(&saved), [b"my own words".to_vec()]);
 }
 
+#[test]
+fn init_keeps_a_file_at_a_shipped_directory_prefix_and_names_it_per_file() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let init = ["--root", root_arg, "init", "--json"];
+    fx.ok(&init);
+
+    let guide = root.join("skills/constellation-guide");
+    let references = guide.join("references");
+    std::fs::remove_dir_all(&references).unwrap();
+    std::fs::write(&references, "my reference notes").unwrap();
+
+    let report = json(&fx.ok(&init).stdout);
+    assert_eq!(std::fs::read(&references).unwrap(), b"my reference notes");
+    assert!(
+        !report["steps"]
+            .as_array()
+            .expect("steps")
+            .iter()
+            .any(|step| step["path"] == references.to_str().expect("UTF-8 path")),
+        "the obstruction should not get a separate extra-entry step: {report}"
+    );
+    for name in [
+        "references/glossary.md",
+        "references/setup.md",
+        "references/recovery.md",
+        "references/recovery-store.md",
+        "references/recovery-tool-installs.md",
+        "references/recovery-templates.md",
+    ] {
+        let path = guide.join(name);
+        assert_eq!(result_at(&report, &path), "kept", "{name}");
+        assert!(
+            detail_at(&report, &path).contains(references.to_str().expect("UTF-8 path")),
+            "{name}: {}",
+            detail_at(&report, &path)
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_repeat_init_leaves_a_guide_path_it_cannot_safely_replace() {
