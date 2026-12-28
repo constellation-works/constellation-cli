@@ -165,7 +165,7 @@ fn registered_info(row: &Template, source_changed: Option<bool>) -> TemplateInfo
         name: row.name.to_string(),
         kind: row.kind,
         origin: TemplateOrigin::Registered,
-        source: Some(row.source.clone()),
+        source: Some(crate::remote::strip_credentials(&row.source)),
         subdir: row.subdir.clone(),
         reference: row.reference.clone(),
         revision: row.revision.clone(),
