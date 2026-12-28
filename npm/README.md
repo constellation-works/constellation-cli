@@ -37,8 +37,16 @@ workflow that wrote the digests. If install
 scripts are disabled, the first invocation verifies and stores the executable in a
 version- and platform-specific directory under `$XDG_CACHE_HOME/constellation`
 (or `~/.cache/constellation` when `XDG_CACHE_HOME` is unset or relative).
-The cache must be writable by the invoking user. To use a local build instead,
-set `CONSTELLATION_BINARY` to its absolute path.
+The cache must be writable by the invoking user. That stored copy is checked
+again before every run. The command refuses it, with a non-zero exit, when its
+SHA-256 no longer matches the pin, or when the `constellation` directory in the
+cache, a directory below it or the executable is a symbolic link, is not owned
+by you, or is writable by your group or by others. The cache directory above
+`constellation` may be a symbolic link, but it must belong to you or to root,
+and if anyone can write to it, it needs the sticky bit. A refused copy is left
+in place; remove it to download a fresh one. The download itself makes those
+directories and the executable accessible to you alone. To use a local build
+instead, set `CONSTELLATION_BINARY` to its absolute path.
 
 ## Signals and cancellation
 

@@ -376,13 +376,31 @@ function exitLike(signal, code) {
   process.exit(code === null || code === undefined ? 1 : code);
 }
 
+// The lazily downloaded binary, or null when there is none. It runs only from a
+// private cache and only with the bytes this package pins (STD-05 R9, R29).
+function cachedBinary() {
+  const { cacheBinDir, checkCacheDir, readPrivateFile } = require('../scripts/cache-path');
+  try {
+    const dir = checkCacheDir();
+    if (!dir) return null;
+    const file = path.join(dir, 'constellation');
+    const contents = readPrivateFile(file);
+    if (!contents) return null;
+    require('../scripts/install-binary').verifyPinned(contents);
+    return file;
+  } catch (err) {
+    return fail(
+      `${err.message}. Correct or remove the cached copy at ${cacheBinDir()}, or set CONSTELLATION_BINARY to a local constellation binary.`
+    );
+  }
+}
+
 async function resolveBinary() {
   if (process.env.CONSTELLATION_BINARY) return process.env.CONSTELLATION_BINARY;
   if (fs.existsSync(DEFAULT_BIN)) return DEFAULT_BIN;
   // Lazy install path: handles `npm install --ignore-scripts` in a read-only prefix.
-  const { cacheBinDir } = require('../scripts/cache-path');
-  const cachedBinary = path.join(cacheBinDir(), 'constellation');
-  if (fs.existsSync(cachedBinary)) return cachedBinary;
+  const cached = cachedBinary();
+  if (cached) return cached;
   if (cancelledBy) exitLike(cancelledBy);
   process.stderr.write('constellation (npm): binary not found, attempting download...\n');
   const installer = path.join(PKG_ROOT, 'scripts', 'install-binary.js');
@@ -390,13 +408,14 @@ async function resolveBinary() {
   if (cancelledBy) exitLike(cancelledBy);
   if (result.error) fail(`failed to run the installer: ${result.error.message}`);
   if (result.signal) exitLike(result.signal);
-  if (result.code !== 0 || !fs.existsSync(cachedBinary)) {
+  const installed = result.code === 0 ? cachedBinary() : null;
+  if (!installed) {
     fail(
       'binary install failed. Set CONSTELLATION_BINARY to a local constellation binary, or reinstall the package.',
       result.code || 1
     );
   }
-  return cachedBinary;
+  return installed;
 }
 
 async function main() {

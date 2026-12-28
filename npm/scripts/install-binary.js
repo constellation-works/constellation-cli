@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
-const { cacheBinDir } = require('./cache-path');
+const { assertNotLink, checkCacheDir } = require('./cache-path');
 
 const PKG = require('../package.json');
 const BINARY_REPO = PKG.config.constellation.binaryRepo;
@@ -159,6 +159,12 @@ function verifyBinary(asset, binary, expected) {
   }
 }
 
+// Throws unless `binary` is this release's pinned asset for this machine.
+function verifyPinned(binary) {
+  const asset = `constellation-${resolveTarget(process.platform, process.arch)}`;
+  verifyBinary(asset, binary, pinnedDigest(readDigests(), BINARY_VERSION, asset));
+}
+
 // Refuses a package that could not install on every supported platform.
 function checkDigests(digests = readDigests(), version = BINARY_VERSION) {
   for (const target of Object.values(TARGETS)) pinnedDigest(digests, version, `constellation-${target}`);
@@ -167,14 +173,14 @@ function checkDigests(digests = readDigests(), version = BINARY_VERSION) {
 // Stage the binary beside `destPath` and rename it into place so `destPath`
 // only ever holds a complete, executable file. The bin shim treats an existing
 // file as installed, so a partial write (ENOSPC, kill) must never land there.
-function installBinary(contents, destPath, fsImpl = fs) {
+function installBinary(contents, destPath, fsImpl = fs, mode = 0o755) {
   const tempPath = path.join(
     path.dirname(destPath),
     `.${path.basename(destPath)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
   );
   try {
-    fsImpl.writeFileSync(tempPath, contents, { flag: 'wx', mode: 0o755 });
-    fsImpl.chmodSync(tempPath, 0o755);
+    fsImpl.writeFileSync(tempPath, contents, { flag: 'wx', mode });
+    fsImpl.chmodSync(tempPath, mode);
     fsImpl.renameSync(tempPath, destPath);
   } catch (err) {
     fsImpl.rmSync(tempPath, { force: true });
@@ -191,14 +197,15 @@ function describeFetchError(err, url, asset) {
 
 // Downloads, authenticates and installs one platform binary. Every input is a
 // parameter so tests can drive all four platforms without a network. The pin
-// is resolved before any request and checked before anything is written.
+// is resolved before any request and checked before anything is written. A
+// `lazy` install goes to the user's cache, owner-only, instead of `binDir`.
 async function install({
   platform = process.platform,
   arch = process.arch,
   version = BINARY_VERSION,
   repo = BINARY_REPO,
   binDir = BIN_DIR,
-  dirMode = 0o755,
+  lazy = false,
   fetch = fetchBuffer,
   digests,
 } = {}) {
@@ -208,6 +215,10 @@ async function install({
   const target = resolveTarget(platform, arch);
   const { asset, binaryUrl } = releaseUrls(repo, version, target);
   const expected = pinnedDigest(digests ?? readDigests(), version, asset);
+  if (lazy) {
+    const existing = checkCacheDir();
+    if (existing) assertNotLink(path.join(existing, 'constellation'));
+  }
   log(`installing constellation ${version} for ${target}...`);
 
   let binary;
@@ -218,9 +229,11 @@ async function install({
   }
   verifyBinary(asset, binary, expected);
 
-  fs.mkdirSync(binDir, { recursive: true, mode: dirMode });
-  const destPath = path.join(binDir, 'constellation');
-  installBinary(binary, destPath);
+  let destDir = binDir;
+  if (lazy) destDir = checkCacheDir({ create: true });
+  else fs.mkdirSync(destDir, { recursive: true, mode: 0o755 });
+  const destPath = path.join(destDir, 'constellation');
+  installBinary(binary, destPath, fs, lazy ? 0o700 : 0o755);
   log(`installed constellation binary at ${destPath}`);
   return destPath;
 }
@@ -239,7 +252,7 @@ async function main() {
     log(`CONSTELLATION_BINARY=${process.env.CONSTELLATION_BINARY} set; skipping download (bin shim will use it directly).`);
     return;
   }
-  await install(process.argv[2] === '--lazy' ? { binDir: cacheBinDir(), dirMode: 0o700 } : {});
+  await install({ lazy: process.argv[2] === '--lazy' });
 }
 
 if (require.main === module) {
@@ -257,4 +270,5 @@ module.exports = {
   resolveTarget,
   sha256,
   verifyBinary,
+  verifyPinned,
 };
