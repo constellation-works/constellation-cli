@@ -6,7 +6,7 @@ use constellation_store::contract::Tool;
 
 use super::install::{self, Mode};
 use super::rule;
-use super::{Error, ToolState, UpgradeAction, UpgradeItem, UpgradeReport};
+use super::{Error, UpgradeAction, UpgradeItem, UpgradeReport};
 use crate::composition::Ctx;
 
 /// What to upgrade.
@@ -110,12 +110,12 @@ fn plan_or_apply_all(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIte
     let status = super::probe::probe(host, tool)?;
     let version = status.version.as_ref().map(ToString::to_string);
     if status.managed.is_none() {
-        let action = match (status.state, super::probe::first_external(&status)) {
-            (ToolState::Absent, _) | (_, None) => UpgradeAction::SkippedAbsent,
-            (_, Some((_, owner))) => UpgradeAction::SkippedExternal {
+        let action = match super::probe::first_external(&status) {
+            Some((_, owner)) => UpgradeAction::SkippedExternal {
                 owner: owner.as_str(),
                 command: owner.upgrade_command(&recipe),
             },
+            None => UpgradeAction::SkippedAbsent,
         };
         return Ok(item(tool, version, None, action));
     }
