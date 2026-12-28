@@ -92,13 +92,23 @@ file it blocks is instead `kept`, with the obstruction named in its detail.
 
 A shipped file is instead `kept`, with the reason, when it cannot be read
 (for example, a file open to other users or over 1 MiB), when something is
-in its way at the file itself or at its saved copy, or when that saved copy
-already holds different bytes. In each `kept` case the shipped file is left
-alone. A filesystem error while creating the saved copy is different:
-`init` aborts with that error instead of reporting `kept`, and it leaves
-the existing shipped file intact, because it replaces the file only after
-the previous bytes are saved. `status` then keeps reporting that the guide
-differs; move the entry aside and run `init` again.
+in its way at the file itself or at its saved copy, when that saved copy
+already holds different bytes, or when an existing saved copy cannot be
+verified as holding the same bytes — for example, a regular saved copy
+whose bytes in fact match but that is unreadable to the store, such as one
+with mode 0644. In each `kept` case the shipped file is left alone.
+
+Resolve a `kept` case before retrying, according to its reason. When an
+entry obstructs the shipped file or its saved copy, move that entry aside
+and run `init` again with the same scope. A filesystem error while
+creating the saved copy is different, and no entry need be in the way: the
+digest-named saved copy may be absent. `init` then aborts with that error
+instead of reporting `kept`, and it leaves the existing shipped file
+intact, because it replaces the file only after the previous bytes are
+saved; `status` keeps reporting that the guide differs. Check the reported
+error, correct what prevents the saved copy from being written, and run
+`init` again with the same scope. The retry preserves the edited guide: it
+saves those previous bytes before replacing the file.
 
 ## Status
 
