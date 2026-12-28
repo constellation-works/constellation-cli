@@ -2,6 +2,7 @@
 //! for every port, with a fake release server behind the `curl` calls.
 #![allow(dead_code, reason = "each test file uses its own part of the world")]
 
+use constellation_core::contract::Tool;
 use constellation_core::fake::{self, Fakes};
 use constellation_core::host::{Host, Machine};
 use constellation_core::{Origin, Runtime, Surface};
@@ -91,20 +92,14 @@ impl World {
         let asset = format!("orbit-{target}.tar.gz");
         let binary = format!("orbit {version} binary").into_bytes();
         let archive = fake::archive(&[("orbit", &binary, true), ("NOTICE", b"notice", false)]);
-        let list = format!(
-            "{}  {asset}\n",
-            constellation_store::digest::bytes(&archive).hex()
-        );
-        let mut server = self.server.lock().unwrap();
-        server.files.insert(format!("v{version}/{asset}"), archive);
-        server.files.insert(
-            format!("v{version}/orbit-checksums.txt"),
-            list.clone().into_bytes(),
-        );
-        server.files.insert(
-            format!("v{version}/orbit-checksums.txt.sig"),
-            fake::sign(list.as_bytes()),
-        );
+        self.publish_asset(Tool::Orbit, version, &asset, archive);
+    }
+
+    /// Publish a signed standalone executable for this platform.
+    pub fn publish_binary(&self, tool: Tool, version: &str) {
+        let target = self.runtime.state().machine().target().unwrap();
+        let binary = format!("{tool} {version} binary").into_bytes();
+        self.publish_asset(tool, version, &format!("{tool}-{target}"), binary);
     }
 
     /// Change one byte of a published file.
@@ -161,6 +156,23 @@ impl World {
         format!("{value:?}").replace(self.temp.path().to_str().unwrap(), "<root>")
     }
 
+    fn publish_asset(&self, tool: Tool, version: &str, asset: &str, bytes: Vec<u8>) {
+        let list = format!(
+            "{}  {asset}\n",
+            constellation_store::digest::bytes(&bytes).hex()
+        );
+        let mut server = self.server.lock().unwrap();
+        server.files.insert(format!("v{version}/{asset}"), bytes);
+        server.files.insert(
+            format!("v{version}/{tool}-checksums.txt"),
+            list.clone().into_bytes(),
+        );
+        server.files.insert(
+            format!("v{version}/{tool}-checksums.txt.sig"),
+            fake::sign(list.as_bytes()),
+        );
+    }
+
     /// Give a second workspace its own repeatable identity.
     pub fn second_identity(&mut self) {
         let mut ports = self.fakes.ports();
@@ -193,10 +205,8 @@ fn answer(server: &mut Server, tools: &Path, call: &Call) -> Result<Reply, cw_ba
             });
         }
         if call.args.iter().any(|arg| arg == "--head") {
-            let tag = format!(
-                "https://github.com/constellation-works/orbit/releases/tag/v{}",
-                server.latest
-            );
+            let base = url.strip_suffix("/latest").unwrap();
+            let tag = format!("{base}/tag/v{}", server.latest);
             return Ok(fake::reply(0, tag));
         }
         let mut parts = url.rsplit('/');
@@ -234,7 +244,8 @@ fn answer(server: &mut Server, tools: &Path, call: &Call) -> Result<Reply, cw_ba
             ));
         }
         let reported = server.reports.get(&version).cloned().unwrap_or(version);
-        return Ok(fake::reply(0, format!("orbit {reported}\ncommit abc\n")));
+        let tool = relative.file_name().unwrap().to_string_lossy();
+        return Ok(fake::reply(0, format!("{tool} {reported}\ncommit abc\n")));
     }
     if server.programs.contains_key(&program) && program.ends_with("orbit") {
         let args: Vec<_> = call.args.iter().map(|arg| arg.to_str().unwrap()).collect();

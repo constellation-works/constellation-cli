@@ -10,14 +10,14 @@ type: design
 doc_role: overview
 stage: shipped
 next: "—"
-summary: "One Rust command that sets up a machine, its Hubs and nodes, manages signed Orbit releases, and finds third-party plugins, built so an agent can guide the whole setup."
+summary: "One Rust command that sets up a machine, its Hubs and nodes, manages signed tool releases, and finds third-party plugins, built so an agent can guide the whole setup."
 ---
 
 # The Constellation CLI
 
-`constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, detects externally installed Canon, Scribe and Formation, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
+`constellation` is one command that takes a bare machine to a working Hub. It creates the home directory, installs Orbit, Canon, Scribe and Formation or detects existing installations, scaffolds or adopts Hubs and nodes from a built-in or registered template, and lets a user find and inspect plugins written by other people. It is built from the Rust CLI template and may later be the base of a packaged distribution.
 
-The operator accepted the implemented defaults for S1 through S4 on 2026-12-13. All four stages shipped on the integration branch. Release signing and official catalog publication remain separate. The CLI can manage signed Orbit releases and detect external Scribe, Canon and Formation installations. Each additional managed tool needs its own verified release. A user can test a private catalog locally while publication of the official catalog remains separate.
+The operator accepted the implemented defaults for S1 through S4 on 2026-12-13. All four stages shipped on the integration branch. Release signing and official catalog publication remain separate. Each tool signs its own release checksum list. The CLI verifies the signature and the platform asset before running the tool. A user can test a private catalog locally while publication of the official catalog remains separate.
 
 The [vision](3_vision.md) describes where the project could go next.
 
@@ -154,7 +154,7 @@ These defaults apply to the four delivered stages. The last column records the a
 | How the program is invoked | One program, `constellation`, with `hub`, `node`, `template`, `tool`, `catalog` and `plugin` as nouns | A second `hub` command is shorter. It gives every Hub command two spellings and collides with GitHub's older `hub` program wherever that is installed |
 | The verb for a newer tool version | `tool upgrade`, keeping `update` for editing a record's fields | `tool update --all`, as outlined and as the tools' own `orbit update` says. One verb would then mean two things, against the CLI standard |
 | Missing Orbit | Refuse by default and print the install command. `--without-orbit` creates an identified Hub and binds Orbit later | Warning and carrying on by default saves a flag. A first-time user would then have a Hub that cannot run anything and may not notice |
-| What counts as a verified tool | A signature on the release's checksum list, checked with a key compiled into the CLI. Scribe, Canon and Formation would each need to start signing | Accepting a checksum alone lets all four be managed at once. A checksum fetched beside its file shows the download was not damaged, not who made it |
+| What counts as a verified tool | The CLI verifies the signed checksum list using the tool's own release key, then checks the asset against that list | A checksum alone can detect accidental damage. It cannot establish who published the file |
 | A file in every node | `constellation.toml` at each node's root, committed, carrying its id | Keeping ids only in the Hub's manifest writes nothing into a node. A node would then lose its identity when it leaves the Hub or is registered elsewhere |
 | What a division is | A name shared by Hubs, for filtering and for naming the chief that commands them | Making it a parent Hub removes a concept. Every grouping would then need its own repository and records |
 | How far `tool install` goes | It installs the program and hands over the tool's first-run command | Running first-run too saves two steps. It would fix Orbit's permanent task prefix and edit provider settings without the user choosing |

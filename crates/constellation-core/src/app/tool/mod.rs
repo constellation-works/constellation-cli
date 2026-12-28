@@ -225,7 +225,7 @@ pub struct InstallReport {
     pub result: InstallResult,
     /// The binary.
     pub path: PathBuf,
-    /// The archive's address.
+    /// The release asset's address.
     pub source_url: String,
     /// The release key that verified it.
     pub verified_by: Option<String>,
@@ -443,20 +443,20 @@ pub enum Error {
         /// What `curl` said.
         detail: String,
     },
-    /// The checksum list names no digest for the archive.
+    /// The checksum list names no digest for the release asset.
     #[error("{list} lists no checksum for {asset}; nothing was installed")]
     ChecksumMissing {
-        /// The archive.
+        /// The release asset.
         asset: String,
         /// The checksum list.
         list: String,
     },
-    /// The archive does not match the signed checksum list.
+    /// The asset does not match the signed checksum list.
     #[error(
         "{asset} does not match its signed checksum (expected {expected}, got {actual}); it was deleted and nothing was installed"
     )]
     ChecksumMismatch {
-        /// The archive.
+        /// The release asset.
         asset: String,
         /// The digest the list publishes.
         expected: String,
@@ -468,7 +468,7 @@ pub enum Error {
     BinaryMissing {
         /// Which tool.
         tool: Tool,
-        /// The archive.
+        /// The release asset.
         archive: String,
     },
     /// The new binary would not start, or reported another version.

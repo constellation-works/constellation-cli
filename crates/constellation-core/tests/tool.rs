@@ -1649,35 +1649,107 @@ fn refused_text_names_owner(text: &str) -> bool {
 }
 
 #[test]
-fn a_tool_this_cli_does_not_manage_is_not_yet_manageable() {
-    for (tool, package) in [
-        (Tool::Scribe, "@orbit-tools/scribe"),
-        (Tool::Formation, "@orbit-tools/formation"),
-    ] {
+fn signed_binaries_install_and_upgrade_without_an_archive() {
+    for tool in [Tool::Canon, Tool::Scribe, Tool::Formation] {
         let world = World::new();
-        let err = run(
+        world.publish_binary(tool, "0.59.0");
+        world.publish_binary(tool, "0.60.0");
+        let Outcome::Installed(report) = run(
             &world,
             Command::Install {
                 tool,
-                version: None,
+                version: Some(Version::from_str("0.59.0").unwrap()),
                 dry_run: false,
             },
         )
-        .unwrap_err();
-        assert_eq!(err.code(), "tool_not_manageable", "{tool}");
-        let message = err.to_string();
-        assert!(
-            message.contains(&format!("npm install --global {package}")),
-            "{tool}: {message}"
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(report.verified_by.as_deref(), Some("fake-release-key"));
+        let Outcome::Upgraded(upgrade) = run(
+            &world,
+            Command::Upgrade {
+                target: Target::One(tool),
+                confirm: false,
+                dry_run: false,
+            },
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(upgrade.items[0].action, UpgradeAction::Upgraded);
+        let dir = world.home.join(format!("tools/{tool}/0.60.0"));
+        let binary = dir.join(tool.name());
+        let tree = &world.fakes.tree;
+        assert_eq!(
+            tree.entry(&binary).unwrap(),
+            Entry::File { executable: true }
         );
-        assert!(
-            !message.contains("signed") && !message.contains("checksum list"),
-            "{tool} refusal must not claim the upstream release is unsigned: {message}"
+        assert_eq!(
+            tree.file(&binary).unwrap(),
+            format!("{tool} 0.60.0 binary").as_bytes()
         );
-        assert!(
-            world.calls().is_empty(),
-            "{tool}: a refused install ran a program"
+        assert_eq!(
+            tree.describe()[&world.home.join(format!("bin/{tool}"))],
+            format!("link {}", binary.display())
         );
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&tree.file(&dir.join("receipt.json")).unwrap()).unwrap();
+        assert_eq!(receipt["verified"], "signature");
+        assert_eq!(receipt["key"], "fake-release-key");
+        let target = world.runtime.state().machine().target().unwrap();
+        assert_eq!(
+            receipt["source_url"],
+            format!(
+                "https://github.com/constellation-works/{tool}/releases/download/v0.60.0/{tool}-{target}"
+            )
+        );
+    }
+}
+
+#[test]
+fn altered_lists_and_binaries_are_refused_before_execution_or_linking() {
+    for tool in [Tool::Canon, Tool::Scribe, Tool::Formation] {
+        let world = World::new();
+        let target = world.runtime.state().machine().target().unwrap();
+        world.publish_binary(tool, "0.59.0");
+        run(
+            &world,
+            Command::Install {
+                tool,
+                version: Some(Version::from_str("0.59.0").unwrap()),
+                dry_run: false,
+            },
+        )
+        .unwrap();
+        let rows = world.rows();
+        let before = relative_tree(&world);
+        let candidate = world.home.join(format!("tools/{tool}/0.60.0"));
+        for (file, code) in [
+            (format!("{tool}-checksums.txt"), "signature_invalid"),
+            (format!("{tool}-{target}"), "checksum_mismatch"),
+        ] {
+            world.publish_binary(tool, "0.60.0");
+            world.tamper("0.60.0", &file);
+            let err = run(
+                &world,
+                Command::Install {
+                    tool,
+                    version: None,
+                    dry_run: false,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(err.code(), code, "{file}: {err}");
+            assert!(
+                !world
+                    .calls()
+                    .iter()
+                    .any(|call| Path::new(&call.program).starts_with(&candidate))
+            );
+            assert_eq!(world.rows(), rows);
+            assert_eq!(relative_tree(&world), before);
+        }
     }
 }
 

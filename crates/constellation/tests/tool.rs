@@ -1,6 +1,6 @@
 //! The `tool` commands through the built binary, against a stand-in
-//! release server: a verified install, a tampered release refused, a tool
-//! not yet manageable, an external install left alone, uninstall, and the
+//! release server: a verified install, a tampered release refused, release
+//! plans for each tool, an external install left alone, uninstall, and the
 //! removal command a refused external install prints, which POSIX `sh`
 //! passes as one literal operand (STD-01 R5, R19, R30; STD-02 R20; STD-05
 //! R28).
@@ -94,31 +94,51 @@ fn a_tampered_release_is_refused_and_nothing_is_linked() {
 }
 
 #[test]
-fn a_tool_this_cli_does_not_manage_is_refused_with_its_own_install_command() {
-    for (tool, package) in [
-        ("scribe", "@orbit-tools/scribe"),
-        ("formation", "@orbit-tools/formation"),
-    ] {
+fn every_tool_is_manageable_and_plans_its_own_release_asset() {
+    let fx = Fixture::new();
+    let list = json(&fx.ok(&["tool", "list", "--json"]).stdout);
+    for tool in ["orbit", "canon", "scribe", "formation"] {
+        let entry = list["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == tool)
+            .unwrap();
+        assert_eq!(entry["manageable"], true, "{entry}");
+        let plan = json(
+            &fx.ok(&[
+                "tool",
+                "install",
+                tool,
+                "--version",
+                "0.60.0",
+                "--dry-run",
+                "--json",
+            ])
+            .stdout,
+        );
+        let suffix = if tool == "orbit" { ".tar.gz" } else { "" };
+        assert_eq!(
+            plan["source_url"],
+            format!(
+                "https://github.com/constellation-works/{tool}/releases/download/v0.60.0/{tool}-{}{suffix}",
+                target()
+            )
+        );
+    }
+    assert!(!present(&fx.root().join("tools")));
+}
+
+#[test]
+fn orbit_signatures_cannot_authorize_other_tools() {
+    for tool in ["canon", "scribe", "formation"] {
         let fx = Fixture::new();
-        fx.publish_orbit("0.60.0");
+        fx.publish_with_orbit_key(tool, "0.60.0");
         let out = fx.run(&["tool", "install", tool, "--json"]);
         assert_eq!(out.status.code(), Some(1), "{tool}");
-        let err = json(&out.stderr);
-        assert_eq!(err["code"], "tool_not_manageable", "{tool}: {err}");
-        let message = err["error"].as_str().unwrap().to_owned();
-        assert!(
-            message.contains(&format!("npm install --global {package}")),
-            "{tool}: {err}"
-        );
-        assert!(
-            message.contains("not yet manageable by this CLI"),
-            "{tool}: {err}"
-        );
-        assert!(
-            !message.contains("signed") && !message.contains("checksum list"),
-            "{tool} refusal must not claim the upstream release is unsigned: {err}"
-        );
-        assert!(!present(&fx.root().join("tools")), "{tool}");
+        assert_eq!(json(&out.stderr)["code"], "signature_invalid", "{tool}");
+        assert!(!present(&fx.root().join(format!("bin/{tool}"))));
+        assert!(!present(&fx.root().join(format!("tools/{tool}/0.60.0"))));
     }
 }
 

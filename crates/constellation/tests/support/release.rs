@@ -1,5 +1,5 @@
 //! A release server for the binary's tool tests, without a network: a
-//! stand-in `curl` first on the child's `PATH` serves signed Orbit
+//! stand-in `curl` first on the child's `PATH` serves signed tool
 //! releases from a folder in the fixture. The checksum lists are signed
 //! with the test release key, which the binary trusts only in this
 //! workspace's test builds (`constellation-system`'s `test-release-key`).
@@ -92,6 +92,14 @@ impl Fixture {
         self.publish_orbit_with_completions(version, false);
     }
 
+    /// A well-formed standalone release signed with Orbit's test key,
+    /// which must never authorize a different tool.
+    pub fn publish_with_orbit_key(&self, tool: &str, version: &str) {
+        let asset = format!("{tool}-{}", target());
+        let program = format!("#!/bin/sh\necho '{tool} {version}'\n");
+        self.publish_asset(tool, version, &asset, program.as_bytes());
+    }
+
     /// Change the last byte of a published file.
     pub fn tamper(&self, version: &str, name: &str) {
         let path = self
@@ -117,9 +125,6 @@ impl Fixture {
     }
 
     fn publish_orbit_with_completions(&self, version: &str, with_completions: bool) {
-        let releases = self.releases();
-        let dir = releases.join("orbit").join(format!("v{version}"));
-        fs::create_dir_all(&dir).expect("create the release folder");
         // It answers `plugin list --json` as a real Orbit does: no plugin;
         // and keeps the workspaces `workspace init` makes, for `workspace
         // list --json`, under its root.
@@ -136,12 +141,23 @@ impl Fixture {
             ("LICENSE", b"MIT\n", 0o644),
         ]);
         let asset = format!("orbit-{}.tar.gz", target());
+        self.publish_asset("orbit", version, &asset, &archive);
+    }
+
+    fn publish_asset(&self, tool: &str, version: &str, asset: &str, bytes: &[u8]) {
+        let releases = self.releases();
+        let dir = releases.join(tool).join(format!("v{version}"));
+        fs::create_dir_all(&dir).expect("create the release folder");
         let mut list = String::new();
-        writeln!(list, "{}  {asset}", hex(&Sha256::digest(&archive))).unwrap();
-        fs::write(dir.join(&asset), &archive).unwrap();
-        fs::write(dir.join("orbit-checksums.txt"), &list).unwrap();
-        fs::write(dir.join("orbit-checksums.txt.sig"), sign(list.as_bytes())).unwrap();
-        fs::write(releases.join("orbit").join("latest"), version).unwrap();
+        writeln!(list, "{}  {asset}", hex(&Sha256::digest(bytes))).unwrap();
+        fs::write(dir.join(asset), bytes).unwrap();
+        fs::write(dir.join(format!("{tool}-checksums.txt")), &list).unwrap();
+        fs::write(
+            dir.join(format!("{tool}-checksums.txt.sig")),
+            sign(list.as_bytes()),
+        )
+        .unwrap();
+        fs::write(releases.join(tool).join("latest"), version).unwrap();
 
         let bin = self.bin();
         fs::create_dir_all(&bin).unwrap();

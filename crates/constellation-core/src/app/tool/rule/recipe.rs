@@ -5,6 +5,15 @@ use constellation_store::contract::{Tool, Version};
 /// Where every tool's repository and releases are.
 const RELEASES: &str = "https://github.com/constellation-works";
 
+/// How a platform's executable is published.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReleaseLayout {
+    /// A compressed tar archive containing the executable.
+    TarGz,
+    /// The executable itself.
+    Binary,
+}
+
 /// What the CLI knows about one tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recipe {
@@ -15,8 +24,9 @@ pub struct Recipe {
     /// Its formula in this project's Homebrew tap, by its full name; `None`
     /// when the tap has none.
     pub formula: Option<&'static str>,
-    /// Whether this CLI installs it yet. A tool the CLI does not install
-    /// yet is `not yet manageable`, whatever its upstream releases carry.
+    /// How to name and install the release asset.
+    pub layout: ReleaseLayout,
+    /// Whether the CLI can verify and install this tool's releases.
     pub signed: bool,
     /// The file in its home directory its first-run setup makes; `None`
     /// when the directory itself is the sign.
@@ -49,10 +59,13 @@ impl Recipe {
         format!("{}-checksums.txt", self.tool)
     }
 
-    /// The release archive for `target`.
+    /// The release asset for `target`.
     #[must_use]
-    pub fn archive(&self, target: &str) -> String {
-        format!("{}-{target}.tar.gz", self.tool)
+    pub fn asset(&self, target: &str) -> String {
+        match self.layout {
+            ReleaseLayout::TarGz => format!("{}-{target}.tar.gz", self.tool),
+            ReleaseLayout::Binary => format!("{}-{target}", self.tool),
+        }
     }
 
     /// The address of `asset` in the release `version`.
@@ -80,6 +93,7 @@ pub fn recipe(tool: Tool) -> Recipe {
             tool,
             package: "@orbit-tools/cli",
             formula: Some("constellation-works/tap/orbit"),
+            layout: ReleaseLayout::TarGz,
             signed: true,
             ready_marker: Some("config.toml"),
             first_run: "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>",
@@ -90,7 +104,8 @@ pub fn recipe(tool: Tool) -> Recipe {
             tool,
             package: "@orbit-tools/canon",
             formula: None,
-            signed: false,
+            layout: ReleaseLayout::Binary,
+            signed: true,
             ready_marker: None,
             first_run: "canon setup",
             needs: &[],
@@ -100,7 +115,8 @@ pub fn recipe(tool: Tool) -> Recipe {
             tool,
             package: "@orbit-tools/scribe",
             formula: None,
-            signed: false,
+            layout: ReleaseLayout::Binary,
+            signed: true,
             ready_marker: None,
             first_run: "scribe init --provider <provider> --target <project>",
             needs: &[],
@@ -110,7 +126,8 @@ pub fn recipe(tool: Tool) -> Recipe {
             tool,
             package: "@orbit-tools/formation",
             formula: None,
-            signed: false,
+            layout: ReleaseLayout::Binary,
+            signed: true,
             ready_marker: Some("init.json"),
             first_run: "formation init",
             needs: &[Tool::Orbit],

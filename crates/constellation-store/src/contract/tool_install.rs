@@ -22,7 +22,7 @@ pub struct ToolInstall {
     pub path: PathBuf,
     /// The binary's digest, as its receipt records it.
     pub digest: Digest,
-    /// The address the release archive came from.
+    /// The address the release asset came from.
     pub source_url: String,
     /// How it was verified: the id of the release key whose signature on the
     /// checksum list matched.
@@ -44,7 +44,7 @@ pub struct Receipt {
     pub version: Version,
     /// The binary's digest.
     pub digest: Digest,
-    /// The address the release archive came from.
+    /// The address the release asset came from.
     pub source_url: String,
     /// How it was verified: `signature`.
     pub verified: String,

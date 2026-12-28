@@ -66,7 +66,7 @@ cargo install --path crates/constellation --locked
 ## Features
 
 - **One place to look.** `constellation status` shows what is installed, what is missing and the next command, with the reason. It changes nothing.
-- **Verified installs.** Orbit comes from its signed release, and the signature is checked before the program first runs. Canon, Scribe and Formation are recognised however you installed them, and `status` names their install command.
+- **Verified installs.** The CLI checks signed releases of Orbit, Canon, Scribe and Formation before running them. It recognises existing installations and leaves them in their owner's hands.
 - **Workspaces from a template.** A Hub is a repository that coordinates other repositories, its nodes. Make new ones or adopt those you have.
 - **Plugins you can check.** Orbit plugins come from Git catalogs and are installed only when their content matches the digest you confirm.
 - **Made for agents too.** Every command can print JSON, an MCP server offers the same commands, and a guide skill tells Claude Code and Codex how to use them.
