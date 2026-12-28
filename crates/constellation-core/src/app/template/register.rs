@@ -77,7 +77,7 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
             }
         };
         if row.source != recorded || !same_subdir {
-            let mut existing = row.source.clone();
+            let mut existing = crate::remote::strip_credentials(&row.source);
             if let Some(subdir) = &row.subdir {
                 existing.push_str(&format!(" (--subdir {subdir})"));
             }
