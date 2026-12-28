@@ -37,6 +37,7 @@ struct Read {
 
 /// Register `request.name` from `request.source`.
 pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<RegisterReport, Error> {
+    let mut request = request;
     let host = ctx.state();
     if rule::reserved(request.name.as_str()) {
         return Err(Error::NameReserved { name: request.name });
@@ -48,6 +49,7 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
             subdir: subdir.clone(),
         });
     }
+    request.subdir = request.subdir.as_deref().and_then(rule::normalize_subdir);
     if let Some(revision) = &request.revision
         && !rule::is_commit(revision)
     {
@@ -68,7 +70,13 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
     let recorded = source.recorded();
     let existing = host.store().read()?.templates().get(&request.name)?;
     if let Some(row) = &existing {
-        if row.source != recorded || row.subdir != request.subdir {
+        let same_subdir = match row.subdir.as_deref() {
+            None => request.subdir.is_none(),
+            Some(subdir) => {
+                rule::subdir_ok(subdir) && rule::normalize_subdir(subdir) == request.subdir
+            }
+        };
+        if row.source != recorded || !same_subdir {
             let mut existing = row.source.clone();
             if let Some(subdir) = &row.subdir {
                 existing.push_str(&format!(" (--subdir {subdir})"));
@@ -487,17 +495,7 @@ pub(super) fn stage_git(
                     subdir: subdir.to_owned(),
                 });
             }
-            Path::new(subdir)
-                .components()
-                .filter_map(|part| match part {
-                    std::path::Component::Normal(name) => name.to_str(),
-                    std::path::Component::CurDir
-                    | std::path::Component::ParentDir
-                    | std::path::Component::Prefix(_)
-                    | std::path::Component::RootDir => None,
-                })
-                .collect::<Vec<_>>()
-                .join("/")
+            rule::normalize_subdir(subdir).unwrap_or_default()
         }
         None => String::new(),
     };

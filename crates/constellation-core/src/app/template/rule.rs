@@ -149,6 +149,18 @@ pub(crate) fn subdir_ok(subdir: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
+/// The canonical spelling of an already validated source-relative
+/// subdirectory. `None` names the source root.
+pub(crate) fn normalize_subdir(subdir: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for component in Path::new(subdir).components() {
+        if let Component::Normal(name) = component {
+            parts.push(name.to_str()?.to_owned());
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// The first of `links` (each `(entry, target)`, `entry` relative to the
 /// template's root and `/`-separated) whose resolution leaves the template.
 ///
