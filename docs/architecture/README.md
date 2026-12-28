@@ -55,7 +55,7 @@ there: each tool except `completions` wraps its input in the CLI
 `Command` (through `mcp::call`) and calls the same handler as the
 command line, so it reaches the same `exec`. The `completions` tool
 instead runs a direct closure in `tools()` that calls
-`output::completion_scripts` with the root command, bypassing
+`cw_cli::completion::script` with the root command, bypassing
 `mcp::call`, the handler and `exec`.
 
 The callable inventory is the leaf commands — every command with no
@@ -88,15 +88,16 @@ Two invocations leave the step 4–6 path, at different points.
 runtime and returns through `mcp::serve` without `command::run` for the
 `mcp` invocation itself; only later tool calls except `completions`
 enter the handler (through `mcp::call`), while `completions` dispatches
-directly to `output::completion_scripts` (below).
+directly to `cw_cli::completion::script` (below).
 
 `completions` leaves before step 3. On the command line, `run` prints the
 script after parsing: it never builds the runtime, a `Command`, or a
 `cw_app::exec` call, and prints the raw script even with `--json`.
 
-The MCP `completions` tool likewise takes its own `shell` input and
-dispatches through its direct closure in `tools()` in `mcp/mod.rs`,
-which calls `output::completion_scripts` with the root command directly,
-without `mcp::call`, the handler, `command::run`, or `cw_app::exec`. Its
-result is an object with a `script` field, while the command line prints
-the raw script even with `--json`.
+The MCP `completions` tool likewise takes its own `shell` input, limited to
+the values the mounted command declares, and dispatches through its direct
+closure in `tools()` in `mcp/mod.rs`, which calls
+`cw_cli::completion::script` with the root command directly, without
+`mcp::call`, the handler, `command::run`, or `cw_app::exec`. Its result is an
+object with a `script` field, while the command line prints the raw script
+even with `--json`.
