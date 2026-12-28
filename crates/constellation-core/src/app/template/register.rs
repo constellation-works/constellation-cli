@@ -488,6 +488,9 @@ pub(super) fn stage_git(
 ) -> Result<String, Error> {
     use constellation_store::tree::TreeFile;
     use constellation_system::StoredKind;
+    if crate::remote::has_credentials(url) {
+        return Err(Error::SourceInvalid);
+    }
     let dir = match subdir {
         Some(subdir) => {
             if !rule::subdir_ok(subdir) {

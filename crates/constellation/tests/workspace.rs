@@ -3464,6 +3464,40 @@ fn legacy_template_credentials_refuse_init_before_effects() {
 }
 
 #[test]
+fn legacy_template_credentials_refuse_check_source_before_staging_or_fetch() {
+    let world = World::new();
+    let dir = template_dir(&world);
+    world.ok(&["template", "add", "studio", dir.to_str().unwrap()]);
+    let staging = world.fx.root().join("staging");
+    fs::create_dir_all(&staging).unwrap();
+    if staging.join("templates").is_dir() {
+        fs::remove_dir(staging.join("templates")).unwrap();
+    }
+    for url in [
+        "git+https://user:secret@example.com/repo.git",
+        "git+ssh://git:secret@example.com/repo.git",
+    ] {
+        support::execute(
+            &world.fx.root(),
+            &format!("UPDATE template SET source = '{url}' WHERE name = 'studio'"),
+        );
+        let out = world.run(&["--json", "template", "show", "studio", "--check-source"]);
+        assert_ne!(out.status.code(), Some(0), "{url} was checked");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let value: serde_json::Value = serde_json::from_str(&stderr).expect("a JSON error");
+        assert_eq!(value["code"], "template_source_invalid", "{url}: {stderr}");
+        assert!(!stdout.contains("secret"), "{url}: {stdout}");
+        assert!(!stderr.contains("secret"), "{url}: {stderr}");
+        assert!(!stderr.contains("user:"), "{url}: {stderr}");
+        assert!(
+            !staging.join("templates").exists(),
+            "{url}: staging was created"
+        );
+    }
+}
+
+#[test]
 fn discovered_origins_do_not_persist_credentials() {
     for (origin, clean) in [
         (
