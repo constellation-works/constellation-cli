@@ -50,11 +50,11 @@ Cost: Updates are a deliberate act for every kind of content, and snapshots and 
 
 ## Each tool signs its own releases
 
-Orbit, Canon, Scribe and Formation each sign their release checksum list with a separate key. The CLI checks the signature against the requested tool's compiled-in keys and checks the platform asset against that list before it runs anything from the release. Orbit publishes an archive. The other three publish standalone executables. Both formats use the same version check, receipt and link switch.
+Orbit, Canon, Scribe and Formation each sign their release checksum list with a separate key. The CLI checks the signature against the requested tool's compiled-in keys and checks the platform asset against that list before it runs anything from the release. Orbit publishes an archive. The other three publish standalone executables. Both formats use the same version check, receipt and link switch. The alternative is a single shared key, compiled into the CLI and trusted for every tool. That is one key to hold and rotate, and it proves only that a trusted publisher signed the list, not that the tool's own publisher did, so one compromised key could authenticate any tool's release.
 
 **Principles:** CP-1 and CP-5 over CP-4 because each publisher must authenticate its own release even when that requires maintaining separate keys. CP-3 keeps verification and activation the same for both formats.
 
-**Cost.** Each publisher must sign each release. A new signing key requires a CLI update before users can install releases signed with that key.
+Cost: Each publisher must sign each release. A new signing key requires a CLI update before users can install releases signed with that key.
 
 ## The CLI owns only what it can prove it installed
 
