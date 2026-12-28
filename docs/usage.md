@@ -51,9 +51,11 @@ registry when its older format is brought to this binary's format. `kept`
 means something is left alone, such as an edited `config.toml`.
 
 A second run leaves the setup files and registry records unchanged and
-reports each step `unchanged`. It still appends a start and an outcome for
-that `init` to the audit log, `audit.jsonl` (see [Audit log](#audit-log)).
-`--dry-run` reports the steps and writes nothing, not even an audit entry.
+reports completed steps `unchanged`. Extra guide entries remain `kept`, and a
+scoped run without `--skill-dir` reports its guide link `skipped`. It still
+appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
+(see [Audit log](#audit-log)). `--dry-run` reports the steps and writes
+nothing, not even an audit entry.
 `init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 

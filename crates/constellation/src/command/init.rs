@@ -21,9 +21,10 @@ Examples:
 
 A completed non-dry-run init appends a start and an outcome to the audit
 log, audit.jsonl. A second run leaves the setup files and registry records
-unchanged and reports each step unchanged. A --dry-run reports each step
-and writes nothing, including audit records. Under --root the guide is
-linked only into --skill-dir.";
+unchanged and reports completed steps unchanged. Extra guide entries remain
+kept, and a scoped run without --skill-dir reports its guide link skipped.
+A --dry-run reports each step and writes nothing, including audit records.
+Under --root the guide is linked only into --skill-dir.";
 
 /// Arguments to `init`, and the `init` tool's input.
 #[derive(Debug, Args, Deserialize, JsonSchema)]
