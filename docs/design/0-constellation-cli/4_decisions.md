@@ -52,7 +52,7 @@ Cost: Updates are a deliberate act for every kind of content, and snapshots and 
 
 Orbit, Canon, Scribe and Formation each sign their release checksum list with a separate key. The CLI checks the signature against the requested tool's compiled-in keys and checks the platform asset against that list before it runs anything from the release. Orbit publishes an archive. The other three publish standalone executables. Both formats use the same version check, receipt and link switch.
 
-**Principles.** CP-1 and CP-5 require evidence of who published the file as well as a matching digest. Under CP-3, only the asset name and the way the executable is placed depend on the release format.
+**Principles:** CP-1 and CP-5 over CP-4 because each publisher must authenticate its own release even when that requires maintaining separate keys. CP-3 keeps verification and activation the same for both formats.
 
 **Cost.** Each publisher must sign each release. A new signing key requires a CLI update before users can install releases signed with that key.
 
