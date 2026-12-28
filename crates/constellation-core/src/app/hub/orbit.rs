@@ -46,7 +46,7 @@ impl Orbit {
         let root = tool::orbit_root(host).map_err(cw_base::Error::from)?;
         let status =
             tool::orbit_status_in(host, snapshot, root.as_deref()).map_err(cw_base::Error::from)?;
-        let scope = host.machine().scoped().then(|| root.clone()).flatten();
+        let scope = tool::orbit_scope(host, root.as_deref()).map(Path::to_path_buf);
         Ok(Self {
             program: (status.state != ToolState::Absent)
                 .then_some(status.path)
@@ -71,11 +71,9 @@ impl Orbit {
     }
 
     /// `orbit <args>` as the user would type it to reach the registry this
-    /// run binds in: with `--root <dir>`, shell-quoted, when the run is
-    /// scoped (`--root` or `CONSTELLATION_ROOT`), so the remedy never lands
-    /// on the user's own `~/.orbit`.
+    /// run binds in (`tool::orbit_command` over this run's scope).
     pub(super) fn command(&self, args: &str) -> String {
-        scoped_command(self.scope.as_deref(), args)
+        tool::orbit_command(self.scope.as_deref(), args)
     }
 
     /// Every workspace Orbit knows; `Err` with a reason when it cannot say.
@@ -143,18 +141,7 @@ impl Orbit {
 /// spells it, for a step that holds no `Orbit` (the `Host` suffices).
 pub(super) fn command(host: &Host, args: &str) -> String {
     let scope = host.machine().scoped().then(|| tool::scoped_root(host));
-    scoped_command(scope.as_deref(), args)
-}
-
-/// `orbit <args>`, naming `scope` as Orbit's `--root` when there is one.
-pub(super) fn scoped_command(scope: Option<&Path>, args: &str) -> String {
-    match scope {
-        Some(root) => format!(
-            "orbit --root {} {args}",
-            shell_quote(&root.display().to_string())
-        ),
-        None => format!("orbit {args}"),
-    }
+    tool::orbit_command(scope.as_deref(), args)
 }
 
 /// The Orbit workspace at `path` among `known`, comparing real paths.

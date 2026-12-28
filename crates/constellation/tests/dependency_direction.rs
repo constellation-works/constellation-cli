@@ -210,12 +210,49 @@ fn run_local_beta_with(
     check(temp)
 }
 
+/// Plant sources in the `hub` and `plugin` apps: they may call the `tool`
+/// app's helpers, but not spell Orbit's environment or `--root` themselves.
+fn check_orbit_addressing_stays_in_tool(temp: &TempRoot) {
+    let exec = "//! App.\nmod orbit;\nfn exec() { cw_app::exec::<App>(); }\n";
+    for app in ["hub", "plugin"] {
+        let dir = apps(temp.path()).join(app);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("mod.rs"), exec).unwrap();
+        let source = dir.join("orbit.rs");
+
+        let accepted = concat!(
+            "//! Orbit.\n",
+            "// Prints `orbit --root <dir>` through the lower app.\n",
+            "fn f() { let _ = crate::app::tool::orbit_command(None, \"init\"); }\n",
+            "fn g(root: &str) { let _ = format!(\"ORBIT_ROOT={root} orbit init\"); }\n",
+        );
+        fs::write(&source, accepted).unwrap();
+        let (code, stderr) = check(temp);
+        assert_eq!(code, Some(0), "accepts in {app}: {stderr}");
+
+        for rejected in [
+            "fn f(call: Call) { call.env(ORBIT_ROOT.name_for(APP), \"/r\"); }\n",
+            "fn f(root: &str) { let _ = format!(\"orbit --root {root} init\"); }\n",
+        ] {
+            fs::write(&source, rejected).unwrap();
+            let (code, stderr) = check(temp);
+            assert_eq!(code, Some(1), "rejects in {app}: {rejected}: {stderr}");
+            assert!(
+                stderr.contains("how Orbit is addressed is app::tool's"),
+                "rejects in {app}: {rejected}: {stderr}"
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 // One fixture and one script copy for every case: copying the script once per
 // test races a sibling test's `exec` of its own copy ("Text file busy").
 #[test]
 fn apps_call_siblings_only_through_mod_rs() {
     let temp = TempRoot::new("CONSTELLATION").unwrap();
     workspace(&temp);
+    check_orbit_addressing_stays_in_tool(&temp);
 
     for source in [
         "use crate::app::beta::Item;\n",

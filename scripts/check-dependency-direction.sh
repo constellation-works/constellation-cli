@@ -351,6 +351,12 @@ ban crates           '(App|App>)::run\b|cw_app::(Pending|audit::)|AuditLog::new|
 for shared in common shared util; do
   [[ -e "$CORE/app/$shared" || -e "$CORE/app/$shared.rs" ]] && err "core/app/$shared: put shared code in the lower app"
 done
+# How the CLI addresses Orbit (a call's environment, a printed command's
+# `--root`) is app::tool's alone; the apps above it call its helpers.
+for app in hub plugin; do
+  [[ -e "$CORE/app/$app" ]] || continue
+  ban "$CORE/app/$app" 'ORBIT_ROOT\.name_for|orbit --root'  "core/app/$app: how Orbit is addressed is app::tool's (orbit_env, orbit_command)"
+done
 # An app's rules are pure: no store, no context, no composition (R5).
 for rules in "$CORE"/app/*/rule.rs "$CORE"/app/*/rule; do
   [[ -e "$rules" ]] || continue

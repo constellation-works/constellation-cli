@@ -10,7 +10,6 @@ use constellation_store::tree::Entry as TreeEntry;
 use std::collections::BTreeMap;
 
 use super::book::{Book, Extras};
-use super::orbit;
 use super::setup::{hub_manifest_unchecked, place, record_tools};
 use super::{Error, FieldChange, FileReport, Role, UpdateReport, UpdateRequest, file, rule};
 use crate::app::tool::{self, ToolState};
@@ -267,8 +266,8 @@ pub(crate) fn update(
             .any(|entry| entry.tool == Tool::Orbit && entry.state == StepState::Pending)
     {
         let root = tool::orbit_root(host).map_err(cw_base::Error::from)?;
-        let scope = host.machine().scoped().then_some(root.as_deref()).flatten();
-        orbit::scoped_command(scope, "workspace init --mcp")
+        let scope = tool::orbit_scope(host, root.as_deref());
+        tool::orbit_command(scope, "workspace init --mcp")
     } else {
         String::new()
     };

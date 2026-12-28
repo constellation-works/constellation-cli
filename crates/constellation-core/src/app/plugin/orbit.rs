@@ -114,17 +114,10 @@ pub(super) fn require_ready(host: &Host, orbit: &Orbit) -> Result<(), Error> {
         return Ok(());
     }
     let root = orbit_root(host)?;
-    let scope = host.machine().scoped().then_some(root.as_deref()).flatten();
-    let prefix = scope.map_or_else(
-        || "orbit".to_owned(),
-        |root| {
-            format!(
-                "orbit --root {}",
-                crate::next::shell_quote(&root.display().to_string())
-            )
-        },
+    let init = tool::orbit_command(
+        tool::orbit_scope(host, root.as_deref()),
+        "init --non-interactive --machine-name <name> --task-prefix <ABC>",
     );
-    let init = format!("{prefix} init --non-interactive --machine-name <name> --task-prefix <ABC>");
     Err(Error::OrbitNotReady { init })
 }
 
