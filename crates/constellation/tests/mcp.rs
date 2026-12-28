@@ -7,10 +7,12 @@
 //! `node_register` and `template_register` aliases (the root, the grouping
 //! nouns, `mcp` and `help` have no tool), and — `completions` excepted,
 //! which takes its own `CompletionArgs` — each tool's parameters are its
-//! command's arguments (R25, R36), a tool returns what `--json` prints
-//! (R6, R10), `tools/list`
-//! is a golden with the update switch (R24), and a mutating call is audited
-//! under the surface that made it.
+//! command's arguments (R25, R36). An ordinary tool returns what `--json`
+//! prints (R6, R10); the `completions` test instead checks equality of
+//! the raw CLI script with the MCP result's `script` field, since the CLI
+//! emits the script itself while the tool wraps it in that field.
+//! `tools/list` is a golden with the update switch (R24), and a mutating
+//! call is audited under the surface that made it.
 #![cfg_attr(
     test,
     allow(
