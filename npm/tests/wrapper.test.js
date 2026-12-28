@@ -187,6 +187,107 @@ test('lazy download runs a verified release from a read-only package and honors 
   assert.equal(override.stdout, 'override\n');
 });
 
+// --- the lazy cache is checked again before every run ------------------------
+
+// A published package without binaries/, whose lazy cache already holds the
+// pinned release. The release leaves a marker when it runs.
+function cachedInstall(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'constellation-npm-cache-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const pkg = path.join(root, 'package');
+  fs.cpSync(path.resolve(__dirname, '../bin'), path.join(pkg, 'bin'), { recursive: true });
+  fs.cpSync(path.resolve(__dirname, '../scripts'), path.join(pkg, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, '../package.json'), path.join(pkg, 'package.json'));
+  const marker = path.join(root, 'ran');
+  const released = '#!/bin/sh\n: > "$RAN"\necho released\n';
+  const { version } = require('../package.json');
+  const digest = crypto.createHash('sha256').update(released).digest('hex');
+  const assets = Object.values(TARGETS).map((target) => [`constellation-${target}`, digest]);
+  fs.writeFileSync(
+    path.join(pkg, 'release-digests.json'),
+    JSON.stringify({ version: `v${version}`, sha256: Object.fromEntries(assets) })
+  );
+  const cache = path.join(root, 'cache');
+  fs.mkdirSync(cache);
+  fs.chmodSync(cache, 0o755);
+  const levels = [];
+  let dir = cache;
+  for (const level of ['constellation', 'npm', version, `${process.platform}-${process.arch}`]) {
+    dir = path.join(dir, level);
+    fs.mkdirSync(dir);
+    fs.chmodSync(dir, 0o700);
+    levels.push(dir);
+  }
+  const binary = path.join(dir, 'constellation');
+  fs.writeFileSync(binary, released);
+  fs.chmodSync(binary, 0o755);
+  const invoke = async (cacheHome = cache) => {
+    const env = childEnv(t, { XDG_CACHE_HOME: cacheHome, RAN: marker });
+    try {
+      const out = await promisify(execFile)(process.execPath, [path.join(pkg, 'bin/constellation.js')], { env, timeout: 15000 });
+      return { code: 0, ...out };
+    } catch (err) {
+      return { code: err.code, stdout: err.stdout, stderr: err.stderr };
+    }
+  };
+  const refused = async (message, cacheHome) => {
+    const out = await invoke(cacheHome);
+    assert.equal(out.code, 1, out.stderr);
+    assert.match(out.stderr, message);
+    assert.match(out.stderr, /set CONSTELLATION_BINARY/);
+    assert.equal(out.stdout, '');
+    assert.equal(fs.existsSync(marker), false, 'the cached binary ran');
+  };
+  return { root, cache, levels, binary, released, invoke, refused };
+}
+
+test('an intact private cached binary runs, also through a symlinked cache root', async (t) => {
+  const { root, cache, invoke } = cachedInstall(t);
+  const link = path.join(root, 'link');
+  fs.symlinkSync(cache, link);
+  for (const cacheHome of [cache, link]) {
+    const out = await invoke(cacheHome);
+    assert.equal(out.code, 0, out.stderr);
+    assert.equal(out.stdout, 'released\n');
+  }
+});
+
+test('a tampered cached binary is refused and not executed', async (t) => {
+  const { binary, released, refused } = cachedInstall(t);
+  fs.writeFileSync(binary, `${released}echo tampered\n`);
+  await refused(/SHA-256 mismatch for constellation-/);
+});
+
+test('a symlinked cached binary or cache directory is refused, even with pinned bytes', async (t) => {
+  for (const depth of [0, 1, 2, 3, 4]) {
+    const { root, levels, binary, refused } = cachedInstall(t);
+    const target = [...levels, binary][depth];
+    const moved = path.join(root, 'moved');
+    fs.renameSync(target, moved);
+    fs.symlinkSync(moved, target);
+    await refused(/is a symbolic link/);
+  }
+});
+
+test('a group- or world-writable cache directory or binary is refused', async (t) => {
+  for (const depth of [0, 1, 2, 3, 4]) {
+    for (const bit of [0o020, 0o002]) {
+      const { levels, binary, refused } = cachedInstall(t);
+      const target = [...levels, binary][depth];
+      fs.chmodSync(target, 0o700 | bit);
+      await refused(/is writable by group or others/);
+    }
+  }
+});
+
+test('a world-writable cache root is refused unless it is sticky', async (t) => {
+  const { cache, invoke, refused } = cachedInstall(t);
+  fs.chmodSync(cache, 0o777);
+  await refused(/is writable by others without the sticky bit/);
+  fs.chmodSync(cache, 0o1777);
+  assert.equal((await invoke()).stdout, 'released\n');
+});
+
 // --- cancellation and descendant supervision -------------------------------
 
 const { spawn } = require('node:child_process');

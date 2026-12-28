@@ -201,7 +201,7 @@ test('a failed write leaves the final path absent and the previous binary intact
 // Only the transport (and, for retries, the backoff timers) is replaced, so the
 // production code carries no download or trust bypass.
 // `digests` is the text of the packaged digests file; null leaves it out.
-async function postinstall(t, { platform, arch, handler, digests, args = [] }) {
+async function postinstall(t, { platform, arch, handler, digests, args = [], env: extra = {} }) {
   const root = scratch(t, 'constellation-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(path.resolve(__dirname, '../scripts/install-binary.js'), path.join(root, 'scripts/install-binary.js'));
@@ -228,7 +228,7 @@ const originalTimeout = global.setTimeout;
 global.setTimeout = (fn, delay, ...args) =>
   [4000, 8000, 16000].includes(delay) ? originalTimeout(fn, 0, ...args) : originalTimeout(fn, delay, ...args);
 `);
-  const env = childEnv(t);
+  const env = childEnv(t, extra);
   let outcome;
   try {
     outcome = await promisify(execFile)(
@@ -370,6 +370,68 @@ test('postinstall retries transient failures, then installs', async (t) => {
   assert.equal(outcome.code, undefined, outcome.stderr);
   assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
   assert.equal(requests.length, 3);
+});
+
+// The lazy install the bin shim runs, into a cache under a private temp root.
+async function lazyInstall(t, cache) {
+  const target = 'x86_64-unknown-linux-gnu';
+  return postinstall(t, {
+    platform: 'linux',
+    arch: 'x64',
+    digests: JSON.stringify(pinned(target, 'binary')),
+    handler: serveRelease(target, 'binary'),
+    args: ['--lazy'],
+    env: { XDG_CACHE_HOME: cache },
+  });
+}
+
+function cacheDirs(cache) {
+  const dirs = [];
+  let dir = cache;
+  for (const level of ['constellation', 'npm', pkg.version, 'linux-x64']) {
+    dir = path.join(dir, level);
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+const mode = (file) => fs.statSync(file).mode & 0o777;
+
+test('the lazy install leaves owner-only directories and binary, tightening readable ones', async (t) => {
+  const cache = path.join(scratch(t), 'cache');
+  const dirs = cacheDirs(cache);
+  for (const existing of [false, true]) {
+    if (existing) for (const dir of dirs) fs.chmodSync(dir, 0o755);
+    const { outcome } = await lazyInstall(t, cache);
+    assert.equal(outcome.code, undefined, outcome.stderr);
+    assert.deepEqual(dirs.map(mode), [0o700, 0o700, 0o700, 0o700]);
+    assert.equal(mode(path.join(dirs.at(-1), 'constellation')), 0o700);
+  }
+});
+
+test('the lazy install refuses a writable or symlinked cache before any request', async (t) => {
+  for (const [spoil, message] of [
+    [(dirs) => fs.chmodSync(dirs[0], 0o770), /is writable by group or others/],
+    [(dirs) => fs.chmodSync(dirs[3], 0o702), /is writable by group or others/],
+    [(dirs, root) => {
+      fs.renameSync(dirs[1], path.join(root, 'moved'));
+      fs.symlinkSync(path.join(root, 'moved'), dirs[1]);
+    }, /is a symbolic link/],
+    [(dirs, root) => fs.symlinkSync(path.join(root, 'elsewhere'), path.join(dirs[3], 'constellation')), /is a symbolic link/],
+  ]) {
+    const root = scratch(t);
+    const cache = path.join(root, 'cache');
+    const dirs = cacheDirs(cache);
+    fs.mkdirSync(dirs.at(-1), { recursive: true });
+    fs.chmodSync(cache, 0o755);
+    for (const dir of dirs) fs.chmodSync(dir, 0o700);
+    spoil(dirs, root);
+    const { outcome, requests } = await lazyInstall(t, cache);
+    assert.equal(outcome.code, 1);
+    assert.match(outcome.stderr, message);
+    assert.deepEqual(requests, []);
+    assert.equal(fs.existsSync(path.join(root, 'elsewhere')), false);
+  }
 });
 
 test('postinstall honors the skip and local-binary overrides', async (t) => {
