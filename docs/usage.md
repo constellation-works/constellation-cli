@@ -133,17 +133,24 @@ deleting a surviving tree. If both the link and tree
 are already gone but the row remains, retrying uninstall removes the leftover
 completion scripts and row while preserving a replacement external link. If the
 final removal of the marker itself fails, a confirmed retry clears it. An
-install or upgrade clears a leftover marker before writing a version's tree
-(and before recording, pruning, or writing completions on the already-current
-or kept-receipt paths), so the marker never authorizes removing a later
-install's tree. A failure before that write, such as download or signature
-verification, leaves the marker in place.
+install or upgrade that fetches a new version clears a leftover marker
+immediately before placing its tree — unpacking Orbit's archive through a
+staging directory, or writing the standalone executable under
+`tools/<tool>/.incoming/stage/` and renaming it to
+`tools/<tool>/<version>/` (and before recording, pruning, or writing
+completions on the already-current or kept-receipt paths, which place no
+tree), so the marker never authorizes removing a later install's tree. A
+download or signature-verification failure happens before that clearance
+and leaves the marker in place; a failure while placing the tree happens
+after it, leaving no partial version tree.
 
 `tool install` and `tool upgrade` manage Orbit, Canon, Scribe and Formation.
 The CLI downloads the platform asset, checksum list and signature with
 `curl`. It verifies the list with the tool's own compiled-in release key
 and checks the asset's SHA-256 against the list. It unpacks Orbit's archive
-or writes the standalone Canon, Scribe or Formation executable. It runs
+through a staging directory, or writes the standalone Canon, Scribe or
+Formation executable under `tools/<tool>/.incoming/stage/` and renames it
+to `tools/<tool>/<version>/`. It runs
 the new binary once with `--version`, writes its receipt and only then
 points `bin/<tool>` at it. If a step fails before that switch succeeds, the
 previous version remains active. A later failure while recording the
