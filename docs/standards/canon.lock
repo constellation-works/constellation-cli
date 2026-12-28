@@ -1,11 +1,11 @@
 # Written by canon sync; do not edit.
 format = 2
-tool = "canon 0.1.1"
+tool = "canon 0.2.0"
 
 [canon]
 url = "https://github.com/constellation-works/constellation-hub.git"
 name = "constellation"
-commit = "df8da5b1e85729ee000074b4dc5f6ca7f39d4556"
+commit = "7a66128243439430efb3e9fc7d58ff4f7f978e82"
 
 [principles]
 version = 1
@@ -51,18 +51,18 @@ tree = "cd44563cad5958737c677846ecf7e5ee894b8e5c"
 
 [[standard]]
 id = "STD-01"
-version = 8
-tree = "f45488e07d08575bdb17940ebb98f2e17b637e1a"
+version = 9
+tree = "d3578b81767a133c2342b235833cec5ebfab28e0"
 
 [[standard]]
 id = "STD-02"
 version = 21
-tree = "c26d721ab4ab67d7c3d054dc145d9aab7b7e6399"
+tree = "570ae0697a96a31e01f9cb62ae8761e8cabc5628"
 
 [[standard]]
 id = "STD-03"
 version = 3
-tree = "9f9ed3c511332f2f3c3aa0bad15718504109dd01"
+tree = "afc6d59ecff51d4f5313b95ebc8c61984e07c970"
 
 [[standard]]
 id = "STD-04"
@@ -82,7 +82,7 @@ tree = "c8ef6aea7670b4f5df54b19bbba84ed3ec96c8cc"
 [[standard]]
 id = "STD-09"
 version = 9
-tree = "cea68c5137a3450e0d46b033cde416cd06372cc6"
+tree = "8cfdad159413cb14df33eaef1a8fe3ef97f0e46a"
 
 [[standard]]
 id = "STD-11"

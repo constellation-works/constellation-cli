@@ -33,3 +33,4 @@ Version history of [STD-09](STD-09.md). Adopting repos pin the `version:` in its
 - **Editorial (2026-12-13, version unchanged):** Replaced cross-links to retired `STD-08` with `CP-4` and `STD-11` (`related:`, intro neighbour bullet, and *Applies to*). No rule changed (ORB-33298).
 - **v9 (2026-12-24):** R20 changed: the change that compiles the changelog also opens the next `## Unreleased` section, and any other change may repair a heading or the order of the sections but no entry (ORB-41101, ORB-34277)
 - **Editorial (2026-12-24, version unchanged):** the R2 and R12 gate cells, and R12's reason and exemplar, now say what Orbit's `scripts/docs/check-doc-links.py` checks since `83f5a0014a`: the README's size and relative HTML links. No rule changed (ORB-37006).
+- **Editorial (2026-12-28, version unchanged):** R29 clarifies that `updated_date` records the date of the latest content edit. Edits on the same day share that date (source: ORB-42697).
