@@ -185,7 +185,26 @@ fn upgrade_all_skips_external_tool_when_version_probe_fails_or_is_unparseable() 
         support::write_executable(&external, script);
         let before = std::fs::read(&external).unwrap();
 
-        let plan_out = fx.ok(&["tool", "upgrade", "--all", "--json"]);
+        // Tool discovery must see the fixture bin alone: the kit's PATH
+        // appends /usr/bin and /bin, where a host `canon` (likewise
+        // `scribe` or `formation`) would be found as an external install
+        // and break the absent-row assertions (STD-04 R7).
+        let run_ok = |args: &[&str]| {
+            let out = fx
+                .cmd(args)
+                .env("PATH", &bin)
+                .output_with_deadline()
+                .expect("run binary");
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            out
+        };
+
+        let plan_out = run_ok(&["tool", "upgrade", "--all", "--json"]);
         let plan = json(&plan_out.stdout);
         assert_eq!(plan["applied"], false, "{case}: {plan}");
         let tools = plan["tools"].as_array().unwrap();
@@ -200,12 +219,12 @@ fn upgrade_all_skips_external_tool_when_version_probe_fails_or_is_unparseable() 
         assert_eq!(canon["to"], serde_json::Value::Null, "{case}: {canon}");
         assert_eq!(canon["command"], serde_json::Value::Null, "{case}: {canon}");
 
-        let text_out = support::text(&fx.ok(&["tool", "upgrade", "--all"]).stdout);
+        let text_out = support::text(&run_ok(&["tool", "upgrade", "--all"]).stdout);
         assert!(text_out.contains("skipped: external"), "{case}: {text_out}");
         assert!(text_out.contains("orbit update"), "{case}: {text_out}");
         assert!(text_out.contains("skipped: absent"), "{case}: {text_out}");
 
-        let confirmed_out = fx.ok(&["tool", "upgrade", "--all", "--confirm", "--json"]);
+        let confirmed_out = run_ok(&["tool", "upgrade", "--all", "--confirm", "--json"]);
         let confirmed = json(&confirmed_out.stdout);
         assert_eq!(confirmed["applied"], true, "{case}: {confirmed}");
         let confirmed_tools = confirmed["tools"].as_array().unwrap();
