@@ -83,7 +83,7 @@ app/                 Defines one app per subject; imports composition, host, nex
     inspect.rs       the home directory's state and its next steps, for status
     skill.rs         the guide skill's files, compiled in
   tool/
-    mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status; scoped Orbit root resolution for hub and plugin
+    mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status; how hub and plugin address Orbit (the checked root and scope, a call's environment, the printed `orbit [--root <dir>]` command)
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
     install.rs       resolve, download, verify, unpack Orbit's archive or write the standalone binary, run once, receipt, link, record
     upgrade.rs       one tool or --all, a plan unless confirmed

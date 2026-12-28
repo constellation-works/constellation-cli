@@ -24,7 +24,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
-use crate::next::{Next, Rank};
+use crate::next::{Next, Rank, shell_quote};
 use install::Mode;
 use rule::Owner;
 
@@ -721,6 +721,26 @@ pub(crate) fn scoped_root(host: &Host) -> PathBuf {
         .map_or_else(|| machine.home().join("orbit"), Path::to_path_buf)
         .components()
         .collect()
+}
+
+/// The scope a printed Orbit command names, given the checked root from
+/// [`orbit_root`]: that root when the run is scoped (`--root` or
+/// `CONSTELLATION_ROOT`), so a remedy never lands on the user's own
+/// `~/.orbit`; none when a bare `orbit` command reaches it.
+pub(crate) fn orbit_scope<'a>(host: &Host, root: Option<&'a Path>) -> Option<&'a Path> {
+    root.filter(|_| host.machine().scoped())
+}
+
+/// `orbit <args>` as the user would type it, naming `scope` as Orbit's
+/// `--root`, shell-quoted, when there is one.
+pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
+    match scope {
+        Some(root) => format!(
+            "orbit --root {} {args}",
+            shell_quote(&root.display().to_string())
+        ),
+        None => format!("orbit {args}"),
+    }
 }
 
 /// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.

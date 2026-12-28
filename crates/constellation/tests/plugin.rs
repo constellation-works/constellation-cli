@@ -1495,13 +1495,61 @@ fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
     assert!(!output.status.success());
     let error = json(&output.stderr);
     assert_eq!(error["code"], "orbit_not_ready");
-    assert!(
-        error["error"]
-            .as_str()
-            .unwrap()
-            .contains(&root.join("orbit").display().to_string())
+    assert_eq!(
+        error["error"],
+        format!(
+            "Orbit is not ready; run `orbit --root '{}' init --non-interactive --machine-name <name> --task-prefix <ABC>` first",
+            root.join("orbit").display()
+        )
     );
     assert!(!root.join("orbit").exists());
+    assert!(
+        !fx.orbit_calls(&state)
+            .iter()
+            .any(|call| call.starts_with("plugin "))
+    );
+}
+
+#[test]
+fn unscoped_plugin_remedy_for_an_uninitialized_orbit_stays_bare() {
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    let state = fx.stub_orbit("0.60.0");
+    let run = |args: &[&str]| {
+        let mut cmd = fx.cmd(args);
+        cmd.env_remove("CONSTELLATION_ROOT");
+        cmd.output_with_deadline().unwrap()
+    };
+    let ok = |args: &[&str]| {
+        let output = run(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    ok(&["init"]);
+    ok(&["catalog", "add", "acme", ACME_URL]);
+    let plugin = "acme/release-notes";
+    let shown = json(&ok(&["plugin", "show", plugin, "--json"]).stdout);
+    let digest = shown["digest"].as_str().unwrap();
+    let output = run(&[
+        "plugin",
+        "install",
+        plugin,
+        "--digest",
+        digest,
+        "--confirm",
+        "--json",
+    ]);
+    assert!(!output.status.success());
+    let error = json(&output.stderr);
+    assert_eq!(error["code"], "orbit_not_ready");
+    assert_eq!(
+        error["error"],
+        "Orbit is not ready; run `orbit init --non-interactive --machine-name <name> --task-prefix <ABC>` first"
+    );
     assert!(
         !fx.orbit_calls(&state)
             .iter()
