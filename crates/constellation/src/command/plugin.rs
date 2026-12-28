@@ -79,24 +79,25 @@ Examples:
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum PluginCommand {
-    /// List the plugins this CLI installed and those the tool holds
-    #[command(after_help = LIST_EXAMPLES)]
-    List(PluginListArgs),
-    /// Show what a plugin is and what it asks for, before installing it
-    #[command(after_help = SHOW_EXAMPLES, disable_version_flag = true)]
-    Show(PluginShowArgs),
+    // Declaration order is the completion contract; display_order controls help.
     /// Search the fetched catalogs for plugins
-    #[command(after_help = SEARCH_EXAMPLES)]
+    #[command(display_order = 2, after_help = SEARCH_EXAMPLES)]
     Search(PluginSearchArgs),
+    /// Show what a plugin is and what it asks for, before installing it
+    #[command(display_order = 1, after_help = SHOW_EXAMPLES, disable_version_flag = true)]
+    Show(PluginShowArgs),
     /// Hand a plugin's verified bytes to its tool, disabled
-    #[command(after_help = INSTALL_EXAMPLES, disable_version_flag = true)]
+    #[command(display_order = 3, after_help = INSTALL_EXAMPLES, disable_version_flag = true)]
     Install(PluginChangeArgs),
     /// Hand a newer version of an installed plugin to its tool
-    #[command(after_help = UPGRADE_EXAMPLES, disable_version_flag = true)]
+    #[command(display_order = 4, after_help = UPGRADE_EXAMPLES, disable_version_flag = true)]
     Upgrade(PluginChangeArgs),
     /// Remove a plugin this CLI installed, with its tool's own removal
-    #[command(after_help = UNINSTALL_EXAMPLES)]
+    #[command(display_order = 5, after_help = UNINSTALL_EXAMPLES)]
     Uninstall(PluginUninstallArgs),
+    /// List the plugins this CLI installed and those the tool holds
+    #[command(display_order = 0, after_help = LIST_EXAMPLES)]
+    List(PluginListArgs),
 }
 
 /// Arguments to `plugin search`, and the `plugin_search` tool's input.

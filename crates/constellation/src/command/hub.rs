@@ -76,23 +76,24 @@ stay, so hub add restores the same id.";
 /// Verbs on the `hub` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum HubCommand {
+    // Declaration order is the completion contract; display_order controls help.
+    /// Make a new Hub from a template, or finish one that stopped part-way
+    #[command(display_order = 3, after_help = INIT_EXAMPLES)]
+    Init(Box<HubInitArgs>),
+    /// Adopt an existing directory as a Hub
+    #[command(display_order = 2, after_help = ADD_EXAMPLES)]
+    Add(Box<HubAddArgs>),
     /// List the Hubs
-    #[command(after_help = LIST_EXAMPLES)]
+    #[command(display_order = 0, after_help = LIST_EXAMPLES)]
     List(HubListArgs),
     /// Show one Hub, its nodes and its checks
-    #[command(after_help = SHOW_EXAMPLES)]
+    #[command(display_order = 1, after_help = SHOW_EXAMPLES)]
     Show(HubShowArgs),
-    /// Adopt an existing directory as a Hub
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(Box<HubAddArgs>),
-    /// Make a new Hub from a template, or finish one that stopped part-way
-    #[command(after_help = INIT_EXAMPLES)]
-    Init(Box<HubInitArgs>),
     /// Change a Hub's fields or add tools
-    #[command(after_help = UPDATE_EXAMPLES)]
+    #[command(display_order = 4, after_help = UPDATE_EXAMPLES)]
     Update(Box<HubUpdateArgs>),
     /// Forget a Hub; its files stay
-    #[command(after_help = REMOVE_EXAMPLES)]
+    #[command(display_order = 5, after_help = REMOVE_EXAMPLES)]
     Remove(HubRemoveArgs),
 }
 

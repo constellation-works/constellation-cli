@@ -66,20 +66,21 @@ fetches it afresh.";
 /// Verbs on the `catalog` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
+    // Declaration order is the completion contract; display_order controls help.
+    /// Add a third-party plugin catalog under a name you choose, and fetch it
+    #[command(display_order = 2, after_help = ADD_EXAMPLES)]
+    Add(CatalogAddArgs),
     /// List the known catalogs, or the official catalog's listed directory
-    #[command(after_help = LIST_EXAMPLES)]
+    #[command(display_order = 0, after_help = LIST_EXAMPLES)]
     List(CatalogListArgs),
     /// Show one catalog: where it comes from, its commit and its plugins
-    #[command(after_help = SHOW_EXAMPLES)]
+    #[command(display_order = 1, after_help = SHOW_EXAMPLES)]
     Show(CatalogNameArgs),
-    /// Add a third-party plugin catalog under a name you choose, and fetch it
-    #[command(after_help = ADD_EXAMPLES)]
-    Add(CatalogAddArgs),
     /// Fetch one catalog again, or every known one
-    #[command(after_help = FETCH_EXAMPLES)]
+    #[command(display_order = 3, after_help = FETCH_EXAMPLES)]
     Fetch(CatalogFetchArgs),
     /// Forget a third-party catalog and delete its fetched data
-    #[command(after_help = REMOVE_EXAMPLES)]
+    #[command(display_order = 4, after_help = REMOVE_EXAMPLES)]
     Remove(CatalogRemoveArgs),
 }
 
