@@ -85,9 +85,9 @@ app/                 Defines one app per subject; imports composition, host, nex
   tool/
     mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status; scoped Orbit root resolution for hub and plugin
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
-    install.rs       resolve, download, verify, unpack, run once, receipt, link, record
+    install.rs       resolve, download, verify, unpack Orbit's archive or write the standalone binary, run once, receipt, link, record
     upgrade.rs       one tool or --all, a plan unless confirmed
-    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, a valid marker alone authorizes the retry even when the row is missing or names another version (a row alone never does), then clears marker; an install or upgrade clears a leftover marker before unpacking a version's tree (and before recording, pruning, or writing completions on the already-current or kept-receipt paths); never a tool's own data
+    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, a valid marker alone authorizes the retry even when the row is missing or names another version (a row alone never does), then clears marker; an install or upgrade clears a leftover marker before placing a version's tree — unpacking Orbit's archive or writing the standalone Canon, Scribe or Formation binary — and, on the already-current or kept-receipt paths that place no tree, before recording, pruning, or writing completions; never a tool's own data
     rule/            recipes (compiled in), owners of external programs, version parsing
   catalog/
     mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status
