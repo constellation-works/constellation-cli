@@ -126,7 +126,8 @@ pub enum Error {
         path: PathBuf,
     },
     /// An archive holds an entry that would leave its directory or is not a
-    /// regular file or directory. Nothing of it was kept.
+    /// regular file or directory. The destination stays absent; its `.partial`
+    /// sibling is removed on a best-effort basis.
     #[error("archive entry '{entry}' {reason}")]
     ArchiveRefused {
         /// The entry's path as the archive names it.
@@ -143,7 +144,8 @@ pub enum Error {
         /// Why it was refused.
         reason: &'static str,
     },
-    /// An archive unpacks to more than the limit. Nothing of it was kept.
+    /// An archive unpacks to more than the limit. The destination stays absent;
+    /// its `.partial` sibling is removed on a best-effort basis.
     #[error("the archive unpacks to more than {limit} bytes")]
     ArchiveTooLarge {
         /// The limit in bytes.
