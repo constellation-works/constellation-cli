@@ -651,53 +651,72 @@ fn create_or_open_private_child(
     run_before_private_dir_create();
     match mkdir_at(parent_dir.as_raw_fd(), &c_name) {
         Ok(()) => {
-            #[cfg(test)]
-            run_after_private_dir_create();
-            let parent_meta = parent_dir
-                .metadata()
-                .map_err(|source| io_error("inspect", display_path, source))?;
-            let child_dir = match open_child_dir_for_identity(parent_dir.as_raw_fd(), &c_name) {
-                Ok(child) => child,
-                #[cfg(target_os = "macos")]
-                Err(source) if source.kind() == io::ErrorKind::PermissionDenied => {
-                    return finish_macos_unsearchable_child(
-                        parent_dir.as_raw_fd(),
-                        &c_name,
-                        &parent_meta,
-                        display_path,
-                    );
-                }
-                Err(source) => return Err(io_error("open", display_path, source)),
-            };
-            let child_meta = child_dir
-                .metadata()
-                .map_err(|source| io_error("inspect", display_path, source))?;
-            validate_created_dir(&parent_meta, &child_meta, display_path)?;
-            #[cfg(test)]
-            run_before_private_dir_chmod();
-            if child_meta.permissions().mode() & 0o777 != 0o700 {
-                set_dir_mode_0700(&child_dir, display_path)?;
-                let updated_meta = child_dir
+            let child = (|| {
+                #[cfg(test)]
+                run_after_private_dir_create();
+                let parent_meta = parent_dir
                     .metadata()
                     .map_err(|source| io_error("inspect", display_path, source))?;
-                if updated_meta.permissions().mode() & 0o777 != 0o700 {
-                    return Err(io_error(
-                        "set the permissions of",
-                        display_path,
-                        io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "directory mode did not become 0700",
-                        ),
-                    ));
+                let child_dir = match open_child_dir_for_identity(parent_dir.as_raw_fd(), &c_name) {
+                    Ok(child) => child,
+                    #[cfg(target_os = "macos")]
+                    Err(source) if source.kind() == io::ErrorKind::PermissionDenied => {
+                        return finish_macos_unsearchable_child(
+                            parent_dir.as_raw_fd(),
+                            &c_name,
+                            &parent_meta,
+                            display_path,
+                        );
+                    }
+                    Err(source) => return Err(io_error("open", display_path, source)),
+                };
+                let child_meta = child_dir
+                    .metadata()
+                    .map_err(|source| io_error("inspect", display_path, source))?;
+                validate_created_dir(&parent_meta, &child_meta, display_path)?;
+                #[cfg(test)]
+                run_before_private_dir_chmod();
+                if child_meta.permissions().mode() & 0o777 != 0o700 {
+                    set_dir_mode_0700(&child_dir, display_path)?;
+                    let updated_meta = child_dir
+                        .metadata()
+                        .map_err(|source| io_error("inspect", display_path, source))?;
+                    if updated_meta.permissions().mode() & 0o777 != 0o700 {
+                        return Err(io_error(
+                            "set the permissions of",
+                            display_path,
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "directory mode did not become 0700",
+                            ),
+                        ));
+                    }
                 }
-            }
-            verify_and_open_child_dir_by_id(
+                verify_and_open_child_dir_by_id(
+                    parent_dir.as_raw_fd(),
+                    &c_name,
+                    child_meta.dev(),
+                    child_meta.ino(),
+                    display_path,
+                )
+            })()?;
+            let parent_path = display_path
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            #[cfg(test)]
+            injected_failure("create_parent_dir_sync", "sync", parent_path)?;
+            // The anchor can be an O_PATH/O_SEARCH descriptor, which cannot be
+            // synced. Reopen the same directory through its descriptor.
+            let dot = c".";
+            let sync_parent = open_dir_at(
                 parent_dir.as_raw_fd(),
-                &c_name,
-                child_meta.dev(),
-                child_meta.ino(),
-                display_path,
+                dot,
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
             )
+            .map_err(|source| io_error("open", parent_path, source))?;
+            sync_dir_handle(&sync_parent, parent_path)?;
+            Ok(child)
         }
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
             open_existing_child_dir(parent_dir.as_raw_fd(), &c_name, display_path)

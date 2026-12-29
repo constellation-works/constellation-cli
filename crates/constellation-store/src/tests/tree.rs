@@ -1564,7 +1564,7 @@ fn ensure_dir_search_bit_umask_child() {
 }
 
 #[test]
-fn ensure_dir_succeeds_inside_unreadable_search_only_ancestor() {
+fn ensure_dir_reports_error_when_parent_cannot_be_opened_for_sync() {
     struct RestoreMode(PathBuf);
     impl Drop for RestoreMode {
         fn drop(&mut self) {
@@ -1578,14 +1578,42 @@ fn ensure_dir_succeeds_inside_unreadable_search_only_ancestor() {
     fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o300)).unwrap();
     let _restore = RestoreMode(ancestor.clone());
 
-    assert_eq!(
-        tree::ensure_dir(&ancestor.join("child/leaf")).unwrap(),
-        Change::Created
+    let err = tree::ensure_dir(&ancestor.join("child/leaf")).unwrap_err();
+    assert_eq!(err.code(), "io_error");
+}
+
+#[test]
+fn creating_directories_flushes_each_parent_and_reports_parent_sync_failure() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let tools = temp.path().join("tools");
+    fs::create_dir(&tools).unwrap();
+    let tool = tools.join("orbit");
+    let incoming = tool.join(".incoming-test");
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(tree::ensure_dir(&incoming).unwrap(), Change::Created);
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    let index = |path: &Path| {
+        events
+            .iter()
+            .position(|event| {
+                matches!(event, tree::FlushEvent::DirSync { path: synced, .. } if synced == path)
+            })
+            .unwrap_or_else(|| panic!("missing sync of {}: {events:?}", path.display()))
+    };
+    assert!(
+        index(&tool) < index(&tools),
+        "child before parent: {events:?}"
     );
-    for dir in [ancestor.join("child"), ancestor.join("child/leaf")] {
-        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o700, "child dir {}: got {mode:04o}", dir.display());
-    }
+    assert!(
+        index(&tools) < index(&incoming),
+        "parent flushed before next creation: {events:?}"
+    );
+
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("create_parent_dir_sync")));
+    let err = tree::ensure_dir(&tools.join("other")).unwrap_err();
+    assert_eq!(err.code(), "io_error");
 }
 
 #[test]
