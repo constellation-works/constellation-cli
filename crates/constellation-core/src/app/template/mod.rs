@@ -377,7 +377,7 @@ pub enum Error {
     },
     /// A snapshot no longer has its digest.
     #[error(
-        "the snapshot of {name} no longer matches its digest (expected {expected}, found {actual}); run `constellation template add {name} <source> --refresh`"
+        "the snapshot of {name} no longer matches its digest (expected {expected}, found {actual}); run `{command}`"
     )]
     Corrupt {
         /// The template.
@@ -386,6 +386,8 @@ pub enum Error {
         expected: Digest,
         /// What the snapshot hashes to.
         actual: Digest,
+        /// The recovery command for this home.
+        command: String,
     },
     /// No template has the name.
     #[error("no template is named {name}; {kind} templates: {}", known.join(", "))]

@@ -65,7 +65,11 @@ pub(super) fn remove(
             if rule::git_url(&current.url) != rule::git_url(&status.url)
                 || Some(current.added_at) != status.added_at
             {
-                return Err(Error::Changed { name: name.clone() }.into());
+                return Err(Error::Changed {
+                    name: name.clone(),
+                    command: host.machine().command(&format!("catalog show {name}")),
+                }
+                .into());
             }
             let plugins: Vec<String> = tx
                 .plugin_installs()

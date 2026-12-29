@@ -371,7 +371,6 @@ impl Ports {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Machine {
     home: PathBuf,
-    root_flag: Option<PathBuf>,
     scoped: bool,
     user_home: Option<PathBuf>,
     search_path: Vec<PathBuf>,
@@ -416,7 +415,6 @@ impl Machine {
             .filter(|dir| dir.is_absolute());
         Self {
             home: home.to_path_buf(),
-            root_flag: root_flag.map(Path::to_path_buf),
             scoped,
             user_home: env.home().map(Path::to_path_buf),
             search_path,
@@ -432,7 +430,6 @@ impl Machine {
     pub fn new(home: &Path, user_home: Option<&Path>, search_path: Vec<PathBuf>) -> Self {
         Self {
             home: home.to_path_buf(),
-            root_flag: None,
             scoped: false,
             user_home: user_home.map(Path::to_path_buf),
             search_path,
@@ -462,7 +459,6 @@ impl Machine {
     #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_root_flag(mut self) -> Self {
-        self.root_flag = Some(self.home.clone());
         self.scoped = true;
         self
     }
@@ -552,17 +548,16 @@ impl Machine {
         self.dirs.get(&var_key(var)).map(PathBuf::as_path)
     }
 
-    /// `constellation <args>` as the user would type it in this invocation:
-    /// with `--root <dir>` when the flag named the home. The directory is
-    /// shell-quoted, so a path with spaces or quotes stays one argument.
+    /// Render a command with the selected home when this invocation is scoped.
     #[must_use]
     pub fn command(&self, args: &str) -> String {
-        match &self.root_flag {
-            Some(root) => format!(
+        if self.scoped {
+            format!(
                 "constellation {args} --root {}",
-                shell_quote(&root.display().to_string())
-            ),
-            None => format!("constellation {args}"),
+                shell_quote(&self.home.display().to_string())
+            )
+        } else {
+            format!("constellation {args}")
         }
     }
 }

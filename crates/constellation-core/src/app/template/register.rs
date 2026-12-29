@@ -383,6 +383,9 @@ fn store(
             name: request.name.to_string(),
             expected: read.digest,
             actual: stored,
+            command: host
+                .machine()
+                .command(&format!("template add {} <source> --refresh", request.name)),
         });
     }
     let now = ctx.now();

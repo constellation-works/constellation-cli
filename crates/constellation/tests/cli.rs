@@ -78,7 +78,10 @@ fn status_reports_a_new_data_directory_in_every_mode_and_creates_nothing() {
     assert_eq!(document["home"]["path"], root_text);
     assert_eq!(document["home"]["state"], "absent");
     assert_eq!(document["tools"].as_array().unwrap().len(), 4);
-    assert_eq!(document["next"][0]["command"], "constellation init");
+    assert_eq!(
+        document["next"][0]["command"],
+        format!("constellation init --root {root_text}")
+    );
 
     assert!(!root.exists(), "status created the data directory");
 }
@@ -134,7 +137,10 @@ fn status_distinguishes_an_existing_uninitialized_root_from_a_missing_one() {
     let document = json(&fx.ok(&["status", "--json"]).stdout);
     assert_eq!(document["home"]["path"], root_text);
     assert_eq!(document["home"]["state"], "absent");
-    assert_eq!(document["next"][0]["command"], "constellation init");
+    assert_eq!(
+        document["next"][0]["command"],
+        format!("constellation init --root {root_text}")
+    );
     assert_eq!(
         document["next"][0]["why"],
         format!("the home directory at {root_text} needs initialization"),

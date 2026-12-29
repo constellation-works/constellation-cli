@@ -1463,6 +1463,7 @@ fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
         ),
     ];
     for command in &wanted {
+        let command = format!("{command} --root {}", world.fx.root().display());
         assert!(
             commands.contains(&command.as_str()),
             "{command}\nmissing from {commands:#?}"
@@ -2677,9 +2678,11 @@ fn a_copied_scoped_retry_reapplies_both_selectors() {
         retry.starts_with("constellation hub init workshop"),
         "{retry}"
     );
-    // Neither selector is in the printed command, so it is the user's to
-    // reapply.
-    assert!(!retry.contains("--root"), "{retry}");
+    // The home is retained; the separate Orbit selector must still be supplied.
+    assert!(
+        retry.contains(&format!("--root {}", home.display())),
+        "{retry}"
+    );
     assert!(!retry.contains("ROOT="), "{retry}");
     let run_retry = |prefix: &str, scoped: bool| {
         let command = format!(
@@ -2697,32 +2700,9 @@ fn a_copied_scoped_retry_reapplies_both_selectors() {
         shell.output_with_deadline().expect("run the retry")
     };
     fs::remove_file(world.orbit.join("fail-init")).unwrap();
-    let before = scoped_list();
 
-    // Copied as printed into a shell without the assignments, it opens the
-    // default home and the default Orbit registry, not the scoped ones.
-    let bare = run_retry("", false);
-    let refused = String::from_utf8_lossy(&bare.stderr).into_owned();
-    // The default home has no row for the half-made workspace, so it refuses
-    // the directory the scoped run left behind.
-    assert!(!bare.status.success(), "{refused}");
-    assert!(refused.contains("is not empty"), "{refused}");
-    assert!(
-        !custom.join("workspaces.tsv").exists(),
-        "the scoped registry stays untouched"
-    );
-    assert!(
-        !home.join("orbit/workspaces.tsv").exists(),
-        "the scoped default registry stays untouched"
-    );
-    assert_eq!(scoped_list(), before, "the scoped home is not changed");
-
-    // With both selectors reapplied it binds the original scope.
-    let prefix = format!(
-        "CONSTELLATION_ROOT='{}' ORBIT_ROOT='{}' ",
-        home.display(),
-        custom.display()
-    );
+    // Reapply the separate Orbit selector in a shell without the original environment.
+    let prefix = format!("ORBIT_ROOT='{}' ", custom.display());
     let done = run_retry(&prefix, false);
     assert!(
         done.status.success(),
@@ -4824,4 +4804,52 @@ fn orbit_empty_failures_keep_current_messages() {
         check["detail"].as_str().unwrap(),
         "orbit workspace list --json failed: "
     );
+}
+
+#[test]
+fn corrupt_template_remedy_retains_selected_home() {
+    let world = World::new();
+    let selected = world.fx.home().join("selected home's registry");
+    let source = template_dir(&world);
+    let source = source.to_str().unwrap();
+    for flag in [false, true] {
+        let run = |args: &[&str]| {
+            let mut command = world.fx.cmd(args);
+            command.current_dir(&world.work);
+            if flag {
+                command.args(["--root", selected.to_str().unwrap()]);
+            } else {
+                command.env("CONSTELLATION_ROOT", &selected);
+            }
+            command.output_with_deadline().unwrap()
+        };
+        let registered = run(&["--json", "template", "add", "studio", source]);
+        assert!(
+            registered.status.success(),
+            "{}",
+            String::from_utf8_lossy(&registered.stderr)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&registered.stdout).unwrap();
+        let snapshot = PathBuf::from(value["snapshot"].as_str().unwrap());
+        let readme = snapshot.join("README.md");
+        fs::set_permissions(&readme, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(readme, "damaged").unwrap();
+        let failed = run(&["--json", "hub", "init", "other", "--template", "studio"]);
+        let error: serde_json::Value = serde_json::from_slice(&failed.stderr).unwrap();
+        assert_eq!(error["code"], "template_corrupt");
+        let quoted = selected.display().to_string().replace('\'', "'\\''");
+        assert!(
+            error["error"].as_str().unwrap().contains(&format!(
+                "constellation template add studio <source> --refresh --root '{quoted}'"
+            )),
+            "{error}"
+        );
+        let refreshed = run(&["--json", "template", "add", "studio", source, "--refresh"]);
+        assert!(
+            refreshed.status.success(),
+            "{}",
+            String::from_utf8_lossy(&refreshed.stderr)
+        );
+    }
+    assert!(!world.fx.root().join("templates").exists());
 }

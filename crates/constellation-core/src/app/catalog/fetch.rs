@@ -231,7 +231,11 @@ pub(super) fn fetch_and_record(
                         || current.revision != status.revision
                         || current.fetched_at != status.fetched_at =>
                 {
-                    return Err(Error::Changed { name: name.clone() }.into());
+                    return Err(Error::Changed {
+                        name: name.clone(),
+                        command: host.machine().command(&format!("catalog show {name}")),
+                    }
+                    .into());
                 }
                 Some(_) | None => {}
             },

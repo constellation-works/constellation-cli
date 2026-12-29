@@ -197,6 +197,9 @@ fn open_snapshot(host: &Host, row: &Template) -> Result<Resolved, Error> {
             name: row.name.to_string(),
             expected: row.digest.clone(),
             actual: found.digest,
+            command: host
+                .machine()
+                .command(&format!("template add {} <source> --refresh", row.name)),
         });
     }
     let (manifest, entries) = read_tree(host, &dir)?;

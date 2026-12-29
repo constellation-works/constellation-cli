@@ -673,6 +673,17 @@ fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
             )
         })
         .collect();
+    let root_suffix = format!(" --root {}", fx.root().display());
+    let commands: Vec<_> = commands
+        .iter()
+        .map(|(name, command, problem)| {
+            (
+                *name,
+                command.strip_suffix(&root_suffix).unwrap_or(command),
+                *problem,
+            )
+        })
+        .collect();
     assert_eq!(
         commands,
         [
@@ -900,7 +911,8 @@ fn an_upgrade_plan_prints_the_upgrade_command_and_that_command_upgrades() {
     assert_eq!(
         printed,
         format!(
-            "constellation plugin upgrade {plugin} --version 1.3.0 --digest {digest} --confirm"
+            "constellation plugin upgrade {plugin} --version 1.3.0 --digest {digest} --confirm --root {}",
+            fx.root().display()
         )
     );
     assert_eq!(changes(&fx, &state).len(), before, "a plan changes nothing");
@@ -1795,7 +1807,11 @@ fn listed_directory_uses_display_address_in_cli_and_mcp_reports() {
     assert!(!text.contains("offpass"));
 
     let report = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
-    check_rows(report["listed"].as_array().unwrap(), "cli-json", "");
+    check_rows(
+        report["listed"].as_array().unwrap(),
+        "cli-json",
+        &format!(" --root {}", fx.root().display()),
+    );
 
     let home = fx.home();
     let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
