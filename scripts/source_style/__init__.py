@@ -1,1 +1,1 @@
-"""The STD-12 source-style checks, one module per subject; see check-source-style.py."""
+"""The STD-12 R1 singular-name check and its lexer; see check-source-style.py."""

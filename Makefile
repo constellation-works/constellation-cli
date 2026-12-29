@@ -155,9 +155,10 @@ endif
 # ---------------------------------------------------------------------------
 
 # Source-only structure checks: the architecture map (STD-02 R43), dependency
-# direction and no import cycle (STD-02 R1-R6, R39), unit-test module reachability (STD-02 R19), terminal/stream ownership (STD-01 R17),
-# singular names (STD-12 R1) and the source style rustfmt cannot check
-# (STD-12 R12, R13, R16, R19, R21, R22, R26, R27).
+# direction and no import cycle (STD-02 R1-R6, R39), unit-test module
+# reachability (STD-02 R19), terminal/stream ownership (STD-01 R17), and
+# singular names (STD-12 R1). Rust layout style (STD-12 R12, R13, R16, R19,
+# R21, R22, R26, R27) is checked by `standards-check` (`docs/standards/check.sh`).
 structure: private-task-ids
 	python3 -I .github/test_ci_docs.py
 	./scripts/check-architecture-map.sh
@@ -165,7 +166,6 @@ structure: private-task-ids
 	./scripts/check-test-modules.sh
 	./scripts/check-terminal-guard.sh
 	./scripts/check-singular-names.sh
-	./scripts/check-source-style.sh
 
 private-task-ids:
 	sh scripts/check-private-task-ids.sh
