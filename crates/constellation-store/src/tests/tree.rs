@@ -1196,4 +1196,41 @@ fn unpack_and_materialize_owner_only_under_restrictive_umask_child() {
         tree::materialize(&materialized, &files).unwrap(),
         Change::Created
     );
+
+    // Each file's flush must already see its final mode: the mode is part of
+    // what the flush makes durable before the tree is published. Under this
+    // umask the cleared bits would show here if the mode were set after it.
+    let flushed = tree::FLUSHED_MODES.with(|modes| modes.borrow().clone());
+    assert_eq!(
+        flushed,
+        [0o700_u32, 0o600, 0o700, 0o600],
+        "unpack then materialize, per file"
+    );
+}
+
+#[test]
+fn a_file_mode_or_flush_failure_is_an_io_error_before_publication() {
+    let temp = temp();
+    let bytes = archive(&[("bin/run", b"#!/bin/sh\n", 0o755)]);
+    let files = [tree::TreeFile {
+        path: String::from("bin/run"),
+        bytes: b"#!/bin/sh\n".to_vec(),
+        executable: true,
+    }];
+    for step in ["mode", "sync"] {
+        let dest = temp.path().join(format!("unpack-{step}/1.0.0"));
+        let staging = temp.path().join(format!("unpack-{step}/1.0.0.partial"));
+        tree::FINISH_FAILURE.with(|failure| failure.set(Some(step)));
+        let err = tree::unpack(&bytes, &dest).unwrap_err();
+        tree::FINISH_FAILURE.with(|failure| failure.set(None));
+        assert_eq!(err.code(), "io_error", "unpack, failing {step}");
+        assert_eq!(tree::entry(&dest).unwrap(), Entry::Missing, "{step}");
+        assert_eq!(tree::entry(&staging).unwrap(), Entry::Missing, "{step}");
+
+        let materialized = temp.path().join(format!("materialize-{step}"));
+        tree::FINISH_FAILURE.with(|failure| failure.set(Some(step)));
+        let err = tree::materialize(&materialized, &files).unwrap_err();
+        tree::FINISH_FAILURE.with(|failure| failure.set(None));
+        assert_eq!(err.code(), "io_error", "materialize, failing {step}");
+    }
 }

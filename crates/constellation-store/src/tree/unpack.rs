@@ -3,7 +3,7 @@
 use flate2::read::GzDecoder;
 use std::fs;
 use std::io::{self, Read as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use super::{Change, Entry};
@@ -117,11 +117,7 @@ fn write_entry(entry: &mut impl io::Read, target: &Path, executable: bool) -> Re
         .map_err(|source| super::io_error("create", target, source))?;
     io::copy(&mut entry.take(UNPACKED_LIMIT), &mut file)
         .map_err(|source| super::io_error("write", target, source))?;
-    file.sync_all()
-        .map_err(|source| super::io_error("sync", target, source))?;
-    // The process umask may have cleared bits the mode asked for.
-    file.set_permissions(fs::Permissions::from_mode(mode))
-        .map_err(|source| super::io_error("set the permissions of", target, source))
+    super::finish_file(&file, target, mode)
 }
 
 /// The refusal of the entry `name`.
