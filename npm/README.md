@@ -41,11 +41,16 @@ The cache must be writable by the invoking user. That stored copy is checked
 again before every run. The command refuses it, with a non-zero exit, when its
 SHA-256 no longer matches the pin, or when the `constellation` directory in the
 cache, a directory below it or the executable is a symbolic link, is not owned
-by you, or is writable by your group or by others. The cache root may be a symbolic link. Before download
-and launch, the wrapper checks every directory from `/` through the resolved
-cache root. Each must belong to you or root. A directory writable by your
-group or others also needs the sticky bit and the next entry must belong
-to you or root. The stricter rules above still apply inside `constellation`.
+by you, or is writable by your group or by others. The cache root, or a
+directory along the way to it, may be a symbolic link. Before download,
+directory creation, permission changes, or launch, the command walks the cache
+root one component at a time from `/` through every directory and symbolic
+link it traverses, including multi-hop link chains and their targets. Every
+traversed directory must belong to you or root, and a directory writable by
+your group or others also needs the sticky bit. Every traversed symbolic link
+must belong to you or root; dangling symbolic links and link chains exceeding
+40 hops are refused. The stricter rules above still apply inside
+`constellation`.
 
 The wrapper leaves refused files in place. For a directory error, check the
 named path or set `XDG_CACHE_HOME` to a safe absolute directory. For a digest

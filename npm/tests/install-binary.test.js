@@ -201,7 +201,7 @@ test('a failed write leaves the final path absent and the previous binary intact
 // Only the transport (and, for retries, the backoff timers) is replaced, so the
 // production code carries no download or trust bypass.
 // `digests` is the text of the packaged digests file; null leaves it out.
-async function postinstall(t, { platform, arch, handler, digests, args = [], env: extra = {} }) {
+async function postinstall(t, { platform, arch, handler, digests, args = [], env: extra = {}, preload = [] }) {
   const root = scratch(t, 'constellation-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(path.resolve(__dirname, '../scripts/install-binary.js'), path.join(root, 'scripts/install-binary.js'));
@@ -233,7 +233,7 @@ global.setTimeout = (fn, delay, ...args) =>
   try {
     outcome = await promisify(execFile)(
       process.execPath,
-      ['--require', path.join(root, 'transport.cjs'), path.join(root, 'scripts/install-binary.js'), ...args],
+      [...preload.flatMap((file) => ['--require', file]), '--require', path.join(root, 'transport.cjs'), path.join(root, 'scripts/install-binary.js'), ...args],
       { env, timeout: 15000 }
     );
   } catch (err) {
@@ -373,7 +373,7 @@ test('postinstall retries transient failures, then installs', async (t) => {
 });
 
 // The lazy install the bin shim runs, into a cache under a private temp root.
-async function lazyInstall(t, cache) {
+async function lazyInstall(t, cache, options = {}) {
   const target = 'x86_64-unknown-linux-gnu';
   return postinstall(t, {
     platform: 'linux',
@@ -381,7 +381,8 @@ async function lazyInstall(t, cache) {
     digests: JSON.stringify(pinned(target, 'binary')),
     handler: serveRelease(target, 'binary'),
     args: ['--lazy'],
-    env: { XDG_CACHE_HOME: cache },
+    ...options,
+    env: { XDG_CACHE_HOME: cache, ...options.env },
   });
 }
 
@@ -428,6 +429,157 @@ test('the lazy install checks resolved ancestors before download or creation', a
     assert.equal(retry.outcome.code, undefined, retry.outcome.stderr);
     assert.equal(mode(cacheDirs(cache).at(-1)), 0o700);
   }
+});
+
+// Preload hook that simulates another OS user owning only the listed symlinks.
+function foreignSymlinkHook(t, root, links) {
+  const hook = path.join(root, 'foreign-symlink.cjs');
+  const expanded = links.flatMap((link) => [
+    link,
+    path.join(fs.realpathSync.native(path.dirname(link)), path.basename(link)),
+  ]);
+  fs.writeFileSync(
+    hook,
+    `
+const fs = require('node:fs');
+const originalLstatSync = fs.lstatSync.bind(fs);
+const foreign = new Set(${JSON.stringify([...new Set(expanded)])});
+const foreignUid = (process.geteuid ? process.geteuid() : 1000) + 1;
+fs.lstatSync = (file, ...args) => {
+  const stats = originalLstatSync(file, ...args);
+  if (!foreign.has(String(file))) return stats;
+  return new Proxy(stats, {
+    get(target, prop, receiver) {
+      if (prop === 'uid') return foreignUid;
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+};
+`
+  );
+  return hook;
+}
+
+test('the lazy install checks symlink parent directories and multi-hop chains before download or creation', async (t) => {
+  // Unsafe parent directory holding the cache-root symlink itself.
+  for (const suffix of ['', 'nested/cache']) {
+    const root = scratch(t);
+    const unsafeParent = path.join(root, 'unsafe-parent');
+    const target = path.join(root, 'safe-target');
+    const link = path.join(unsafeParent, 'cache-link');
+    fs.mkdirSync(unsafeParent);
+    fs.mkdirSync(target, { mode: 0o700 });
+    fs.symlinkSync(target, link);
+    const cache = path.join(link, suffix);
+    for (const badMode of [0o770, 0o777]) {
+      fs.chmodSync(unsafeParent, badMode);
+      const { outcome, requests } = await lazyInstall(t, cache);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /unsafe-parent is writable by .* without the sticky bit/);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(fs.readdirSync(target), []);
+    }
+    fs.chmodSync(unsafeParent, 0o1777);
+    const ok = await lazyInstall(t, cache);
+    assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
+    assert.equal(mode(cacheDirs(cache).at(-1)), 0o700);
+  }
+
+  // Multi-hop symlink chains (both absolute and relative) traversing an unsafe intermediate directory.
+  for (const relative of [false, true]) {
+    const root = scratch(t);
+    const start = path.join(root, 'start');
+    const middle = path.join(root, 'middle');
+    const target = path.join(root, 'target');
+    fs.mkdirSync(start, { mode: 0o700 });
+    fs.mkdirSync(middle);
+    fs.mkdirSync(target, { mode: 0o700 });
+    const hop2 = path.join(middle, 'hop2');
+    const hop1 = path.join(start, 'hop1');
+    fs.symlinkSync(relative ? '../target' : target, hop2);
+    fs.symlinkSync(relative ? '../middle/hop2' : hop2, hop1);
+    for (const badMode of [0o770, 0o777]) {
+      fs.chmodSync(middle, badMode);
+      const { outcome, requests } = await lazyInstall(t, hop1);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /middle is writable by .* without the sticky bit/);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(fs.readdirSync(target), []);
+    }
+    fs.chmodSync(middle, 0o1777);
+    const ok = await lazyInstall(t, hop1);
+    assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
+    assert.equal(mode(cacheDirs(hop1).at(-1)), 0o700);
+  }
+
+  // Symlink loops are refused before any request.
+  {
+    const root = scratch(t);
+    const loopA = path.join(root, 'loop-a');
+    const loopB = path.join(root, 'loop-b');
+    const selfLoop = path.join(root, 'self-loop');
+    fs.symlinkSync(loopB, loopA);
+    fs.symlinkSync(loopA, loopB);
+    fs.symlinkSync(selfLoop, selfLoop);
+    for (const cache of [loopA, selfLoop]) {
+      const { outcome, requests } = await lazyInstall(t, cache);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /traverses too many symbolic links/);
+      assert.deepEqual(requests, []);
+    }
+  }
+
+  // Dangling symlinks (single-hop, multi-hop, and with a missing suffix) are refused without creating targets.
+  {
+    const root = scratch(t);
+    const missing = path.join(root, 'missing');
+    const dangling = path.join(root, 'dangling');
+    const danglingHop = path.join(root, 'dangling-hop');
+    fs.symlinkSync(missing, dangling);
+    fs.symlinkSync(dangling, danglingHop);
+    for (const cache of [dangling, danglingHop, path.join(dangling, 'nested')]) {
+      const { outcome, requests } = await lazyInstall(t, cache);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /is a dangling symbolic link/);
+      assert.deepEqual(requests, []);
+      assert.equal(fs.existsSync(missing), false);
+    }
+  }
+});
+
+test('the lazy install refuses foreign-owned symlinks inside a sticky parent before download, creation, or chmod', async (t) => {
+  const root = scratch(t);
+  const sticky = path.join(root, 'sticky');
+  const start = path.join(root, 'start');
+  const target = path.join(root, 'target');
+  const existing = path.join(target, 'constellation');
+  fs.mkdirSync(sticky, { mode: 0o1777 });
+  fs.chmodSync(sticky, 0o1777);
+  fs.mkdirSync(start, { mode: 0o700 });
+  fs.mkdirSync(existing, { recursive: true });
+  fs.chmodSync(target, 0o700);
+  fs.chmodSync(existing, 0o755);
+
+  const foreignLink = path.join(sticky, 'foreign-link');
+  const hop1 = path.join(start, 'hop1');
+  fs.symlinkSync(target, foreignLink);
+  fs.symlinkSync(foreignLink, hop1);
+  const hook = foreignSymlinkHook(t, root, [foreignLink]);
+
+  for (const cache of [foreignLink, hop1]) {
+    const { outcome, requests } = await lazyInstall(t, cache, { preload: [hook] });
+    assert.equal(outcome.code, 1, outcome.stderr);
+    assert.match(outcome.stderr, /foreign-link is owned by another user/);
+    assert.deepEqual(requests, []);
+    assert.equal(mode(existing), 0o755);
+    assert.deepEqual(fs.readdirSync(existing), []);
+  }
+
+  // Without the foreign owner, the same user-owned symlink chain inside the sticky parent succeeds.
+  const ok = await lazyInstall(t, hop1);
+  assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
+  assert.equal(mode(existing), 0o700);
 });
 
 test('the lazy install refuses a writable or symlinked cache before any request', async (t) => {
