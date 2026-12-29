@@ -4,7 +4,7 @@ summary: "How to run constellation: setting up the home directory, status, the f
 reader: a person using constellation day to day
 question: how do I set up the home directory, run each command, and set its options?
 created_date: 2026-11-22
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 ---
 
 # Using constellation
@@ -61,8 +61,12 @@ appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
 (see [Audit log](#audit-log)). A successful `--dry-run` reports the steps and
 writes nothing, not even an audit entry. If an existing registry lacks
 `registry.db-wal` or `registry.db-shm`, `init --dry-run` fails with
-`store_wal_unavailable` and prints no plan; recover by running a write with
-the same `--root` (see [Configuration](#configuration)).
+`store_wal_unavailable` and prints no plan. Check for `registry.db-journal`
+first and leave it intact: without a rollback journal, run an ordinary
+same-home `init` (or another write) to restore the sidecars; with a hot
+`registry.db-journal`, recover it before retrying `init`, because normal
+`init` reads first and stops with `store_sqlite_error` before its write can
+recover the journal (see [Configuration](#configuration)).
 `init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 
@@ -556,10 +560,35 @@ not their contents or modification times, in a directory you can write and
 in one you cannot. A write keeps `registry.db-wal` and `registry.db-shm` after it
 ends, so a store this CLI wrote is readable. When the database exists but
 either file is missing (a copy of `registry.db` alone, or a tool that removed
-them), a read is refused with `store_wal_unavailable` and the hint that the
-next write creates them, because a writer may exist and the main file alone
-may lack committed records; it does not read around them and does not create
-them. Run a command that writes, with the same `--root`, and read again.
+them, including when a `registry.db-journal` is also present), a strict read
+is refused with `store_wal_unavailable` and the hint that the next write
+creates them, because a writer may exist and the main file alone may lack
+committed records; it does not read around them, does not touch any
+`registry.db-journal`, and does not create the sidecars. Before running a
+write, check whether `registry.db-journal` sits beside `registry.db` and leave
+it intact:
+
+- **No `registry.db-journal` present:** an ordinary same-home
+  `constellation init` (or another command that writes to the same store, with
+  the same `--root`, `CONSTELLATION_ROOT` or default `~/.constellation`) can
+  restore `registry.db-wal` and `registry.db-shm` via its read-before-write
+  check and write transaction; then retry the read.
+- **`registry.db-journal` present (hot rollback journal):** journal recovery
+  is a prerequisite before retrying a read-first write. Normal `init` runs an
+  ordinary read before its write, so it stops with `store_sqlite_error`
+  before any writer can play back the hot journal. Finish or recover the
+  journal first with the tool that left it, or trigger SQLite rollback
+  recovery by running one read query on a read-write connection — a bare open
+  and close leaves the journal intact — e.g.
+  `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'` (or, for Rust callers
+  of `constellation-store`, `Store::write` with a no-op closure, which replays
+  the journal, switches back to WAL, and keeps both sidecars in one call).
+  After the shell query clears `registry.db-journal`, retry a same-home `init`
+  (to restore WAL mode and both sidecars) and repeat the read. (If both `-wal`
+  and `-shm` are already present beside a hot `registry.db-journal`, strict and
+  ordinary reads report `store_sqlite_error` rather than
+  `store_wal_unavailable`, and the same journal-recovery prerequisite applies.)
+
 Within one process (`constellation mcp`), a read ends before a later write
 begins, so a write after reads succeeds.
 
@@ -588,4 +617,16 @@ code with its fix; tool install codes are in
 refuses a file's permissions, follow the remedy in the error. The store
 creates its own directories and files with owner-only modes on Unix. A read
 that fails with `store_wal_unavailable` found `registry.db` without its
-`registry.db-wal` or `registry.db-shm`; a write creates them.
+`registry.db-wal` or `registry.db-shm` (with or without a
+`registry.db-journal` beside it). Leave any `registry.db-journal` intact:
+without one, an ordinary same-home `constellation init` (or another write with
+the same `--root`, `CONSTELLATION_ROOT` or default `~/.constellation`)
+restores the missing sidecars, and you can retry the read. With a hot
+`registry.db-journal`, recover it first (finish it with the tool that left
+it, run one read query on a read-write SQLite connection such as
+`sqlite3 "<home>/registry.db" 'PRAGMA user_version;'` — a bare open and close
+leaves the journal intact — or call `Store::write` with a no-op closure from
+Rust), because read-first commands such as `init` stop with `store_sqlite_error`
+before their write can play back the journal; then retry same-home `init` and
+the read. See [Configuration](#configuration) and
+`references/recovery-store.md` for details.
