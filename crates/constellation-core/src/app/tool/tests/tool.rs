@@ -1,13 +1,13 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use crate::app::tool::orbit_command;
 
 #[test]
 fn shell_quote_path_preserves_non_utf8_bytes_through_sh() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
     let spellings: [Vec<u8>; 5] = [
         b"/tmp/team's registry".to_vec(),
         b"/tmp/registry-\xff".to_vec(),
@@ -20,7 +20,7 @@ fn shell_quote_path_preserves_non_utf8_bytes_through_sh() {
         let cmd = orbit_command(Some(&path), "plugin add '/tmp/staged'");
         assert!(!cmd.contains('\u{fffd}'), "lossy command: {cmd}");
         let script = format!("set -- {cmd}; printf '%s\\n' \"$@\"");
-        let mut command = Command::new("/bin/sh");
+        let mut command = temp.command("/bin/sh");
         command.args(["-c", &script]);
         let outcome = cw_supervise::Run::new(command, Duration::from_secs(10))
             .combined(cw_supervise::Cap::truncate(64 << 10))
