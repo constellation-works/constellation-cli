@@ -196,6 +196,24 @@ def exercise():
         # A covered push skips builds only when the diff is prose; coverage alone is not enough.
         check(False, before, "push", "true")
     before = run("git", "rev-parse", "HEAD")
+    wiki_doc = Path("wiki/Home.md")
+    wiki_doc.parent.mkdir(parents=True)
+    wiki_doc.write_text("wiki page")
+    commit()
+    check_decision(before, True, True, warning=False)
+    check(True, before, "push", "true")
+    for wiki_path, wiki_data in [
+        ("wiki/sub/page.md", b"nested"),
+        ("wiki/script.sh", b"script"),
+    ]:
+        before = run("git", "rev-parse", "HEAD")
+        wiki_file = Path(wiki_path)
+        wiki_file.parent.mkdir(parents=True, exist_ok=True)
+        wiki_file.write_bytes(wiki_data)
+        commit()
+        check(False, before)
+        check(False, before, "push", "true")
+    before = run("git", "rev-parse", "HEAD")
     doc.chmod(0o755)
     commit()
     check(False, before)
