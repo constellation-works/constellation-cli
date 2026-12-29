@@ -222,6 +222,76 @@ fn hub_init_makes_a_ready_hub_and_running_it_twice_changes_nothing() {
     );
 }
 
+#[test]
+fn hub_init_tracks_artifacts_and_ignores_scratch_only_at_the_root() {
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop", "--without-orbit"]);
+    let hub = world.path("workshop");
+    for dir in ["tmp", "worktrees"] {
+        assert!(!hub.join(dir).exists());
+    }
+    let guide = read(&hub.join("AGENTS.md"));
+    assert!(guide.contains(r"## Where files go
+
+- `artifacts/<subject>/`: finished results worth keeping, one folder per subject. Tracked in Git, so no secrets.
+- `tmp/`: drafts, logs and build output. Ignored by Git. Delete yours when the work is done.
+- `worktrees/<task>/`: one Git worktree per piece of work, so two agents never share a checkout. Ignored by Git. Remove yours once the work has landed.
+
+Nothing that matters may exist only in `tmp/` or `worktrees/`."));
+    let readme = read(&hub.join("artifacts/README.md"));
+    assert!(readme.contains("public"));
+    assert!(readme.contains("secrets"));
+
+    let ignored = world.fx.git(
+        &hub,
+        &[
+            "check-ignore",
+            "--no-index",
+            "--",
+            "codebases/node",
+            "tmp/log",
+            "worktrees/task",
+            "nested/tmp/log",
+            "nested/worktrees/task",
+            "artifacts/README.md",
+        ],
+    );
+    assert_eq!(
+        ignored.lines().collect::<Vec<_>>(),
+        ["codebases/node", "tmp/log", "worktrees/task"]
+    );
+    world.fx.git(&hub, &["add", "artifacts/README.md"]);
+    assert_eq!(
+        world.fx.git(&hub, &["ls-files", "artifacts"]).trim(),
+        "artifacts/README.md"
+    );
+}
+
+#[test]
+fn hub_add_and_node_init_leave_hub_file_guidance_out() {
+    let world = World::new();
+    let hub = world.path("existing");
+    fs::create_dir(&hub).unwrap();
+    fs::write(hub.join(".gitignore"), "local/\n").unwrap();
+    world.ok(&["hub", "add", "existing", "--without-orbit"]);
+    assert_eq!(read(&hub.join(".gitignore")), "local/\n");
+    assert!(!hub.join("AGENTS.md").exists());
+    assert!(!hub.join("artifacts").exists());
+
+    world.ok(&[
+        "node",
+        "init",
+        "toolkit",
+        "--hub",
+        "existing",
+        "--without-orbit",
+    ]);
+    let node = hub.join("codebases/toolkit");
+    assert!(!node.join("artifacts").exists());
+    assert!(!node.join(".gitignore").exists());
+    assert!(!read(&node.join("AGENTS.md")).contains("## Where files go"));
+}
+
 /// A passing check carries `"detail": null` rather than omitting the key
 /// (STD-01 R11): a consumer reads the same keys on every check.
 #[test]

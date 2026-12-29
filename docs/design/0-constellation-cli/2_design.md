@@ -333,7 +333,9 @@ workshop/
 ├── README.md
 ├── INDEX.md             a generated list of nodes inside a marked block
 ├── constellation.toml   the Hub's id and manifest, written by the CLI
-├── .gitignore           ignores codebases/, plus the entry Orbit adds for .orbit/
+├── .gitignore           ignores codebases/, /tmp/ and /worktrees/. Orbit adds .orbit/
+├── artifacts/
+│   └── README.md        how to keep finished results by subject
 ├── codebases/           one directory per node, each its own repository
 └── docs/
     ├── README.md
@@ -343,6 +345,8 @@ workshop/
 ```
 
 This is the shape of the existing private umbrella, reduced to what an empty Hub needs. Nodes are separate repositories under an ignored `codebases/`, never a monorepo.
+
+A new Hub tracks finished results under `artifacts/`. The template ignores `tmp/` and `worktrees/` only at the Hub root and leaves both directories for users to create as needed. Adopting an existing Hub adds neither the artifacts guide nor the ignore rules.
 
 **`hub add` adopts a workspace that exists.** It finds or makes the id as [Identity](#identity) describes and reads an existing `constellation.toml` to restore the registry rows it describes. It creates a missing manifest or rewrites an existing one when the reconciled manifest differs; conflicting supplied fields are refused. Among the supplied fields, the one exception is `--name` under `--new-id`: a copy that takes an id of its own may name itself differently from the name in its copied manifest, while a conflicting description, division or label is still refused. It binds Orbit as step 5 does and scaffolds nothing. It synchronizes the generated block of an existing `INDEX.md` only when the markers are present; a missing or unmarked index is left alone.
 

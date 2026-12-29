@@ -35,6 +35,10 @@ const HUB: Builtin = Builtin {
             include_str!("../../../../../templates/constellation-hub/README.md"),
         ),
         Item::File(
+            "artifacts/README.md",
+            include_str!("../../../../../templates/constellation-hub/artifacts/README.md"),
+        ),
+        Item::File(
             "constellation-template.toml",
             include_str!("../../../../../templates/constellation-hub/constellation-template.toml"),
         ),
