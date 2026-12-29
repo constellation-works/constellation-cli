@@ -135,23 +135,31 @@ pub fn entry(path: &Path) -> std::result::Result<Entry, cw_base::Error> {
 }
 
 /// Make the directory `path` and any missing parent, owner-only. An
-/// existing directory is left as it is.
+/// existing directory is left as it is. Before success, ancestor directories
+/// are flushed so entries left by an earlier failed creation are durable.
 ///
 /// # Errors
 ///
 /// `path_occupied` when something that is not a directory is there;
 /// `io_error` when it cannot be made.
 pub fn ensure_dir(path: &Path) -> std::result::Result<Change, cw_base::Error> {
-    match inspect(path)? {
-        Entry::Dir => Ok(Change::Unchanged),
+    let change = match inspect(path)? {
+        Entry::Dir => Change::Unchanged,
         Entry::Missing => {
             make_private_dir(path)?;
-            Ok(Change::Created)
+            Change::Created
         }
         found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
-            Err(occupied(path, &found).into())
+            return Err(occupied(path, &found).into());
         }
+    };
+    let resolved = fs::canonicalize(path).map_err(|source| io_error("resolve", path, source))?;
+    for ancestor in resolved.ancestors().skip(1) {
+        #[cfg(test)]
+        injected_failure("ancestor_dir_sync", "sync", ancestor)?;
+        sync_dir(ancestor)?;
     }
+    Ok(change)
 }
 
 /// The bytes of the regular file at `path`, at most `limit` of them, or

@@ -1617,6 +1617,44 @@ fn creating_directories_flushes_each_parent_and_reports_parent_sync_failure() {
 }
 
 #[test]
+fn retry_after_parent_sync_failure_flushes_the_existing_ancestor_entry() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let tools = temp.path().join("tools");
+    fs::create_dir(&tools).unwrap();
+    let tool = tools.join("orbit");
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("create_parent_dir_sync")));
+    let err = tree::ensure_dir(&tool.join(".incoming-first")).unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    assert_eq!(tree::entry(&tool).unwrap(), Entry::Dir);
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::ensure_dir(&tool.join(".incoming-retry")).unwrap(),
+        Change::Created
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    let resolved_tools = fs::canonicalize(&tools).unwrap();
+    assert!(
+        events.iter().any(|event| matches!(event,
+            tree::FlushEvent::DirSync { path, .. } if path == &resolved_tools
+        )),
+        "retry must flush the parent of the previously created tool directory: {events:?}"
+    );
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(tree::ensure_dir(&tool).unwrap(), Change::Unchanged);
+    assert!(
+        tree::FLUSH_EVENTS.with(|events| events.borrow().iter().any(|event| matches!(event,
+            tree::FlushEvent::DirSync { path, .. } if path == &resolved_tools
+        )))
+    );
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("ancestor_dir_sync")));
+    assert_eq!(tree::ensure_dir(&tool).unwrap_err().code(), "io_error");
+}
+
+#[test]
 fn unpack_flushes_every_directory_before_rename_and_parent_after_rename() {
     let _guard = PrivateDirHookGuard;
     let temp = temp();
