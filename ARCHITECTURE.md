@@ -2,7 +2,7 @@
 type: architecture
 summary: The crates, their allowed and forbidden edges, the shared layering rules, dependency table, and links to component architecture.
 created_date: 2026-09-26
-updated_date: 2026-12-20
+updated_date: 2026-12-28
 ---
 
 # Architecture
@@ -168,5 +168,6 @@ By grep:
   nothing in `mcp/` writes to a stream.
 - Every crate: module, source directory and source file names are singular
   (`scripts/check-singular-names.sh`, STD-12 R1), and the source style that
-  stable rustfmt cannot check holds (`scripts/check-source-style.sh`, STD-12
-  R12, R13, R16, R19, R21, R22, R26, R27).
+  stable rustfmt cannot check holds
+  (`docs/standards/STD-12-source-style/checks/source_style.py`, run via
+  `docs/standards/check.sh`, STD-12 R12, R13, R16, R19, R21, R22, R26, R27).
