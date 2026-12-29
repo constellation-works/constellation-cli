@@ -28,8 +28,8 @@ use constellation_store::tree::{Change, Entry, Program, TreeFile, Walk};
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 use std::str::FromStr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use support::World;
@@ -44,13 +44,22 @@ type Failure = Box<dyn Fn(&World)>;
 /// tool's tree and the uninstall marker.
 type FailingWorld = (World, Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicBool>);
 
+/// Recorded `(link, target)` calls observed by `FailingLinkTree::swap_link`.
+type SwapCalls = Arc<Mutex<Vec<(PathBuf, PathBuf)>>>;
+
+/// The world, the armed failure for `swap_link` parent sync, and recorded calls.
+type SwapSyncWorld = (World, Arc<AtomicBool>, SwapCalls);
+
 /// `FakeTree` wrapper that fails `remove_link` on `target`, `remove_tree`
-/// on `tree` or its immediate children and `remove_file` on `marker` while armed.
+/// on `tree` or its immediate children, `remove_file` on `marker`, and
+/// post-rename sync on `swap_link` for `target` while armed.
 #[derive(Debug)]
 struct FailingLinkTree {
     inner: Arc<FakeTree>,
     target: PathBuf,
     fail_unlink: Arc<AtomicBool>,
+    fail_swap_sync: Arc<AtomicBool>,
+    swap_calls: SwapCalls,
     tree: PathBuf,
     fail_tree: Arc<AtomicBool>,
     marker: PathBuf,
@@ -83,7 +92,24 @@ impl FileTree for FailingLinkTree {
     }
 
     fn swap_link(&self, link: &Path, target: &Path) -> Result<Change, cw_base::Error> {
-        self.inner.swap_link(link, target)
+        let change = self.inner.swap_link(link, target)?;
+        if link == self.target {
+            self.swap_calls
+                .lock()
+                .unwrap()
+                .push((link.to_path_buf(), target.to_path_buf()));
+            if self.fail_swap_sync.load(Ordering::Relaxed) {
+                return Err(failure(
+                    cw_base::Kind::Io,
+                    "io_error",
+                    format!(
+                        "cannot sync {}: injected parent directory sync failure",
+                        link.parent().unwrap_or(link).display()
+                    ),
+                ));
+            }
+        }
+        Ok(change)
     }
 
     fn remove_link(&self, link: &Path) -> Result<Change, cw_base::Error> {
@@ -244,6 +270,31 @@ fn world_with_failing_unlink() -> (World, Arc<AtomicBool>) {
     (world, fail_unlink)
 }
 
+fn world_with_failing_swap_sync() -> SwapSyncWorld {
+    let mut world = World::new();
+    let fail_swap_sync = Arc::new(AtomicBool::new(false));
+    let swap_calls = Arc::new(Mutex::new(Vec::new()));
+    let mut ports = world.fakes.ports();
+    ports.tree = Arc::new(FailingLinkTree {
+        inner: Arc::clone(&world.fakes.tree),
+        target: world.home.join("bin/orbit"),
+        fail_unlink: Arc::new(AtomicBool::new(false)),
+        fail_swap_sync: Arc::clone(&fail_swap_sync),
+        swap_calls: Arc::clone(&swap_calls),
+        tree: world.home.join("tools/orbit"),
+        fail_tree: Arc::new(AtomicBool::new(false)),
+        marker: world.home.join("tools/.orbit.uninstalling"),
+        fail_marker: Arc::new(AtomicBool::new(false)),
+    });
+    let host = Host::new(
+        Store::open(&world.home),
+        world.runtime.state().machine().clone(),
+        ports,
+    );
+    world.runtime = constellation_core::Runtime::new(&world.home, host);
+    (world, fail_swap_sync, swap_calls)
+}
+
 fn world_with_failing_removals() -> FailingWorld {
     let mut world = World::new();
     let fail_unlink = Arc::new(AtomicBool::new(false));
@@ -254,6 +305,8 @@ fn world_with_failing_removals() -> FailingWorld {
         inner: Arc::clone(&world.fakes.tree),
         target: world.home.join("bin/orbit"),
         fail_unlink: Arc::clone(&fail_unlink),
+        fail_swap_sync: Arc::new(AtomicBool::new(false)),
+        swap_calls: Arc::new(Mutex::new(Vec::new())),
         tree: world.home.join("tools/orbit"),
         fail_tree: Arc::clone(&fail_tree),
         marker: world.home.join("tools/.orbit.uninstalling"),
@@ -2691,6 +2744,78 @@ fn a_probe_that_exits_early_leaves_nothing_behind() {
         is_gone_soon(grandchild),
         "the early exit left grandchild {grandchild} running"
     );
+}
+
+#[test]
+fn link_parent_flush_failure_blocks_registry_write_on_install_upgrade_and_retry() {
+    let (world, fail_swap_sync, swap_calls) = world_with_failing_swap_sync();
+    let link = world.home.join("bin/orbit");
+    let v1 = world.home.join("tools/orbit/0.59.0/orbit");
+    let v2 = world.home.join("tools/orbit/0.60.0/orbit");
+
+    // Pre-existing bin/ directory: install still calls swap_link and a flush
+    // error after the rename must prevent recording 0.59.0, including on retry.
+    world
+        .fakes
+        .tree
+        .ensure_dir(&world.home.join("bin"))
+        .unwrap();
+    world.publish("0.59.0");
+    fail_swap_sync.store(true, Ordering::Relaxed);
+    let err = install(&world, Some("0.59.0")).unwrap_err();
+    assert_eq!(err.code(), "io_error", "install: {err}");
+    assert_eq!(linked(&world), Some(format!("link {}", v1.display())));
+    assert_eq!(world.rows(), "[]", "install flush failure wrote registry");
+    assert_eq!(swap_calls.lock().unwrap().len(), 1);
+
+    let retry_err = install(&world, Some("0.59.0")).unwrap_err();
+    assert_eq!(retry_err.code(), "io_error", "install retry: {retry_err}");
+    assert_eq!(
+        world.rows(),
+        "[]",
+        "install retry flush failure wrote registry"
+    );
+    assert_eq!(swap_calls.lock().unwrap().len(), 2);
+
+    fail_swap_sync.store(false, Ordering::Relaxed);
+    install(&world, Some("0.59.0")).unwrap();
+    let rows_v1 = world.rows();
+    assert!(rows_v1.contains("0.59.0"), "rows: {rows_v1}");
+    assert_eq!(swap_calls.lock().unwrap().len(), 3);
+
+    // Upgrade with existing bin/: a flush error after the rename must keep
+    // the registry on 0.59.0, including on retry when the link already names 0.60.0.
+    world.publish("0.60.0");
+    world.server.lock().unwrap().latest = String::from("0.60.0");
+    fail_swap_sync.store(true, Ordering::Relaxed);
+    let upgrade = Command::Upgrade {
+        target: Target::One(Tool::Orbit),
+        confirm: false,
+        dry_run: false,
+    };
+    let err = run(&world, upgrade.clone()).unwrap_err();
+    assert_eq!(err.code(), "io_error", "upgrade: {err}");
+    assert_eq!(linked(&world), Some(format!("link {}", v2.display())));
+    assert_eq!(
+        world.rows(),
+        rows_v1,
+        "upgrade flush failure wrote registry"
+    );
+    assert_eq!(swap_calls.lock().unwrap().len(), 4);
+
+    let retry_err = run(&world, upgrade.clone()).unwrap_err();
+    assert_eq!(retry_err.code(), "io_error", "upgrade retry: {retry_err}");
+    assert_eq!(
+        world.rows(),
+        rows_v1,
+        "upgrade retry flush failure wrote registry"
+    );
+    assert_eq!(swap_calls.lock().unwrap().len(), 5);
+
+    fail_swap_sync.store(false, Ordering::Relaxed);
+    run(&world, upgrade).unwrap();
+    assert!(world.rows().contains("0.60.0"), "rows: {}", world.rows());
+    assert_eq!(swap_calls.lock().unwrap().last(), Some(&(link, v2)));
 }
 
 #[test]
