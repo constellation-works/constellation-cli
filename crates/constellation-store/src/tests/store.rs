@@ -268,6 +268,148 @@ fn hot_rollback_journal_user_version_recovery_preserves_existing_sidecars_until_
     assert!(cw_fs::inspect_file(&shm_path).unwrap());
 }
 
+#[test]
+fn hot_rollback_journal_user_version_recovery_handles_sidecar_states_through_store_write() {
+    use cw_sqlite::rusqlite::Connection;
+
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+
+    // Nonempty residual WAL with absent, empty, and nonempty SHM:
+    // SQLite replays the hot journal, opens WAL mode for the query (creating
+    // or opening SHM while open), removes both sidecars on close leaving the
+    // database file in DELETE mode, and Store::write restores persisted WAL.
+    let nonempty_wal_cases: [(&str, Option<&[u8]>); 3] = [
+        ("absent_shm", None),
+        ("empty_shm", Some(b"")),
+        ("nonempty_shm", Some(b"s")),
+    ];
+    for (label, initial_shm) in nonempty_wal_cases {
+        let dir = private_tempdir();
+        let (store, _) = setup_hot_rollback_journal(dir.path());
+        let journal_path = dir.path().join("registry.db-journal");
+        let wal_path = dir.path().join("registry.db-wal");
+        let shm_path = dir.path().join("registry.db-shm");
+        cw_fs::create_new(&wal_path, b"w").unwrap();
+        if let Some(bytes) = initial_shm {
+            cw_fs::create_new(&shm_path, bytes).unwrap();
+        }
+
+        let conn = Connection::open(store.path()).unwrap();
+        let _: i64 = conn
+            .query_row("PRAGMA user_version;", [], |row| row.get(0))
+            .unwrap();
+        let rollback_rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM rollback_probe", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            rollback_rows, 0,
+            "{label}: the hot journal should be replayed"
+        );
+        let open_mode: String = conn
+            .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            open_mode.eq_ignore_ascii_case("wal"),
+            "{label}: expected wal while open with nonempty -wal, got {open_mode}"
+        );
+        assert!(!cw_fs::inspect_file(&journal_path).unwrap(), "{label}");
+        assert!(cw_fs::inspect_file(&wal_path).unwrap(), "{label}");
+        assert!(cw_fs::inspect_file(&shm_path).unwrap(), "{label}");
+        assert!(
+            !cw_fs::read(&shm_path, cap).unwrap().is_empty(),
+            "{label}: expected SQLite to populate -shm while open"
+        );
+        drop(conn);
+
+        assert!(!cw_fs::inspect_file(&journal_path).unwrap(), "{label}");
+        assert!(
+            !cw_fs::inspect_file(&wal_path).unwrap(),
+            "{label}: expected SQLite to remove nonempty -wal on close"
+        );
+        assert!(
+            !cw_fs::inspect_file(&shm_path).unwrap(),
+            "{label}: expected SQLite to remove -shm on close"
+        );
+
+        let reopened = Connection::open(store.path()).unwrap();
+        let closed_mode: String = reopened
+            .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            closed_mode.eq_ignore_ascii_case("delete"),
+            "{label}: expected database file to remain in delete mode, got {closed_mode}"
+        );
+        drop(reopened);
+
+        let before = store.read_before_write().unwrap();
+        assert_eq!(before.format(), Some(crate::current_format()), "{label}");
+        drop(before);
+
+        store.write(|_| Ok(())).unwrap();
+        assert!(cw_fs::inspect_file(&wal_path).unwrap(), "{label}");
+        assert!(cw_fs::inspect_file(&shm_path).unwrap(), "{label}");
+        let snapshot = store.read().unwrap();
+        assert_eq!(snapshot.format(), Some(crate::current_format()), "{label}");
+    }
+
+    // Absent or empty WAL with a nonempty SHM: SQLite treats a zero-length
+    // WAL as absent, stays in DELETE mode, leaves existing sidecars untouched,
+    // and Store::write still restores WAL mode and both sidecars.
+    let no_wal_cases: [(&str, Option<&[u8]>); 2] = [("absent_wal", None), ("empty_wal", Some(b""))];
+    for (label, initial_wal) in no_wal_cases {
+        let dir = private_tempdir();
+        let (store, _) = setup_hot_rollback_journal(dir.path());
+        let journal_path = dir.path().join("registry.db-journal");
+        let wal_path = dir.path().join("registry.db-wal");
+        let shm_path = dir.path().join("registry.db-shm");
+        if let Some(bytes) = initial_wal {
+            cw_fs::create_new(&wal_path, bytes).unwrap();
+        }
+        cw_fs::create_new(&shm_path, b"s").unwrap();
+
+        let conn = Connection::open(store.path()).unwrap();
+        let _: i64 = conn
+            .query_row("PRAGMA user_version;", [], |row| row.get(0))
+            .unwrap();
+        let open_mode: String = conn
+            .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            open_mode.eq_ignore_ascii_case("delete"),
+            "{label}: expected delete mode, got {open_mode}"
+        );
+        drop(conn);
+
+        assert!(!cw_fs::inspect_file(&journal_path).unwrap(), "{label}");
+        match initial_wal {
+            None => assert!(!cw_fs::inspect_file(&wal_path).unwrap(), "{label}"),
+            Some(bytes) => assert_eq!(cw_fs::read(&wal_path, cap).unwrap(), bytes, "{label}"),
+        }
+        assert_eq!(cw_fs::read(&shm_path, cap).unwrap(), b"s", "{label}");
+
+        store.write(|_| Ok(())).unwrap();
+        assert!(cw_fs::inspect_file(&wal_path).unwrap(), "{label}");
+        assert!(cw_fs::inspect_file(&shm_path).unwrap(), "{label}");
+        let snapshot = store.read().unwrap();
+        assert_eq!(snapshot.format(), Some(crate::current_format()), "{label}");
+    }
+
+    // Rust caller recovery: Store::write with a no-op closure recovers a hot
+    // journal with a nonempty residual WAL and missing SHM in one call.
+    let dir = private_tempdir();
+    let (store, _) = setup_hot_rollback_journal(dir.path());
+    let journal_path = dir.path().join("registry.db-journal");
+    let wal_path = dir.path().join("registry.db-wal");
+    let shm_path = dir.path().join("registry.db-shm");
+    cw_fs::create_new(&wal_path, b"w").unwrap();
+    store.write(|_| Ok(())).unwrap();
+    assert!(!cw_fs::inspect_file(&journal_path).unwrap());
+    assert!(cw_fs::inspect_file(&wal_path).unwrap());
+    assert!(cw_fs::inspect_file(&shm_path).unwrap());
+    let snapshot = store.read().unwrap();
+    assert_eq!(snapshot.format(), Some(crate::current_format()));
+}
+
 /// Copy a store after a clean committed transaction in SQLite `PERSIST` mode,
 /// which leaves a non-empty zero-header `registry.db-journal` residue.
 fn setup_clean_persist_journal(dir: &Path) -> (Store, Vec<u8>) {
