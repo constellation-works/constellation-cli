@@ -4,7 +4,7 @@ Ask the user these questions when `constellation status --json` lists the step t
 
 ## The home directory
 
-1. Ask whether the default home, `~/.constellation`, is right. If the user names another directory, pass `--root <dir>` to every command.
+1. Ask whether the default home, `~/.constellation`, is right. If the user names another directory, pass `--root <dir>` to every `constellation` command.
 2. Run `constellation init`. Under `--root`, the guide skill is linked only where `--skill-dir <dir>` says; ask which skills folder to use.
 3. Show the user the `export PATH=...` line `init` printed, and ask them to add it to their shell profile. Do not edit the profile yourself.
 
