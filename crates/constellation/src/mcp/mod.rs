@@ -29,9 +29,9 @@
 //! started with applies to every call; an `init` call links the guide
 //! skill only where its scope allows, as on the command line.
 
-use constellation_core::{APP, Error, Origin, Runtime, State};
+use constellation_core::{APP, Error, Runtime, State};
 use cw_mcp::schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use cw_mcp::{Access, Server, ServerInfo, Tool};
+use cw_mcp::{Access, Server, ServerInfo, Tool, ToolCall, ToolFailure, ToolReply};
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -48,7 +48,7 @@ use crate::command::{
     ToolCommand, ToolListArgs, ToolNameArgs, UninstallArgs, UpgradeArgs,
 };
 use crate::error::{self, TOOL_PANICKED};
-use crate::output::{Payload, completion_scripts};
+use crate::output::{Output, Payload, completion_scripts};
 
 /// Input for the built-in completion generator.
 #[derive(Deserialize, JsonSchema)]
@@ -129,7 +129,7 @@ fn tools() -> Vec<Tool<State>> {
                     .ok_or_else(|| {
                         error::usage_error("completion script could not be generated")
                     })?;
-                Ok(serde_json::json!({"script": script}))
+                Ok(serde_json::json!({"script": script}).into())
             },
         ),
         tool::<HubInitArgs>(&["hub", "init"], Access::Mutating, |args| {
@@ -249,7 +249,7 @@ where
         path.join("_"),
         summary(path),
         access,
-        move |runtime, origin, input| call(runtime, origin, wrap(input)),
+        move |runtime, about, input| call(runtime, about, wrap(input)),
     )
 }
 
@@ -263,10 +263,8 @@ where
         format!("{noun}_register"),
         warning.clone(),
         Access::Mutating,
-        move |runtime, origin, input| {
-            let mut result = call(runtime, origin, wrap(input))?;
-            attach_warnings(&mut result, vec![Value::String(warning.clone())]);
-            Ok(result)
+        move |runtime, about, input| {
+            call(runtime, about, wrap(input)).map(|reply| reply.warnings([warning.clone()]))
         },
     )
 }
@@ -287,11 +285,11 @@ fn summary(path: &[&str]) -> String {
 /// audit record, and return what `--json` prints, carrying any skipped-record
 /// or audit-write warnings in `warnings` so the log level cannot hide them
 /// (STD-02 R31, R32).
-fn call(runtime: &Runtime, origin: &Origin, command: Command) -> Result<Value, Error> {
+fn call(runtime: &Runtime, about: &ToolCall, command: Command) -> Result<ToolReply, ToolFailure> {
     let (outcome, audit_warning) = command::run(
         command,
         runtime,
-        origin,
+        about.origin(),
         || completion_scripts(&root_command()),
         |outcome| outcome,
     );
@@ -302,37 +300,18 @@ fn call(runtime: &Runtime, origin: &Origin, command: Command) -> Result<Value, E
         text
     });
 
-    let output = outcome?;
+    match outcome.and_then(|output| reply(&output)) {
+        Ok(reply) => Ok(reply.warnings(audit_warning)),
+        Err(error) => Err(ToolFailure::from(error).warnings(audit_warning)),
+    }
+}
+
+/// Forward warnings through the kit alongside the command's JSON payload.
+fn reply(output: &Output) -> Result<ToolReply, Error> {
     for warning in &output.warnings {
         tracing::warn!(warning = ?warning, "store warning");
     }
-
-    let mut extra_warnings: Vec<Value> =
-        output.warnings.iter().cloned().map(Value::String).collect();
-
-    if let Some(warning) = audit_warning {
-        extra_warnings.push(Value::String(warning));
-    }
-
-    let mut value = json(&output.payload)?;
-    attach_warnings(&mut value, extra_warnings);
-    Ok(value)
-}
-
-/// Append `extra` to `value["warnings"]` when non-empty, adding the field if
-/// the payload does not already carry one.
-fn attach_warnings(value: &mut Value, extra: Vec<Value>) {
-    if extra.is_empty() {
-        return;
-    }
-    if let Some(object) = value.as_object_mut() {
-        match object.get_mut("warnings").and_then(Value::as_array_mut) {
-            Some(existing) => existing.extend(extra),
-            None => {
-                object.insert(String::from("warnings"), Value::Array(extra));
-            }
-        }
-    }
+    Ok(ToolReply::from(json(&output.payload)?).warnings(output.warnings.iter().cloned()))
 }
 
 /// The payload as the tool's JSON: the same value `--json` prints.

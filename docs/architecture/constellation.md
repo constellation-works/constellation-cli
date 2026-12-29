@@ -108,7 +108,14 @@ The MCP surface maps the callable leaf commands — every command with no subcom
 
 Startup is its own path: `run` composes the runtime with `constellation_core::start`, then matches the `mcp` invocation and returns through `mcp::serve` before `command::run`. The server therefore runs against that runtime, reads no environment variables of its own, and writes no stdout outside the protocol. Each later tool call except `completions` goes through `mcp::call`, which wraps its input in the CLI `Command` and calls the same handler as the command line, which reaches the core through `app::<app>::exec` and the kit's `cw_app::exec`, with an `Origin` recording the `mcp` surface and client name so audit entries distinguish the surfaces. Those tools contain no rule, store call, or file access. The `completions` tool is the exception: its direct closure in `tools()` calls `cw_cli::completion::script` with the root command, bypassing `mcp::call`, `Command`, `command::run` and `cw_app::exec`, as [MCP exceptions](#mcp-exceptions) describes.
 
-A successful handler tool's structured content is the value `--json` prints (`Payload::json`), plus applicable warnings. `mcp::call` appends the outcome's store warnings (records omitted from the snapshot), then an audit warning when the call's audit line could not be written, to a JSON-object payload's `warnings` array — creating that array when the payload has none and appending to it when it does — and logs each warning as well. On the command line those warnings go to stderr and stay out of the `--json` payload. The `*_register` aliases append their migration notice after those warnings. Failures use the command's error and code, which `cw-mcp` returns as a tool error.
+A successful handler tool returns the value `--json` prints (`Payload::json`).
+The adapter passes store warnings to `ToolReply`, followed by any audit
+warning. The `*_register` aliases append their migration notice last.
+The kit adds these entries to the payload's `warnings` array. A failed call
+returns the original error and code through `ToolFailure`, which can also
+carry an audit warning. The adapter logs store and audit warnings. On the
+command line they go to stderr and stay out of the `--json` payload.
+
 
 To add a tool for a leaf command, derive `Deserialize` and `JsonSchema` on its `Args` and add one line to `tools()` in `mcp/mod.rs`. The name-parity test (`every_command_is_a_tool_whose_parameters_are_its_arguments` in `crates/constellation/tests/mcp.rs`) fails if a leaf command lacks a tool or if a tool's advertised property names differ from its command's non-global argument names (`help` and `version` actions filtered out; the three `*_register` aliases are expected beside their `*_add` tools with the same property names). That assertion compares names only — not property types, required fields, descriptions or defaults. The separate tools-list golden (`tools_list_matches_its_golden` against `crates/constellation/tests/goldens/mcp/tools-list.json`) snapshots the whole advertised tools-list schema — names, descriptions, annotations and full input schemas — so a schema-detail change fails there.
 

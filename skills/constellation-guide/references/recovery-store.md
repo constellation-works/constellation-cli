@@ -17,7 +17,9 @@ Codes from the home directory, the registry and the store's files.
 | `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
 | `store_wal_unavailable` | The registry exists without its `registry.db-wal` or `registry.db-shm`, or they need recovery | Run a command that writes to this store, with the same `--root`, then read again; the next write creates the missing files |
 | `store_missing` | No current command reports this code. A registry that does not exist yet reads as empty, and a writing command creates it | Nothing to fix for this code; run a writing command with the same `--root` to create the registry, and confirm the home with `constellation status` |
-| `store_not_wal` | The registry stayed in another journal mode, not WAL | Show the user the error; the home may need to move to a local filesystem, with their yes |
+| `store_not_wal` | The registry could not switch to WAL mode (`io`), or SQLite preflight or snapshot inspection found a rollback journal beside it (`refused`) | Show the user the error. Leave `registry.db-journal` intact for recovery. For a WAL mode failure, check whether the filesystem supports WAL |
+| `store_read_only` | This process cannot write the database | Check the named path and permissions with the user |
+| `store_transaction_ended` | A write or migration ended its own transaction and may have committed | Inspect the registry state before retrying and report the error to the maintainers |
 | `store_unsettled` | A newer build's migration is in the registry's write-ahead log and may not have taken effect yet | Upgrade the CLI; nothing was written |
 | `store_check_failed` | No current command reports this code; no command runs the registry integrity check that could raise it | Nothing to fix for this code; do not delete `registry.db` without their yes |
 | `store_migration_failed` | A registry migration step failed and was rolled back; earlier pending steps stay applied | Show the user the error, which names the step |

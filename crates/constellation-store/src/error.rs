@@ -250,7 +250,11 @@ impl Error {
             Self::Sqlite(cw_sqlite::Error::CheckFailed { .. }) => "store_check_failed",
             Self::Sqlite(cw_sqlite::Error::Incompatible { .. }) => "store_too_new",
             Self::Sqlite(cw_sqlite::Error::Unsettled { .. }) => "store_unsettled",
-            Self::Sqlite(cw_sqlite::Error::NotWal { .. }) => "store_not_wal",
+            Self::Sqlite(
+                cw_sqlite::Error::NotWal { .. } | cw_sqlite::Error::RollbackJournal { .. },
+            ) => "store_not_wal",
+            Self::Sqlite(cw_sqlite::Error::ReadOnly { .. }) => "store_read_only",
+            Self::Sqlite(cw_sqlite::Error::TransactionEnded { .. }) => "store_transaction_ended",
             Self::Sqlite(cw_sqlite::Error::Migration { .. }) => "store_migration_failed",
             Self::Sqlite(cw_sqlite::Error::Sqlite { .. }) => "store_sqlite_error",
             Self::Encode { .. } | Self::Timestamp { .. } => "encode_error",

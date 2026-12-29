@@ -152,6 +152,22 @@ fn kept_paths_in_tool_install_and_upgrade_replies() {
 }
 
 #[test]
+fn damaged_registry_without_sidecars_keeps_its_code_on_both_surfaces() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    support::corrupt_store(&fx.root());
+    let out = fx.run(&["status", "--json"]);
+    assert!(!out.status.success());
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "store_corrupt", "{error}");
+    let mut session = Session::start(&fx);
+    let reply = session.call("status", &json!({}));
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert_eq!(reply["structuredContent"]["code"], error["code"]);
+    session.close();
+}
+
+#[test]
 fn status_returns_what_json_prints() {
     // STD-01 R6, R10.
     let fx = Fixture::new();

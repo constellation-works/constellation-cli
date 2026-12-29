@@ -192,22 +192,15 @@ impl Git {
         entries
             .into_iter()
             .map(|entry| {
-                let path = String::from_utf8(entry.path).map_err(|_not_utf8| {
-                    Error::Git(cw_git::Error::Unreadable { call: "ls-tree" })
-                })?;
+                let path = String::from_utf8(entry.path)
+                    .map_err(|_not_utf8| Error::GitUnreadable { call: "ls-tree" })?;
                 let (kind, content) = match entry.kind {
                     EntryKind::File => (StoredKind::File, bytes.next()),
                     EntryKind::Executable => (StoredKind::Executable, bytes.next()),
                     EntryKind::Link => (StoredKind::Link, bytes.next()),
                     EntryKind::Submodule => (StoredKind::Submodule, Some(Vec::new())),
                 };
-                let content =
-                    content.ok_or(Error::Git(cw_git::Error::Unreadable { call: "cat-file" }))?;
-                Ok(StoredFile {
-                    path,
-                    kind,
-                    bytes: content,
-                })
+                StoredFile::from_blob(path, kind, content)
             })
             .collect::<Result<_, Error>>()
             .map_err(Into::into)
@@ -236,9 +229,9 @@ impl Git {
             return Ok(None);
         };
         if !matches!(entry.kind, EntryKind::File | EntryKind::Executable) {
-            return Err(Error::Git(cw_git::Error::NotFile {
+            return Err(Error::GitNotFile {
                 path: path.to_owned(),
-            })
+            }
             .into());
         }
         let mut blobs = git.blobs(&[entry.object], limit).map_err(Error::Git)?;
@@ -273,6 +266,18 @@ pub struct StoredFile {
     pub kind: StoredKind,
     /// Its bytes; a link's target; empty for a submodule.
     pub bytes: Vec<u8>,
+}
+
+impl StoredFile {
+    /// A listing must supply one blob per file, including empty files.
+    pub(crate) fn from_blob(
+        path: String,
+        kind: StoredKind,
+        content: Option<Vec<u8>>,
+    ) -> Result<Self, Error> {
+        let bytes = content.ok_or(Error::GitUnreadable { call: "cat-file" })?;
+        Ok(Self { path, kind, bytes })
+    }
 }
 
 /// What a file of a commit's tree is.

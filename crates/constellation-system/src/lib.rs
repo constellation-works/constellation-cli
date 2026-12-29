@@ -33,6 +33,8 @@ mod error;
 pub mod git;
 pub mod program;
 pub mod release;
+#[cfg(test)]
+mod tests;
 
 pub use error::Error;
 pub use git::{Git, StoredFile, StoredKind};
