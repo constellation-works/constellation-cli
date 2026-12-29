@@ -1272,3 +1272,59 @@ fn bulk_dry_run_refusal_omits_fetched_suffix() {
         "a real fetch must still report what succeeded: {detail}"
     );
 }
+
+#[test]
+fn changed_catalog_remedy_retains_the_selected_home() {
+    use constellation_core::host::{Host, Machine};
+    use constellation_core::{Env, Runtime};
+    use constellation_store::Store;
+
+    for flag in [false, true] {
+        let world = World::new();
+        let selected = world.temp.path().join("selected home's registry");
+        let env = Env::from_vars([("CONSTELLATION_ROOT", selected.as_os_str())]);
+        let machine = Machine::from_env(&env, &selected, flag.then_some(selected.as_path()));
+        let runtime = Runtime::new(
+            &selected,
+            Host::new(Store::open(&selected), machine, world.fakes.ports()),
+        );
+        world.fakes.repository.publish(
+            catalog::rule::OFFICIAL_URL,
+            &[(
+                "catalog.toml",
+                b"schema = 1\nname = \"official\"\nowner = \"Official\"\ncontact = \"x\"\n",
+                false,
+            )],
+        );
+        runtime.state().before_catalog_write(|store| {
+            let row = constellation_store::contract::Catalog {
+                name: CatalogName::official(),
+                url: catalog::rule::OFFICIAL_URL.into(),
+                origin: constellation_store::contract::CatalogOrigin::Official,
+                revision: None,
+                added_at: time::OffsetDateTime::UNIX_EPOCH,
+                fetched_at: None,
+            };
+            store.write(|tx| tx.catalogs().put(&row)).unwrap();
+        });
+        let error = catalog::exec(
+            &runtime,
+            &World::origin(),
+            catalog::Command::Fetch {
+                name: Some(CatalogName::official()),
+                dry_run: false,
+            },
+        )
+        .settle()
+        .0
+        .unwrap_err();
+        let quoted = selected.display().to_string().replace('\'', "'\\''");
+        assert!(
+            error.to_string().contains(&format!(
+                "constellation catalog show official --root '{quoted}'"
+            )),
+            "{error}"
+        );
+        assert!(!world.home.exists());
+    }
+}

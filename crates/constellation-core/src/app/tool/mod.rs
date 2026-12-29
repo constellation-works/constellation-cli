@@ -763,22 +763,6 @@ pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
     }
 }
 
-/// `constellation <args>` as the user would type it, carrying a shell-quoted
-/// `--root <home>` whenever the run was scoped by `--root` or
-/// `CONSTELLATION_ROOT` so recovery commands never fall back to another home
-/// (STD-01 R21, R28; STD-05 R28).
-pub(super) fn scoped_command(host: &Host, args: &str) -> String {
-    let machine = host.machine();
-    if machine.scoped() {
-        format!(
-            "constellation {args} --root {}",
-            shell_quote(&machine.home().display().to_string())
-        )
-    } else {
-        format!("constellation {args}")
-    }
-}
-
 /// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
 fn physical_path(host: &Host, path: &Path) -> Result<Option<PathBuf>, OrbitRootError> {
     let mut probe = path;

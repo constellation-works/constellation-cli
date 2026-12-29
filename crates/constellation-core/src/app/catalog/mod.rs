@@ -320,12 +320,12 @@ pub enum Error {
         url: String,
     },
     /// The catalog changed while the operation was in progress.
-    #[error(
-        "catalog {name} changed during the operation; run `constellation catalog show {name}` and retry"
-    )]
+    #[error("catalog {name} changed during the operation; run `{command}` and retry")]
     Changed {
         /// The catalog whose state changed.
         name: CatalogName,
+        /// The recovery command for this home.
+        command: String,
     },
     /// No catalog has that name.
     #[error("no catalog is named {name}; known: {}", known.join(", "))]

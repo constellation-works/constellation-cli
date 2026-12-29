@@ -86,11 +86,12 @@ pub(super) fn refuse_unowned(
             return Err(Error::Altered {
                 tool: recipe.tool,
                 path: managed.path.clone(),
-                uninstall: super::scoped_command(
-                    host,
-                    &format!("tool uninstall {} --confirm", recipe.tool),
-                ),
-                install: super::scoped_command(host, &format!("tool install {}", recipe.tool)),
+                uninstall: host
+                    .machine()
+                    .command(&format!("tool uninstall {} --confirm", recipe.tool)),
+                install: host
+                    .machine()
+                    .command(&format!("tool install {}", recipe.tool)),
             });
         }
         return Ok(());
