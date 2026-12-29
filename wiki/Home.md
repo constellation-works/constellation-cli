@@ -48,11 +48,13 @@ constellation tool install orbit
 orbit init
 ```
 
+That bare `orbit init` is the unscoped setup. In a scoped run, set up the Orbit registry the invocation selects instead; see [Troubleshooting](#troubleshooting).
+
 `constellation status` finds each tool by searching every directory on `PATH` for a program with the tool's name, and reports the first match as the one that runs. If `PATH` has no program of that name, `status` uses the copy that `tool install` linked at `<root>/bin/<tool>`. `SOURCE` shows whether the one found is `managed` or `external (<owner>)`. A tool is `ready` once its own first-run setup is done in its home directory (`ORBIT_ROOT`, `CANON_ROOT`, `SCRIBE_ROOT` or `FORMATION_HOME`); until then, `status` names the next command. Only Orbit can be installed by `tool install`. Canon, Scribe and Formation are detected however you installed them.
 
 ## Create a Hub and a node
 
-A **Hub** is a coordinating repository; a **node** is a repository inside it. Both need Orbit installed and initialized first (`orbit init`), unless you pass `--without-orbit`, which records the Hub or node and leaves it `pending` until a later setup binds Orbit.
+A **Hub** is a coordinating repository; a **node** is a repository inside it. Both need Orbit installed and initialized first, in the Orbit registry the invocation selects, unless you pass `--without-orbit`, which records the Hub or node and leaves it `pending` until a later setup binds Orbit. For a scoped run — one where `--root` or `CONSTELLATION_ROOT` named the Constellation home — that registry is an explicit in-scope `ORBIT_ROOT` inside the home, or the default nested `<home>/orbit`; see [Troubleshooting](#troubleshooting).
 
 ```sh
 constellation hub init workshop
@@ -91,8 +93,8 @@ Point an MCP client at `constellation mcp` to serve tools over stdin and stdout.
 
 ## Troubleshooting
 
-- **`hub init` says Orbit is not installed or not initialized.** Run `constellation tool install orbit` and `orbit init` first (or pass `--root` matching your scoped `ORBIT_ROOT`).
-- **`ORBIT_ROOT ... is outside the scope ...`.** When `CONSTELLATION_ROOT` is set, a scoped run refuses to touch tool homes outside that root. Place `ORBIT_ROOT` inside the same root or unset `CONSTELLATION_ROOT`.
+- **`hub init` or `node init` says Orbit is not installed or not initialized.** Run `constellation tool install orbit` first if Orbit is missing, using the same Constellation home as the failed command. Then set up Orbit in the registry that invocation selected, and retry with that same selection. The Constellation home is not the Orbit registry: the home is `constellation`'s `--root <DIR>` when given, else `$CONSTELLATION_ROOT`, else `~/.constellation`. A run is scoped when either `--root` or `CONSTELLATION_ROOT` named the home. A scoped run selects an explicit in-scope `ORBIT_ROOT` inside that home when `ORBIT_ROOT` is set, and otherwise the default nested Orbit registry, `<home>/orbit`. For a scoped retry, run the setup command the error names — `orbit --root '<registry>' init --non-interactive --machine-name <name> --task-prefix <ABC>` — with `<registry>` as that selected registry. Never run bare `orbit init` for a scoped retry, and never pass the Orbit registry as Constellation's `--root`: bare `orbit init` sets up the shell's registry (such as `~/.orbit`) and leaves the scoped retry blocked, and the registry is not the Constellation home. Keep the original `--root` or `CONSTELLATION_ROOT` on the retry, and the original `ORBIT_ROOT` if it was set. Unscoped, the error names bare `orbit init ...`; run that command as named.
+- **`ORBIT_ROOT ... is outside the scope ...`.** When `--root` or `CONSTELLATION_ROOT` is set, a scoped run refuses to touch an Orbit registry outside the Constellation home. Point `ORBIT_ROOT` inside that Constellation home, or unset `ORBIT_ROOT` so the run uses the default nested Orbit registry, `<home>/orbit`.
 - **A command prints `bin not on PATH`.** Add the `export PATH=...` line printed by `constellation init` to your shell profile and open a new shell.
 - **A read fails with `store_wal_unavailable`.** `registry.db` exists without its `-wal` or `-shm` companion files. Run a writing command with the same `--root` to recreate them.
 
