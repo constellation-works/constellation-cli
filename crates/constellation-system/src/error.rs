@@ -62,6 +62,18 @@ pub enum Error {
     /// A Git call failed.
     #[error("{}", git_message(.0))]
     Git(cw_git::Error),
+    /// A tree name or blob could not be decoded into a stored file.
+    #[error("git {call} returned unreadable output")]
+    GitUnreadable {
+        /// The Git command that supplied the data.
+        call: &'static str,
+    },
+    /// The requested entry is a link or submodule.
+    #[error("{path:?} is not a file at the commit")]
+    GitNotFile {
+        /// The requested path in the tree.
+        path: String,
+    },
     /// The operating system gave no random bits.
     #[error("the operating system gave no random bits: {0}")]
     Entropy(String),
@@ -99,7 +111,7 @@ impl Error {
             Self::OutputLimit { .. } => "program_output_too_large",
             Self::Interrupted { .. } => "interrupted",
             Self::Unsupported => "platform_unsupported",
-            Self::Git(_) => "git_failed",
+            Self::Git(_) | Self::GitUnreadable { .. } | Self::GitNotFile { .. } => "git_failed",
             Self::Entropy(_) => "entropy_unavailable",
             Self::Signature { .. } => "signature_invalid",
             Self::KeyNotTrusted { .. } => "signature_key_untrusted",
@@ -117,6 +129,8 @@ impl Error {
             | Self::OutputLimit { .. }
             | Self::Interrupted { .. }
             | Self::Git(_)
+            | Self::GitUnreadable { .. }
+            | Self::GitNotFile { .. }
             | Self::Entropy(_) => Kind::Io,
             Self::Signature { .. } | Self::KeyNotTrusted { .. } => Kind::Refused,
         }

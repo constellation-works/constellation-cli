@@ -99,7 +99,7 @@ Template codes, and the route for a registered template whose source holds crede
 | `program_timed_out` | A program ran past its deadline and was stopped | Re-run; a download has five minutes, anything else thirty seconds |
 | `program_output_too_large` | A program printed more than the CLI reads | Show the user the error; the program is misbehaving |
 | `program_start_failed` | A program the step needs could not be started | Check the program the error names is runnable, then re-run |
-| `git_failed` | A Git call failed | Show the user the Git error the message carries; fix what it names, then re-run |
+| `git_failed` | Git failed or returned a path or object the CLI cannot use | Check the named command or path with the user before retrying |
 | `interrupted` | This process was asked to stop while a program ran | Re-run the command |
 | `entropy_unavailable` | The operating system gave no random bits | Re-run; if it repeats, show the user the error |
 
@@ -110,7 +110,6 @@ Template codes, and the route for a registered template whose source holds crede
 | `usage_error` | The command line does not parse as typed | Read the error line and the command's `--help`, then retype |
 | `output_error` | The result could not be written | Show the user the error; check where it was being written |
 | `output_encode_error` | The result could not be encoded as JSON | Show the user the error |
-| `help_summaries` | A command's one-line help summary is empty or over the limit | Show the user the error |
 | `mcp_connection` | The MCP server's connection failed | Show the user the error; reconnect from the MCP client |
 | `mcp_runtime` | The MCP server could not be served | Show the user the error; restart `constellation mcp` from the client |
 | `mcp_tool_list` | The MCP tool list could not be built | Show the user the error; restart `constellation mcp` from the client |

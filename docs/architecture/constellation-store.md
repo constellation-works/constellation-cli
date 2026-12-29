@@ -84,7 +84,6 @@ store.rs             Opens the store, runs reads and writes; imports contract, d
 driver/              Sets up each storage mechanism; imports no sibling modules.
   mod.rs             one module per storage mechanism
   sqlite/mod.rs      the database: STORE_FILE (registry.db), open() -> cw_sqlite::Db; no record query, no schema statement
-  sqlite/damage.rs   the one probe: is a main file without its -wal and -shm a damaged database (immutable, read-only)
   sqlite/schema/
     mod.rs           MIGRATIONS: the one append-only ordered list of every table's steps, each named
 repository/          Holds record queries and row mappings; imports contract and error.

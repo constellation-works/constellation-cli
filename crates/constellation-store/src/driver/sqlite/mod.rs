@@ -5,17 +5,13 @@
 //! `IMMEDIATE` write transaction, a read-only reader, versioned migrations);
 //! this driver holds only what is this project's: the file name here and the
 //! schema steps in `schema/`. It runs no record's query: each record's SQL and
-//! row mapping live in its repository under `crate::repository`; the one read
-//! it makes is the damage probe in `damage`.
+//! row mapping live in its repository under `crate::repository`.
 
-mod damage;
 mod schema;
 
 use cw_sqlite::Db;
 use std::path::Path;
 use std::time::Duration;
-
-pub(crate) use damage::find as find_damage;
 
 /// The database's file name under the data directory. SQLite keeps
 /// its `-wal` and `-shm` files beside it.

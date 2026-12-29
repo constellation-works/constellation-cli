@@ -131,3 +131,17 @@ fn hub_manifest_guard_serializes_only_the_same_hub() {
 fn private_tempdir() -> cw_testkit::TempRoot {
     cw_testkit::TempRoot::new("CONSTELLATION").unwrap()
 }
+
+#[test]
+fn rollback_journal_keeps_the_preflight_code() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    store.write(|_| Ok(())).unwrap();
+    cw_fs::create_new(&dir.path().join("registry.db-journal"), b"fixture").unwrap();
+    let source = cw_sqlite::Db::new(store.path(), &[])
+        .preflight()
+        .unwrap_err();
+    let error = cw_base::Error::from(Error::from(source));
+    assert_eq!(error.code(), "store_not_wal");
+    assert_eq!(error.kind(), cw_base::Kind::Refused);
+}

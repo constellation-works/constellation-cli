@@ -318,11 +318,6 @@ impl Store {
         match reader {
             Ok(reader) => Ok(Snapshot::new(Some(reader), path)),
             Err(cw_sqlite::Error::Missing { .. }) => Ok(Snapshot::new(None, path)),
-            // The kit asks for the log files before it reads a page, so a file
-            // that is not a database is reported as lacking them: say which.
-            Err(err @ cw_sqlite::Error::WalUnavailable { .. }) => {
-                Err(sqlite::find_damage(&path).unwrap_or(err).into())
-            }
             Err(err) => Err(err.into()),
         }
     }

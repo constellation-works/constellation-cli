@@ -71,13 +71,11 @@ impl SurfaceError {
         match self {
             Self::Output(cw_cli::Error::Output(_)) => "output_error",
             Self::Output(cw_cli::Error::Encode(_)) => "output_encode_error",
-            Self::Output(cw_cli::Error::Summaries { .. }) => "help_summaries",
             Self::Usage(_) => "usage_error",
             Self::Encode(_) => "output_encode_error",
             Self::Mcp(cw_mcp::Error::DuplicateTool { .. } | cw_mcp::Error::InputSchema { .. }) => {
                 "mcp_tool_list"
             }
-            Self::Mcp(cw_mcp::Error::Panicked { .. }) => TOOL_PANICKED,
             Self::Mcp(cw_mcp::Error::Runtime(_)) => "mcp_runtime",
             Self::Mcp(cw_mcp::Error::Connection(_)) => "mcp_connection",
         }
