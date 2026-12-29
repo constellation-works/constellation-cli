@@ -74,6 +74,7 @@ fn clean_versions(host: &Host, tool: Tool, dir: &Path, mode: Mode) -> Result<Vec
 pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UninstallReport, Error> {
     let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
+    super::ensure_managed_dirs(host)?;
     let recipe = rule::recipe(tool);
     for other in Tool::ALL {
         if rule::recipe(other).needs.contains(&tool)
@@ -84,9 +85,7 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
     }
 
     let tools = host.machine().tools_dir();
-    if !matches!(host.tree().entry(&tools)?, Entry::Dir | Entry::Missing) {
-        return Err(Error::Occupied { path: tools });
-    }
+    let bin = host.machine().bin_dir();
     let snapshot = host.store().read()?;
     let managed = probe::managed_target(host, tool)?;
     let data_dir = match host.machine().dir(probe::data_dir_var(tool)) {
@@ -148,7 +147,9 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
     if mode == Mode::Apply {
         super::install::remove_completions(host, tool)?;
         if managed.is_some() {
-            let link = host.machine().bin_dir().join(tool.name());
+            super::ensure_real_dir_or_missing(host, &tools)?;
+            super::ensure_real_dir_or_missing(host, &bin)?;
+            let link = bin.join(tool.name());
             host.tree().write_file(&marker, version.as_bytes())?;
             if let Err(err) = host.tree().remove_link(&link) {
                 // The binary stays linked, so nothing is half-removed; a
