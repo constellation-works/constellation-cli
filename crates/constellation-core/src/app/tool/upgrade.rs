@@ -58,6 +58,7 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     let target = install::manageable(host, &recipe)?;
+    super::ensure_managed_dirs(host)?;
     let status = super::probe::probe(host, tool)?;
     let Some(managed) = status.managed.clone() else {
         install::refuse_unowned(&recipe, &status)?;
@@ -109,6 +110,7 @@ fn plan_or_apply_all(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIte
     let _guard = super::mutation_guard(ctx, tool, mode)?;
     let host = ctx.state();
     let recipe = rule::recipe(tool);
+    super::ensure_managed_dirs(host)?;
     let status = super::probe::probe(host, tool)?;
     let version = status.version.as_ref().map(ToString::to_string);
     if status.managed.is_none() {

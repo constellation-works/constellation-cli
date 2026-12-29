@@ -937,6 +937,37 @@ fn uninstall_marker_path(host: &Host, tool: Tool) -> PathBuf {
         .join(format!(".{}.uninstalling", tool.name()))
 }
 
+/// Ensure `path` is a real directory or missing, refusing links, files, and
+/// special files without following symlinks.
+pub(super) fn ensure_real_dir_or_missing(host: &Host, path: &Path) -> Result<(), Error> {
+    if !matches!(host.tree().entry(path)?, Entry::Dir | Entry::Missing) {
+        return Err(Error::Occupied {
+            path: path.to_path_buf(),
+        });
+    }
+    Ok(())
+}
+
+/// Ensure `<home>/completions` and each `<home>/completions/<shell>` directory
+/// are real directories or missing, without following symlinks.
+pub(super) fn ensure_completions_dirs(host: &Host, completions_dir: &Path) -> Result<(), Error> {
+    ensure_real_dir_or_missing(host, completions_dir)?;
+    for shell in crate::app::home::Shell::ALL {
+        ensure_real_dir_or_missing(host, &completions_dir.join(shell.name()))?;
+    }
+    Ok(())
+}
+
+/// Ensure `<home>/tools`, `<home>/bin`, `<home>/completions`, and each
+/// `<home>/completions/<shell>` directory are real directories or missing,
+/// without following symlinks.
+pub(super) fn ensure_managed_dirs(host: &Host) -> Result<(), Error> {
+    let machine = host.machine();
+    ensure_real_dir_or_missing(host, &machine.tools_dir())?;
+    ensure_real_dir_or_missing(host, &machine.bin_dir())?;
+    ensure_completions_dirs(host, &machine.completions_dir())
+}
+
 /// Remove any leftover uninstall marker file.
 ///
 /// Called before unpacking a version's tree (so a marker from a finished
@@ -944,6 +975,7 @@ fn uninstall_marker_path(host: &Host, tool: Tool) -> PathBuf {
 /// after the managed link is published and on the already-current path,
 /// before recording, pruning, or writing completions.
 fn clear_uninstall_marker(host: &Host, tool: Tool) -> Result<(), Error> {
+    ensure_real_dir_or_missing(host, &host.machine().tools_dir())?;
     let marker = uninstall_marker_path(host, tool);
     if matches!(host.tree().entry(&marker)?, Entry::File { .. }) {
         host.tree().remove_file(&marker)?;

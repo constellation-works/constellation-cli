@@ -23,6 +23,16 @@ use support::CommandDeadline;
 use support::Fixture;
 use support::release::{present, target};
 
+#[cfg(unix)]
+const MANAGED_DIRS: [&str; 6] = [
+    "tools",
+    "bin",
+    "completions",
+    "completions/zsh",
+    "completions/bash",
+    "completions/fish",
+];
+
 fn json(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("one JSON document")
 }
@@ -741,6 +751,274 @@ fn an_external_removal_command_names_its_path_as_one_literal_operand() {
             std::fs::read_to_string(&argv).unwrap(),
             format!("2\n--\n{}\n", external.display()),
             "{name}: `{command}` did not pass the path as one operand"
+        );
+    }
+}
+
+#[cfg(unix)]
+fn assert_path_occupied(out: &std::process::Output, expected: &std::path::Path, label: &str) {
+    assert!(!out.status.success(), "{label}: expected refusal");
+    let err = json(&out.stderr);
+    assert_eq!(err["code"], "path_occupied", "{label}: {err}");
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains(expected.to_str().unwrap()),
+        "{label}: expected {} in {err}",
+        expected.display()
+    );
+}
+
+#[cfg(unix)]
+fn snapshot_dir(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
+    fn walk(
+        base: &std::path::Path,
+        current: &std::path::Path,
+        out: &mut Vec<(std::path::PathBuf, Option<Vec<u8>>)>,
+    ) {
+        let mut entries: Vec<_> = std::fs::read_dir(current)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let rel = path.strip_prefix(base).unwrap().to_path_buf();
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            if meta.file_type().is_symlink() {
+                let target = std::fs::read_link(&path).unwrap();
+                out.push((rel, Some(target.as_os_str().as_encoded_bytes().to_vec())));
+            } else if meta.is_dir() {
+                out.push((rel, None));
+                walk(base, &path, out);
+            } else {
+                out.push((rel, Some(std::fs::read(&path).unwrap())));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+#[cfg(unix)]
+#[test]
+fn install_refuses_non_directory_managed_dirs_without_mutating_outside() {
+    for rel in MANAGED_DIRS {
+        for kind in ["symlink", "file"] {
+            let label = format!("install {rel} ({kind})");
+            let fx = Fixture::new();
+            fx.ok(&["init"]);
+            fx.publish_orbit("0.60.0");
+            let target_path = fx.root().join(rel);
+            if present(&target_path) {
+                std::fs::remove_dir_all(&target_path).unwrap();
+            }
+            if let Some(parent) = target_path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+
+            let outside = fx.elsewhere(&format!("outside-{kind}/sentinel"));
+            let outside_dir = outside.parent().unwrap().to_path_buf();
+            std::fs::write(&outside, "keep").unwrap();
+            let before = if kind == "symlink" {
+                std::os::unix::fs::symlink(&outside_dir, &target_path).unwrap();
+                Some(snapshot_dir(&outside_dir))
+            } else {
+                std::fs::write(&target_path, "occupy").unwrap();
+                None
+            };
+
+            let out = fx.run(&["tool", "install", "orbit", "--json"]);
+            assert_path_occupied(&out, &target_path, &label);
+
+            if let Some(before) = before {
+                assert_eq!(
+                    std::fs::read_link(&target_path).unwrap(),
+                    outside_dir,
+                    "{label}"
+                );
+                assert_eq!(snapshot_dir(&outside_dir), before, "{label}");
+            } else {
+                assert_eq!(
+                    std::fs::read_to_string(&target_path).unwrap(),
+                    "occupy",
+                    "{label}"
+                );
+            }
+            if rel != "tools" {
+                assert!(!present(&fx.root().join("tools/orbit/0.60.0")), "{label}");
+            }
+            if rel != "bin" {
+                assert!(!present(&fx.root().join("bin/orbit")), "{label}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn install_without_completions_refuses_symlinked_completions_without_removing_outside() {
+    for (rel, script) in [
+        ("completions", "zsh/_orbit"),
+        ("completions/zsh", "_orbit"),
+        ("completions/bash", "orbit.bash"),
+        ("completions/fish", "orbit.fish"),
+    ] {
+        let fx = Fixture::new();
+        fx.ok(&["init"]);
+        fx.publish_orbit_without_completions("0.60.0");
+        let target_path = fx.root().join(rel);
+        if present(&target_path) {
+            std::fs::remove_dir_all(&target_path).unwrap();
+        }
+        std::fs::create_dir_all(target_path.parent().unwrap()).unwrap();
+        let external_script = fx.elsewhere(&format!("ext/{script}"));
+        let outside_dir = if rel == "completions" {
+            external_script
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .to_path_buf()
+        } else {
+            external_script.parent().unwrap().to_path_buf()
+        };
+        std::fs::write(&external_script, "external completion\n").unwrap();
+        let before = snapshot_dir(&outside_dir);
+        std::os::unix::fs::symlink(&outside_dir, &target_path).unwrap();
+
+        let out = fx.run(&["tool", "install", "orbit", "--json"]);
+        assert_path_occupied(&out, &target_path, rel);
+        assert_eq!(snapshot_dir(&outside_dir), before, "{rel}");
+        assert!(!present(&fx.root().join("tools/orbit/0.60.0")), "{rel}");
+        assert!(!present(&fx.root().join("bin/orbit")), "{rel}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn upgrade_refuses_non_directory_managed_dirs_without_mutating_outside() {
+    for rel in MANAGED_DIRS {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.59.0");
+        fx.ok(&["tool", "install", "orbit"]);
+        fx.publish_orbit("0.60.0");
+
+        let target_path = fx.root().join(rel);
+        let outside_dir = fx
+            .elsewhere("outside/.keep")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::rename(&target_path, &outside_dir).unwrap();
+        std::fs::write(outside_dir.join("sentinel"), "keep").unwrap();
+        let before = snapshot_dir(&outside_dir);
+        std::os::unix::fs::symlink(&outside_dir, &target_path).unwrap();
+
+        let out = fx.run(&["tool", "upgrade", "orbit", "--json"]);
+        assert_path_occupied(&out, &target_path, rel);
+        assert_eq!(
+            std::fs::read_link(&target_path).unwrap(),
+            outside_dir,
+            "{rel}"
+        );
+        assert_eq!(snapshot_dir(&outside_dir), before, "{rel}");
+        if rel != "tools" {
+            assert!(!present(&fx.root().join("tools/orbit/0.60.0")), "{rel}");
+        }
+        if rel != "bin" {
+            assert!(
+                std::fs::read_link(fx.root().join("bin/orbit"))
+                    .unwrap()
+                    .ends_with("0.59.0/orbit"),
+                "{rel}"
+            );
+        }
+    }
+
+    // Plan mode at the active version must also refuse before reading scripts
+    // through symlinked completions directories.
+    for rel in ["completions", "completions/bash"] {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.59.0");
+        fx.ok(&["tool", "install", "orbit"]);
+
+        let target_path = fx.root().join(rel);
+        let outside_dir = fx
+            .elsewhere("outside/.keep")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::rename(&target_path, &outside_dir).unwrap();
+        let before = snapshot_dir(&outside_dir);
+        std::os::unix::fs::symlink(&outside_dir, &target_path).unwrap();
+
+        let out = fx.run(&["tool", "upgrade", "orbit", "--dry-run", "--json"]);
+        assert_path_occupied(&out, &target_path, &format!("plan {rel}"));
+        assert_eq!(snapshot_dir(&outside_dir), before, "plan {rel}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_refuses_non_directory_managed_dirs_without_mutating_outside() {
+    for rel in MANAGED_DIRS {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        fx.ok(&["tool", "install", "orbit"]);
+
+        let target_path = fx.root().join(rel);
+        let outside_dir = fx
+            .elsewhere("outside/.keep")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::rename(&target_path, &outside_dir).unwrap();
+        std::fs::write(outside_dir.join("sentinel"), "keep").unwrap();
+        let before = snapshot_dir(&outside_dir);
+        std::os::unix::fs::symlink(&outside_dir, &target_path).unwrap();
+
+        let out = fx.run(&["tool", "uninstall", "orbit", "--confirm", "--json"]);
+        assert_path_occupied(&out, &target_path, rel);
+        assert_eq!(
+            std::fs::read_link(&target_path).unwrap(),
+            outside_dir,
+            "{rel}"
+        );
+        assert_eq!(snapshot_dir(&outside_dir), before, "{rel}");
+        if rel != "tools" {
+            assert!(
+                present(&fx.root().join("tools/orbit/0.60.0/orbit")),
+                "{rel}"
+            );
+        }
+        if rel != "bin" {
+            assert!(present(&fx.root().join("bin/orbit")), "{rel}");
+        }
+        if rel != "completions" && rel != "completions/zsh" {
+            assert!(present(&fx.root().join("completions/zsh/_orbit")), "{rel}");
+        }
+    }
+
+    for rel in MANAGED_DIRS {
+        let fx = Fixture::new();
+        fx.ok(&["init"]);
+        fx.publish_orbit("0.60.0");
+        let target_path = fx.root().join(rel);
+        if present(&target_path) {
+            std::fs::remove_dir_all(&target_path).unwrap();
+        }
+        std::fs::create_dir_all(target_path.parent().unwrap()).unwrap();
+        std::fs::write(&target_path, "occupy").unwrap();
+
+        let out = fx.run(&["tool", "uninstall", "orbit", "--confirm", "--json"]);
+        assert_path_occupied(&out, &target_path, &format!("file {rel}"));
+        assert_eq!(
+            std::fs::read_to_string(&target_path).unwrap(),
+            "occupy",
+            "file {rel}"
         );
     }
 }

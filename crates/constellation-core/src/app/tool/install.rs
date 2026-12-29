@@ -50,6 +50,7 @@ pub(super) fn install(
     let host = ctx.state();
     let recipe = rule::recipe(tool);
     let target = manageable(host, &recipe)?;
+    super::ensure_managed_dirs(host)?;
     let status = probe::probe(host, tool)?;
     refuse_unowned(&recipe, &status)?;
     let version = match version {
@@ -134,7 +135,10 @@ pub(super) fn put_version(
 ) -> Result<InstallReport, Error> {
     let host = ctx.state();
     let tool = recipe.tool;
-    let parent = host.machine().tools_dir().join(tool.name());
+    super::ensure_managed_dirs(host)?;
+    let tools_dir = host.machine().tools_dir();
+    let bin_dir = host.machine().bin_dir();
+    let parent = tools_dir.join(tool.name());
     let dir = parent.join(version.to_string());
     let leftovers = host
         .tree()
@@ -200,10 +204,10 @@ pub(super) fn put_version(
         None => fetch(ctx, recipe, &asset, version, &dir)?,
     };
     report.verified_by = Some(key);
-    let bin_dir = host.machine().bin_dir();
     host.tree().ensure_dir(&bin_dir)?;
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("link")?;
+    super::ensure_real_dir_or_missing(host, &bin_dir)?;
     host.tree().swap_link(&bin_dir.join(tool.name()), &binary)?;
     super::clear_uninstall_marker(host, tool)?;
     #[cfg(feature = "test-support")]
@@ -225,6 +229,8 @@ pub(super) fn install_completions(
     tool: Tool,
     binary: &Path,
 ) -> Result<CompletionsResult, Error> {
+    let dir = host.machine().completions_dir();
+    super::ensure_completions_dirs(host, &dir)?;
     let mut scripts = Vec::with_capacity(Shell::ALL.len());
     for shell in Shell::ALL {
         match run_completions(host, tool, binary, shell) {
@@ -235,8 +241,8 @@ pub(super) fn install_completions(
             }
         }
     }
-    let dir = host.machine().completions_dir();
     for (shell, bytes) in scripts {
+        super::ensure_completions_dirs(host, &dir)?;
         let path = shell.script_path(&dir, tool.name());
         if let Some(parent) = path.parent() {
             host.tree().ensure_dir(parent)?;
@@ -247,6 +253,8 @@ pub(super) fn install_completions(
             Shell::Bash => "completions-bash",
             Shell::Fish => "completions-fish",
         })?;
+        super::ensure_real_dir_or_missing(host, &dir)?;
+        super::ensure_real_dir_or_missing(host, &dir.join(shell.name()))?;
         host.tree().write_file(&path, &bytes)?;
     }
     Ok(CompletionsResult::Installed)
@@ -257,12 +265,13 @@ pub(super) fn install_completions(
 /// would be removed because this version has no `completions` command.
 /// Read-only: it runs `binary` and reads the scripts, and writes nothing.
 pub(super) fn completions_stale(host: &Host, tool: Tool, binary: &Path) -> Result<bool, Error> {
+    let dir = host.machine().completions_dir();
+    super::ensure_completions_dirs(host, &dir)?;
     let mut scripts = Vec::with_capacity(Shell::ALL.len());
     for shell in Shell::ALL {
         match run_completions(host, tool, binary, shell) {
             Ok(bytes) => scripts.push((shell, bytes)),
             Err(_) => {
-                let dir = host.machine().completions_dir();
                 for shell in Shell::ALL {
                     let path = shell.script_path(&dir, tool.name());
                     if !matches!(host.tree().entry(&path)?, Entry::Missing) {
@@ -273,7 +282,6 @@ pub(super) fn completions_stale(host: &Host, tool: Tool, binary: &Path) -> Resul
             }
         }
     }
-    let dir = host.machine().completions_dir();
     for (shell, expected) in &scripts {
         let path = shell.script_path(&dir, tool.name());
         match host.tree().entry(&path)? {
@@ -294,6 +302,7 @@ pub(super) fn completions_stale(host: &Host, tool: Tool, binary: &Path) -> Resul
 /// Remove `tool`'s completion scripts from `<home>/completions/`, if any.
 pub(super) fn remove_completions(host: &Host, tool: Tool) -> Result<(), Error> {
     let dir = host.machine().completions_dir();
+    super::ensure_completions_dirs(host, &dir)?;
     for shell in Shell::ALL {
         let path = shell.script_path(&dir, tool.name());
         host.tree().remove_file(&path)?;
@@ -336,13 +345,16 @@ fn fetch(
     dir: &Path,
 ) -> Result<String, Error> {
     let host = ctx.state();
+    let tools_dir = host.machine().tools_dir();
+    super::ensure_real_dir_or_missing(host, &tools_dir)?;
     let id = host.mint_id(ctx.now())?;
     let incoming = dir.with_file_name(format!(".incoming-{}", id.as_str()));
     if host.tree().ensure_dir(&incoming)? != Change::Created {
         return Err(Error::Occupied { path: incoming });
     }
     let result = prepare(ctx, recipe, asset, version, &incoming, dir);
-    let cleanup = host.tree().remove_tree(&incoming);
+    let cleanup = super::ensure_real_dir_or_missing(host, &tools_dir)
+        .and_then(|()| host.tree().remove_tree(&incoming).map_err(Error::from));
     let key = result?;
     cleanup?;
     Ok(key)
@@ -358,6 +370,8 @@ fn prepare(
     dir: &Path,
 ) -> Result<String, Error> {
     let host = ctx.state();
+    let tools_dir = host.machine().tools_dir();
+    super::ensure_real_dir_or_missing(host, &tools_dir)?;
     let tree = host.tree();
     let tool = recipe.tool;
     let (key, bytes) = download_and_verify(ctx, recipe, asset, version, incoming)?;
@@ -427,6 +441,7 @@ fn prepare(
     }
     #[cfg(feature = "test-support")]
     host.checkpoint("publish")?;
+    super::ensure_real_dir_or_missing(host, &tools_dir)?;
     tree.publish_dir(&staged, dir)?;
     Ok(key)
 }
@@ -549,7 +564,9 @@ fn prune(
     previous: Option<&Version>,
     kept: &mut Vec<PathBuf>,
 ) -> Result<(), Error> {
-    let tool_dir = host.machine().tools_dir().join(tool.name());
+    let tools_dir = host.machine().tools_dir();
+    super::ensure_real_dir_or_missing(host, &tools_dir)?;
+    let tool_dir = tools_dir.join(tool.name());
     for name in host.tree().list(&tool_dir)? {
         let Ok(version) = name.parse::<Version>() else {
             continue;
