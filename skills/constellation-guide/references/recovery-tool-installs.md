@@ -4,13 +4,16 @@ Codes from `tool` commands.
 
 ## Tool installs
 
-Each download uses a private `tools/<tool>/.incoming-<id>/` directory.
-Constellation unpacks Orbit into `<version>.partial` inside that attempt.
-It checks the staged version and writes the receipt before publishing the
-version directory. After success or failure it tries to remove the attempt.
-An interruption or failed cleanup can leave it behind. A later install uses
-a new directory and reports the old one under `kept`. Inspect retained paths
-with the user before moving or removing anything.
+Each download uses a new private `tools/<tool>/.incoming-<id>/` directory.
+Constellation unpacks Orbit into `<version>.partial` there, checks the staged
+version and writes the receipt before publishing the version directory.
+
+Constellation tries to remove the attempt directory even on failure.
+If unpacking and cleanup both fail, the CLI reports the unpacking error.
+If publication succeeds but cleanup fails, it reports the cleanup error.
+After interrupted or failed cleanup, a later install uses a new directory
+and lists the old one under `kept`. Inspect retained paths with the user
+before moving or removing anything.
 
 | Code | Meaning | Fix |
 |---|---|---|

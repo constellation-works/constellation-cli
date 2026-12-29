@@ -16,6 +16,7 @@ use super::find::{self, Resolved};
 use super::orbit::{self, HeldPlugin, Orbit};
 use super::{Change, ChangeReport, ChangeResult, Detail, Error, NamespaceState, rule};
 use crate::app::catalog;
+use crate::app::tool;
 use crate::composition::Ctx;
 use crate::host::Host;
 use crate::next::shell_quote;
@@ -119,7 +120,9 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
     }
     let staged = rule::staged_dir(host.machine().home(), plugin, &version.version);
     let use_upgrade = mode == Mode::Upgrade && holds == Some(true);
-    let steps = steps(&detail, &staged, use_upgrade);
+    let root = orbit::orbit_root(host)?;
+    let scope = tool::orbit_scope(host, root.as_deref());
+    let steps = steps(&detail, &staged, scope, use_upgrade);
     if !change.confirm {
         return Ok(report(detail, ChangeResult::Planned, steps, from));
     }
@@ -193,16 +196,16 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 }
 
 /// The steps, as the plan prints them.
-fn steps(detail: &Detail, staged: &Path, use_upgrade: bool) -> Vec<String> {
+fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool) -> Vec<String> {
     let version = &detail.version;
     let place = shell_quote(&staged.display().to_string());
     let hand = if use_upgrade {
-        format!(
-            "run `orbit plugin upgrade {} {place}`; Orbit disables it if it asks for more",
-            detail.entry.namespace
-        )
+        let args = format!("plugin upgrade {} {place}", detail.entry.namespace);
+        let command = tool::orbit_command(scope, &args);
+        format!("run `{command}`; Orbit disables it if it asks for more")
     } else {
-        format!("run `orbit plugin add {place}`")
+        let command = tool::orbit_command(scope, &format!("plugin add {place}"));
+        format!("run `{command}`")
     };
     vec![
         format!(
