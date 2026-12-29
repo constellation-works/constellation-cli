@@ -27,7 +27,7 @@ The `constellation` CLI keeps a home directory (`~/.constellation` unless `--roo
 - After `tool upgrade`, show the user the follow-up commands it prints; do not run them unasked.
 - Never pass `--confirm` to `constellation plugin install` or `plugin upgrade`: installing a plugin is the user's act. Run it without `--confirm`, show the record and steps it prints, and give the user the `--digest ... --confirm` command. Never enable a plugin or grant it anything in Orbit for the user.
 - `constellation catalog add` trusts a publisher to describe plugins: run it only for a catalog the user named. A listing in `catalog list --listed` is not a review of the code.
-- Under `--root` or `CONSTELLATION_ROOT`, pass the same root to every command; `next` already carries `--root` when it was given as a flag.
+- Under `--root` or `CONSTELLATION_ROOT`, pass the same root to every command; `next` commands carry `--root` whether the flag or `CONSTELLATION_ROOT` named the home.
 
 ## Files
 
