@@ -61,10 +61,10 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
     super::ensure_managed_dirs(host)?;
     let status = super::probe::probe(host, tool)?;
     let Some(managed) = status.managed.clone() else {
-        install::refuse_unowned(&recipe, &status)?;
+        install::refuse_unowned(host, &recipe, &status)?;
         return Err(Error::NotInstalled { tool });
     };
-    install::refuse_unowned(&recipe, &status)?;
+    install::refuse_unowned(host, &recipe, &status)?;
     let latest = install::latest(host, &recipe)?;
     if latest <= managed.version {
         let report = install::put_version(ctx, &recipe, target, &status, &managed.version, mode)?;

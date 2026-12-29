@@ -404,7 +404,7 @@ pub enum Error {
     },
     /// The managed binary no longer matches its receipt.
     #[error(
-        "{tool} at {} no longer matches its receipt; after approval, run `constellation tool uninstall {tool} --confirm`, inspect and move the retained version directory aside, then run `constellation tool install {tool}`",
+        "{tool} at {} no longer matches its receipt; after approval, run `{uninstall}`, inspect and move the retained version directory aside, then run `{install}`",
         path.display(),
     )]
     Altered {
@@ -412,6 +412,10 @@ pub enum Error {
         tool: Tool,
         /// The binary.
         path: PathBuf,
+        /// The approved uninstall command for the selected home.
+        uninstall: String,
+        /// The reinstall command for the selected home.
+        install: String,
     },
     /// The tool is not installed by this CLI.
     #[error("{tool} is not installed by this CLI")]
@@ -756,6 +760,22 @@ pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
             shell_quote(&root.display().to_string())
         ),
         None => format!("orbit {args}"),
+    }
+}
+
+/// `constellation <args>` as the user would type it, carrying a shell-quoted
+/// `--root <home>` whenever the run was scoped by `--root` or
+/// `CONSTELLATION_ROOT` so recovery commands never fall back to another home
+/// (STD-01 R21, R28; STD-05 R28).
+pub(super) fn scoped_command(host: &Host, args: &str) -> String {
+    let machine = host.machine();
+    if machine.scoped() {
+        format!(
+            "constellation {args} --root {}",
+            shell_quote(&machine.home().display().to_string())
+        )
+    } else {
+        format!("constellation {args}")
     }
 }
 

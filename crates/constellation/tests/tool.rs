@@ -1022,3 +1022,174 @@ fn uninstall_refuses_non_directory_managed_dirs_without_mutating_outside() {
         );
     }
 }
+
+#[cfg(unix)]
+fn extract_backtick_commands(message: &str) -> Vec<&str> {
+    let mut parts = message.split('`');
+    let _ = parts.next();
+    let mut commands = Vec::new();
+    while let (Some(command), Some(_)) = (parts.next(), parts.next()) {
+        commands.push(command);
+    }
+    commands
+}
+
+#[cfg(unix)]
+#[test]
+fn altered_tool_recovery_commands_target_the_selected_home() {
+    for mode in ["root_flag", "env_override"] {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        let other = fx.private_folder("other-home");
+        let selected = fx.private_folder("team's \"alt\" $(touch PWNED) home");
+        let sh_cwd = fx.elsewhere("sh-cwd/.keep").parent().unwrap().to_path_buf();
+
+        let run_other = fx
+            .cmd(&["tool", "install", "orbit", "--json"])
+            .env("CONSTELLATION_ROOT", &other)
+            .output_with_deadline()
+            .unwrap();
+        assert_eq!(
+            run_other.status.code(),
+            Some(0),
+            "{mode}: {}",
+            support::text(&run_other.stderr)
+        );
+        let other_link = std::fs::read_link(other.join("bin/orbit")).unwrap();
+        let other_tools = snapshot_dir(&other.join("tools/orbit"));
+
+        let install_selected = |args: &[&str]| {
+            let mut cmd = fx.cmd(args);
+            match mode {
+                "root_flag" => {
+                    cmd.arg("--root")
+                        .arg(&selected)
+                        .env("CONSTELLATION_ROOT", &other);
+                }
+                "env_override" => {
+                    cmd.env("CONSTELLATION_ROOT", &selected);
+                }
+                _ => unreachable!(),
+            }
+            cmd.output_with_deadline().unwrap()
+        };
+
+        let installed = install_selected(&["tool", "install", "orbit", "--json"]);
+        assert_eq!(
+            installed.status.code(),
+            Some(0),
+            "{mode}: {}",
+            support::text(&installed.stderr)
+        );
+
+        let version_dir = selected.join("tools/orbit/0.60.0");
+        let binary = version_dir.join("orbit");
+        support::write_executable(&binary, b"altered binary");
+
+        let refused = install_selected(&["tool", "install", "orbit", "--json"]);
+        assert_eq!(refused.status.code(), Some(1), "{mode}");
+        let err = json(&refused.stderr);
+        assert_eq!(err["code"], "tool_altered", "{mode}: {err}");
+        let message = err["error"].as_str().unwrap();
+        let commands = extract_backtick_commands(message);
+        assert_eq!(commands.len(), 2, "{mode}: {message}");
+        let uninstall_cmd = commands[0];
+        let install_cmd = commands[1];
+
+        let upgrade_refused = install_selected(&["tool", "upgrade", "orbit", "--json"]);
+        assert_eq!(upgrade_refused.status.code(), Some(1), "{mode}");
+        let upgrade_err = json(&upgrade_refused.stderr);
+        assert_eq!(upgrade_err["code"], "tool_altered", "{mode}: {upgrade_err}");
+        assert_eq!(upgrade_err["error"], err["error"], "{mode}");
+
+        assert!(
+            uninstall_cmd.starts_with("constellation tool uninstall orbit --confirm --root "),
+            "{mode}: uninstall command dropped selected home: {uninstall_cmd}"
+        );
+        assert!(
+            install_cmd.starts_with("constellation tool install orbit --root "),
+            "{mode}: install command dropped selected home: {install_cmd}"
+        );
+
+        let run_in_sh = |command: &str| {
+            let rewritten = format!(
+                "'{bin}'{rest}",
+                bin = support::BIN.replace('\'', "'\\''"),
+                rest = command
+                    .strip_prefix("constellation")
+                    .expect("command invokes constellation"),
+            );
+            fx.command("/bin/sh")
+                .current_dir(&sh_cwd)
+                .env("CONSTELLATION_ROOT", &other)
+                .arg("-c")
+                .arg(&rewritten)
+                .output_with_deadline()
+                .unwrap()
+        };
+
+        let uninstalled = run_in_sh(uninstall_cmd);
+        assert_eq!(
+            uninstalled.status.code(),
+            Some(0),
+            "{mode}: `{uninstall_cmd}` failed: {}",
+            support::text(&uninstalled.stderr)
+        );
+        assert!(
+            !sh_cwd.join("PWNED").exists(),
+            "{mode}: `{uninstall_cmd}` ran a substitution"
+        );
+        assert!(!present(&selected.join("bin/orbit")), "{mode}");
+        assert!(present(&version_dir), "{mode}");
+        assert_eq!(
+            std::fs::read_link(other.join("bin/orbit")).unwrap(),
+            other_link,
+            "{mode}: uninstall touched the other home"
+        );
+        assert_eq!(
+            snapshot_dir(&other.join("tools/orbit")),
+            other_tools,
+            "{mode}: uninstall mutated the other home"
+        );
+
+        let aside = selected.join("tools/orbit/retained-0.60.0");
+        std::fs::rename(&version_dir, &aside).unwrap();
+
+        let reinstalled = run_in_sh(install_cmd);
+        assert_eq!(
+            reinstalled.status.code(),
+            Some(0),
+            "{mode}: `{install_cmd}` failed: {}",
+            support::text(&reinstalled.stderr)
+        );
+        assert!(
+            !sh_cwd.join("PWNED").exists(),
+            "{mode}: `{install_cmd}` ran a substitution"
+        );
+        assert_eq!(
+            std::fs::read_link(selected.join("bin/orbit")).unwrap(),
+            binary,
+            "{mode}"
+        );
+        assert_eq!(
+            std::fs::read(aside.join("orbit")).unwrap(),
+            b"altered binary",
+            "{mode}"
+        );
+        let shown = install_selected(&["tool", "show", "orbit", "--json"]);
+        assert_eq!(shown.status.code(), Some(0), "{mode}");
+        let shown_json = json(&shown.stdout);
+        assert_eq!(shown_json["source"], "managed", "{mode}: {shown_json}");
+        assert_eq!(shown_json["verified"], "signature", "{mode}: {shown_json}");
+        assert_eq!(
+            std::fs::read_link(other.join("bin/orbit")).unwrap(),
+            other_link,
+            "{mode}: reinstall touched the other home"
+        );
+        assert_eq!(
+            snapshot_dir(&other.join("tools/orbit")),
+            other_tools,
+            "{mode}: reinstall mutated the other home"
+        );
+    }
+}
