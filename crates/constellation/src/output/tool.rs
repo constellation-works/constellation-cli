@@ -305,6 +305,8 @@ pub(crate) struct UninstallPayload {
     pub(crate) dry_run: bool,
     /// Whether there is a managed install to remove.
     pub(crate) installed: bool,
+    /// Unverified paths retained by the uninstall.
+    pub(crate) kept: Vec<String>,
     /// The tool's own data, which is never deleted.
     pub(crate) data_dir: Option<String>,
 }
@@ -336,6 +338,11 @@ impl From<&UninstallReport> for UninstallPayload {
             removed: report.removed && !report.dry_run,
             dry_run: report.dry_run,
             installed: report.removed,
+            kept: report
+                .kept
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
             data_dir: report
                 .data_dir
                 .as_ref()
@@ -504,10 +511,14 @@ pub(super) fn uninstall_text(uninstall: &UninstallPayload) -> String {
         (false, true) => "would remove",
         (false, false) => "not installed by this CLI",
     };
-    aligned(&[
+    let mut rows = vec![
         field("TOOL", uninstall.tool),
         field("VERSION", &or_dash(uninstall.version.as_deref())),
         field("RESULT", result),
         field("DATA", &or_dash(uninstall.data_dir.as_deref())),
-    ])
+    ];
+    for path in &uninstall.kept {
+        rows.push(field("KEPT", path));
+    }
+    aligned(&rows)
 }

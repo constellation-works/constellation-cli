@@ -316,6 +316,63 @@ fn upgrade_all_skips_external_tool_when_version_probe_fails_or_is_unparseable() 
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn uninstall_preserves_and_reports_unknown_entries() {
+    for as_json in [true, false] {
+        let fx = Fixture::new();
+        fx.publish_orbit("0.60.0");
+        fx.ok(&["tool", "install", "orbit"]);
+        let root = fx.root().join("tools/orbit");
+        let attempt = root.join(".incoming-abandoned");
+        std::fs::create_dir(&attempt).unwrap();
+        let note = attempt.join("unverified");
+        std::fs::write(&note, "mine").unwrap();
+        let link = root.join("0.58.0");
+        std::os::unix::fs::symlink(&attempt, &link).unwrap();
+        let plan = fx.ok(&["tool", "uninstall", "orbit", "--dry-run", "--json"]);
+        assert!(present(&fx.root().join("bin/orbit")));
+        assert!(present(&root.join("0.60.0/orbit")));
+        let mut args = vec!["tool", "uninstall", "orbit", "--confirm"];
+        if as_json {
+            args.push("--json");
+        }
+        let out = fx.ok(&args);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "mine");
+        assert_eq!(std::fs::read_link(&link).unwrap(), attempt);
+        assert!(!present(&root.join("0.60.0")));
+        assert!(!present(&fx.root().join("bin/orbit")));
+        let expected = serde_json::json!([attempt, link]);
+        assert_eq!(json(&plan.stdout)["kept"], expected);
+        if as_json {
+            assert_eq!(json(&out.stdout)["kept"], expected);
+        } else {
+            let text = support::text(&out.stdout);
+            assert!(text.contains("KEPT"));
+            for path in [&attempt, &link] {
+                assert!(text.contains(path.to_str().unwrap()), "{text}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_preserves_a_linked_tool_directory_without_following_it() {
+    let fx = Fixture::new();
+    fx.publish_orbit("0.60.0");
+    fx.ok(&["tool", "install", "orbit"]);
+    let root = fx.root().join("tools/orbit");
+    let outside = fx.home().join("moved");
+    std::fs::rename(&root, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &root).unwrap();
+    let out = fx.ok(&["tool", "uninstall", "orbit", "--confirm", "--json"]);
+    assert_eq!(json(&out.stdout)["kept"], serde_json::json!([root]));
+    assert_eq!(std::fs::read_link(root).unwrap(), outside);
+    assert!(present(&outside.join("0.60.0/orbit")));
+    assert!(!present(&fx.root().join("bin/orbit")));
+}
+
 #[test]
 fn uninstall_needs_confirm_and_removes_only_what_it_installed() {
     let fx = Fixture::new();

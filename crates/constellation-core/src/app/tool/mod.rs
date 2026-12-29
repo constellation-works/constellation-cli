@@ -351,6 +351,8 @@ impl UpgradeAction {
 pub struct UninstallReport {
     /// Which tool.
     pub tool: Tool,
+    /// Unverified paths left in place, including whole versions with uncertain contents.
+    pub kept: Vec<PathBuf>,
     /// The version removed, or that would be.
     pub version: Option<String>,
     /// Whether a managed install was (or, in a dry run, would be)
