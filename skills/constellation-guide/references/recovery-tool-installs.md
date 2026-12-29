@@ -15,11 +15,20 @@ After interrupted or failed cleanup, a later install uses a new directory
 and lists the old one under `kept`. Inspect retained paths with the user
 before moving or removing anything.
 
+For `tool uninstall`, preview with `--dry-run`. With the user's approval,
+`--confirm` removes the managed command and its completion scripts, checks
+each version against its full receipt and clears the registry row.
+
+Review `kept` paths with the user. Legacy receipts, altered or unreadable versions
+and abandoned attempts can leave files behind. If removal fails after
+unlinking, a confirmed retry uses the marker to resume and checks each
+version again. A partial version may remain for manual inspection.
+
 | Code | Meaning | Fix |
 |---|---|---|
 | `tool_not_manageable` (legacy: versions before #268 only) | The older CLI did not install the tool yet. No current recipe returns this code: all four tools — Orbit, Canon, Scribe and Formation — are manageable now | On a current CLI, follow the `tool_external` row when only an external install exists. On an older CLI, use the install command the error names, with the user's yes |
 | `tool_external` | Another channel installed the tool. All four tools are manageable now, so this is the refusal for an external-only install of any of them: `tool install` and a named `tool upgrade` refuse with this code, `tool upgrade --all` lists the owner's command and skips it, and `tool uninstall` refuses once no dependency blocks it | Use the owner's command the error names; the CLI leaves it alone. To move to a managed install, remove the external one with its owner's command, then run `constellation tool install <tool>`, with the user's yes |
-| `tool_altered` | A managed binary no longer matches its receipt, or the receipt is missing, unreadable or does not parse, so the install counts as altered | `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
+| `tool_altered` | A managed binary no longer matches its receipt, or the receipt is missing, unreadable or does not parse, so the install counts as altered | With the user's yes, run `constellation tool uninstall <tool> --confirm`. Inspect the retained version with the user and move it aside before reinstalling |
 | `tool_needed` | Another installed tool needs this one | Uninstall the dependent tool first, or keep this one |
 | `tool_not_installed` | `tool upgrade` named a tool that is not installed | `constellation tool install <tool>`, with the user's yes |
 | `confirm_required` | The command deletes files | Run the `--dry-run` form, show it, and add `--confirm` only with the user's yes |
@@ -32,4 +41,4 @@ before moving or removing anything.
 | `archive_refused` (Orbit's archive placement only) | An entry would leave its directory, has no usable relative name after normalization (including a directory named `.`), or is not a regular file or directory | The version directory stays unpublished and any active version stays active. Report the archive to the tool's maintainers |
 | `archive_too_large` (Orbit's archive placement only) | The archive unpacks to more than the limit | The version directory stays unpublished and any active version stays active. Report the archive to the tool's maintainers |
 | `path_occupied` (`tool install` or `tool upgrade`) | A path is occupied or its contents cannot be verified against the receipt | Inspect the named path. If it blocks the version destination, ask the user to move it aside before retrying. An abandoned attempt does not block a new attempt |
-| `receipt_invalid` | No current command reports this code. A `receipt.json` that does not parse makes the install altered, reported as `tool_altered` | Follow the `tool_altered` row: `constellation tool uninstall <tool> --confirm`, then `constellation tool install <tool>`, with the user's yes |
+| `receipt_invalid` | No current command reports this code. A `receipt.json` that does not parse makes the install altered, reported as `tool_altered` | Follow the `tool_altered` row |

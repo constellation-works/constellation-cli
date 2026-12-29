@@ -148,12 +148,20 @@ tools with their owner's command and skips them.
 depends on the target and can return `tool_needed`; when no dependent blocks it,
 a pure external install returns `tool_external` with the owner's command. A
 confirmed uninstall writes a version marker before removing the managed link.
-If link removal succeeds but removing the tool's tree fails, a confirmed retry
-uses that valid marker alone to finish removing the tree and row, even when
-the registry row is missing or still names another version, while leaving any
-replacement external link alone. A registry row by itself does not authorize
-deleting a surviving tree. If both the link and tree
-are already gone but the row remains, retrying uninstall removes the leftover
+It removes a version directory only when the complete receipt matches the
+binary and the entire payload. An older binary-only receipt, an extra file,
+a link or an unreadable entry leaves the whole version in place. Other files
+and abandoned attempts also stay. The CLI lists these paths under `KEPT`
+(`kept` in JSON and MCP). If it cannot list a directory or represent a name,
+it reports the parent directory. Use `--dry-run` to preview without changes.
+
+The managed command, completion scripts and registry row are removed even
+when files stay. Inspect retained files before moving them aside if they
+block a reinstall. If removal fails after unlinking, retry with `--confirm`.
+The version marker lets the CLI resume even with a stale or missing row.
+Every retry checks each remaining version again and leaves a replacement
+external link alone. Neither the marker nor a registry row proves ownership.
+If both the link and tree are already gone but the row remains, retrying uninstall removes the leftover
 completion scripts and row while preserving a replacement external link. If the
 final removal of the marker itself fails, a confirmed retry clears it. An
 install or upgrade that fetches a new version clears a leftover marker

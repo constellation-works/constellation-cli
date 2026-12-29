@@ -87,6 +87,32 @@ impl Session {
 }
 
 #[test]
+fn uninstall_preserves_legacy_payload_in_mcp() {
+    let fx = Fixture::new();
+    fx.publish_orbit("0.60.0");
+    fx.ok(&["tool", "install", "orbit"]);
+    let version = fx.root().join("tools/orbit/0.60.0");
+    let path = version.join("receipt.json");
+    let mut receipt: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    receipt.as_object_mut().unwrap().remove("files");
+    receipt.as_object_mut().unwrap().remove("tree");
+    let legacy = serde_json::to_vec(&receipt).unwrap();
+    std::fs::write(&path, &legacy).unwrap();
+    let mut session = Session::start(&fx);
+    for dry_run in [true, false] {
+        let reply = session.call(
+            "tool_uninstall",
+            &json!({"tool":"orbit","dry_run":dry_run,"confirm":!dry_run}),
+        );
+        let value = structured(&reply);
+        assert_eq!(std::fs::read(&path).unwrap(), legacy);
+        assert_eq!(value["removed"], !dry_run);
+        assert_eq!(value["kept"], json!([version]));
+    }
+    session.close();
+}
+
+#[test]
 fn kept_paths_in_tool_install_and_upgrade_replies() {
     let fx = Fixture::new();
     fx.ok(&["init"]);

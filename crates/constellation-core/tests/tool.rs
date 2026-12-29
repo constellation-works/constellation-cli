@@ -45,7 +45,7 @@ type Failure = Box<dyn Fn(&World)>;
 type FailingWorld = (World, Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicBool>);
 
 /// `FakeTree` wrapper that fails `remove_link` on `target`, `remove_tree`
-/// on `tree` or its private attempts and `remove_file` on `marker` while armed.
+/// on `tree` or its immediate children and `remove_file` on `marker` while armed.
 #[derive(Debug)]
 struct FailingLinkTree {
     inner: Arc<FakeTree>,
@@ -98,11 +98,9 @@ impl FileTree for FailingLinkTree {
     }
 
     fn remove_tree(&self, dir: &Path) -> Result<Change, cw_base::Error> {
-        let attempt = dir.parent() == Some(self.tree.as_path())
-            && dir
-                .file_name()
-                .is_some_and(|name| name.as_encoded_bytes().starts_with(b".incoming-"));
-        if self.fail_tree.load(Ordering::Relaxed) && (dir == self.tree || attempt) {
+        if self.fail_tree.load(Ordering::Relaxed)
+            && (dir == self.tree || dir.parent() == Some(self.tree.as_path()))
+        {
             return Err(failure(
                 cw_base::Kind::Io,
                 "io_error",
@@ -966,6 +964,134 @@ fn upgrade_all_without_confirm_only_plans() {
     assert_eq!(plan.items[0].action, UpgradeAction::WouldUpgrade);
     assert_eq!(plan.items[1].action, UpgradeAction::SkippedAbsent);
     assert_eq!(world.fakes.tree.describe(), tree);
+}
+
+#[test]
+fn uninstall_preserves_unverified_content_on_first_run_and_retry() {
+    for retry in [true, false] {
+        let (world, _, fail_tree, _) = world_with_failing_removals();
+        world.publish("0.60.0");
+        install(&world, None).unwrap();
+        let root = world.home.join("tools/orbit");
+        if retry {
+            fail_tree.store(true, Ordering::Relaxed);
+            assert_eq!(confirmed_uninstall(&world).unwrap_err().code(), "io_error");
+            fail_tree.store(false, Ordering::Relaxed);
+        }
+        let notes = root.join("0.60.0/notes");
+        let tree = &world.fakes.tree;
+        tree.put_file(&notes, b"mine", false);
+        let before = tree.walk(&root, &[]).unwrap();
+        let before_rows = world.rows();
+        let Outcome::Uninstalled(plan) = run(
+            &world,
+            Command::Uninstall {
+                tool: Tool::Orbit,
+                confirm: false,
+                dry_run: true,
+            },
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(plan.kept, [root.join("0.60.0")]);
+        assert_eq!(tree.walk(&root, &[]).unwrap(), before);
+        assert_eq!(world.rows(), before_rows);
+        let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+            panic!()
+        };
+        assert_eq!(report.kept, plan.kept);
+        assert_eq!(
+            tree.file(&notes).as_deref(),
+            Some(&b"mine"[..]),
+            "retry={retry}"
+        );
+        assert_eq!(tree.walk(&root, &[]).unwrap(), before);
+        assert_eq!(world.rows(), "[]");
+        assert_eq!(linked(&world), None);
+        assert_eq!(
+            tree.entry(&world.home.join("tools/.orbit.uninstalling"))
+                .unwrap(),
+            Entry::Missing
+        );
+    }
+}
+
+#[test]
+fn uninstall_keeps_each_uncertain_version_and_removes_verified_siblings() {
+    for change in [
+        "altered",
+        "oversized receipt",
+        "missing receipt",
+        "link",
+        "partial inventory",
+    ] {
+        let world = World::new();
+        for version in ["0.59.0", "0.60.0"] {
+            world.publish(version);
+            install(&world, Some(version)).unwrap();
+        }
+        let root = world.home.join("tools/orbit");
+        let version = root.join("0.60.0");
+        let receipt = version.join("receipt.json");
+        let tree = &world.fakes.tree;
+        match change {
+            "altered" => tree.put_file(&version.join("orbit"), b"changed", true),
+            "oversized receipt" => tree.put_file(&receipt, &vec![b'x'; 70_000], false),
+            "missing receipt" => {
+                tree.remove_file(&receipt).unwrap();
+            }
+            "link" => tree.put_link(&version.join("extra"), &world.user_home),
+            "partial inventory" => {
+                let mut value: serde_json::Value =
+                    serde_json::from_slice(&tree.file(&receipt).unwrap()).unwrap();
+                value.as_object_mut().unwrap().remove("tree");
+                tree.put_file(&receipt, &serde_json::to_vec(&value).unwrap(), false);
+            }
+            _ => unreachable!(),
+        }
+        let alias = root.join("v0.60.0");
+        tree.put_file(&alias.join("mine"), b"mine", false);
+        let before = tree.walk(&version, &[]).unwrap();
+        let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+            panic!()
+        };
+        assert_eq!(tree.walk(&version, &[]).unwrap(), before, "{change}");
+        assert_eq!(tree.entry(&root.join("0.59.0")).unwrap(), Entry::Missing);
+        assert_eq!(tree.file(&alias.join("mine")).unwrap(), b"mine");
+        assert_eq!(report.kept, [version, alias], "{change}");
+        assert_eq!(world.rows(), "[]");
+        assert_eq!(linked(&world), None);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_reports_the_parent_of_a_non_utf8_entry() {
+    use std::os::unix::ffi::OsStrExt;
+    let world = World::new();
+    world.publish("0.60.0");
+    install(&world, None).unwrap();
+    let root = world.home.join("tools/orbit");
+    let tree = &world.fakes.tree;
+    let note = root.join(std::ffi::OsStr::from_bytes(b"note-\xff"));
+    tree.put_file(&note, b"mine", false);
+    for dry_run in [true, false] {
+        let Outcome::Uninstalled(report) = run(
+            &world,
+            Command::Uninstall {
+                tool: Tool::Orbit,
+                confirm: !dry_run,
+                dry_run,
+            },
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(report.kept, std::slice::from_ref(&root));
+        assert_eq!(tree.file(&note).unwrap(), b"mine");
+    }
+    assert_eq!(tree.entry(&root.join("0.60.0")).unwrap(), Entry::Missing);
 }
 
 #[test]

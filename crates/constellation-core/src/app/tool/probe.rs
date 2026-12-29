@@ -122,12 +122,8 @@ pub(super) fn probe_in_with_dir(
     Ok(status)
 }
 
-/// The install `bin/<tool>` points at, checked against its receipt.
-fn managed_in(
-    host: &Host,
-    tool: Tool,
-    snapshot: &constellation_store::Snapshot,
-) -> Result<Option<Managed>, Error> {
+/// Read the managed link without running or following its target during removal.
+pub(super) fn managed_target(host: &Host, tool: Tool) -> Result<Option<(Version, PathBuf)>, Error> {
     let machine = host.machine();
     let link = machine.bin_dir().join(tool.name());
     let Entry::Link { target } = host.tree().entry(&link)? else {
@@ -145,6 +141,21 @@ fn managed_in(
         .and_then(|name| name.to_str())
         .and_then(|name| name.parse::<Version>().ok());
     let Some(version) = version else {
+        return Ok(None);
+    };
+    Ok(Some((version, target)))
+}
+
+/// The install `bin/<tool>` points at, checked against its receipt.
+fn managed_in(
+    host: &Host,
+    tool: Tool,
+    snapshot: &constellation_store::Snapshot,
+) -> Result<Option<Managed>, Error> {
+    let Some((version, target)) = managed_target(host, tool)? else {
+        return Ok(None);
+    };
+    let Some(version_dir) = target.parent() else {
         return Ok(None);
     };
     let row = snapshot.tool_installs().get(tool)?;
@@ -307,7 +318,7 @@ pub(super) fn first_external(status: &ToolStatus) -> Option<(&External, Owner)> 
 }
 
 /// The variable that names `tool`'s own home directory, with its default.
-fn data_dir_var(tool: Tool) -> &'static cw_app::EnvVar {
+pub(super) fn data_dir_var(tool: Tool) -> &'static cw_app::EnvVar {
     match tool {
         Tool::Orbit => &ORBIT_ROOT,
         Tool::Canon => &CANON_ROOT,
