@@ -221,8 +221,8 @@ function cachedInstall(t) {
   const binary = path.join(dir, 'constellation');
   fs.writeFileSync(binary, released);
   fs.chmodSync(binary, 0o755);
-  const invoke = async (cacheHome = cache) => {
-    const env = childEnv(t, { XDG_CACHE_HOME: cacheHome, RAN: marker });
+  const invoke = async (cacheHome = cache, extraEnv = {}) => {
+    const env = childEnv(t, { XDG_CACHE_HOME: cacheHome, RAN: marker, ...extraEnv });
     try {
       const out = await promisify(execFile)(process.execPath, [path.join(pkg, 'bin/constellation.js')], { env, timeout: 15000 });
       return { code: 0, ...out };
@@ -230,8 +230,8 @@ function cachedInstall(t) {
       return { code: err.code, stdout: err.stdout, stderr: err.stderr };
     }
   };
-  const refused = async (message, cacheHome) => {
-    const out = await invoke(cacheHome);
+  const refused = async (message, cacheHome, extraEnv = {}) => {
+    const out = await invoke(cacheHome, extraEnv);
     assert.equal(out.code, 1, out.stderr);
     assert.match(out.stderr, message);
     assert.match(out.stderr, /set CONSTELLATION_BINARY/);
@@ -309,6 +309,111 @@ test('the wrapper checks resolved ancestors even through a cache root link', asy
   }
   fs.chmodSync(parent, 0o1777);
   assert.equal((await invoke()).stdout, 'released\n');
+});
+
+function foreignSymlinkHook(root, links) {
+  const hook = path.join(root, 'foreign-symlink.cjs');
+  const expanded = links.flatMap((link) => [
+    link,
+    path.join(fs.realpathSync.native(path.dirname(link)), path.basename(link)),
+  ]);
+  fs.writeFileSync(
+    hook,
+    `
+const fs = require('node:fs');
+const originalLstatSync = fs.lstatSync.bind(fs);
+const foreign = new Set(${JSON.stringify([...new Set(expanded)])});
+const foreignUid = (process.geteuid ? process.geteuid() : 1000) + 1;
+fs.lstatSync = (file, ...args) => {
+  const stats = originalLstatSync(file, ...args);
+  if (!foreign.has(String(file))) return stats;
+  return new Proxy(stats, {
+    get(target, prop, receiver) {
+      if (prop === 'uid') return foreignUid;
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+};
+`
+  );
+  return hook;
+}
+
+test('the wrapper checks symlink parent directories and multi-hop chains before launch', async (t) => {
+  // Unsafe parent directory holding the cache-root symlink itself.
+  {
+    const { root, cache, invoke, refused } = cachedInstall(t);
+    const unsafeParent = path.join(root, 'unsafe-parent');
+    const link = path.join(unsafeParent, 'cache-link');
+    fs.mkdirSync(unsafeParent);
+    fs.symlinkSync(cache, link);
+    for (const mode of [0o770, 0o777]) {
+      fs.chmodSync(unsafeParent, mode);
+      await refused(/unsafe-parent is writable by .* without the sticky bit/, link);
+    }
+    fs.chmodSync(unsafeParent, 0o1777);
+    assert.equal((await invoke(link)).stdout, 'released\n');
+  }
+
+  // Multi-hop symlink chains (absolute and relative) traversing an unsafe intermediate directory.
+  for (const relative of [false, true]) {
+    const { root, cache, invoke, refused } = cachedInstall(t);
+    const start = path.join(root, 'start');
+    const middle = path.join(root, 'middle');
+    fs.mkdirSync(start, { mode: 0o700 });
+    fs.mkdirSync(middle);
+    const hop2 = path.join(middle, 'hop2');
+    const hop1 = path.join(start, 'hop1');
+    fs.symlinkSync(relative ? '../cache' : cache, hop2);
+    fs.symlinkSync(relative ? '../middle/hop2' : hop2, hop1);
+    for (const mode of [0o770, 0o777]) {
+      fs.chmodSync(middle, mode);
+      await refused(/middle is writable by .* without the sticky bit/, hop1);
+    }
+    fs.chmodSync(middle, 0o1777);
+    assert.equal((await invoke(hop1)).stdout, 'released\n');
+  }
+
+  // Symlink loops and dangling chains are refused before launch.
+  {
+    const { root, refused } = cachedInstall(t);
+    const loopA = path.join(root, 'loop-a');
+    const loopB = path.join(root, 'loop-b');
+    const selfLoop = path.join(root, 'self-loop');
+    fs.symlinkSync(loopB, loopA);
+    fs.symlinkSync(loopA, loopB);
+    fs.symlinkSync(selfLoop, selfLoop);
+    await refused(/traverses too many symbolic links/, loopA);
+    await refused(/traverses too many symbolic links/, selfLoop);
+
+    const missing = path.join(root, 'missing');
+    const dangling = path.join(root, 'dangling');
+    const danglingHop = path.join(root, 'dangling-hop');
+    fs.symlinkSync(missing, dangling);
+    fs.symlinkSync(dangling, danglingHop);
+    await refused(/is a dangling symbolic link/, dangling);
+    await refused(/is a dangling symbolic link/, danglingHop);
+  }
+});
+
+test('the wrapper refuses foreign-owned symlinks inside a sticky parent before launch', async (t) => {
+  const { root, cache, invoke, refused } = cachedInstall(t);
+  const sticky = path.join(root, 'sticky');
+  const start = path.join(root, 'start');
+  fs.mkdirSync(sticky, { mode: 0o1777 });
+  fs.chmodSync(sticky, 0o1777);
+  fs.mkdirSync(start, { mode: 0o700 });
+  const foreignLink = path.join(sticky, 'foreign-link');
+  const hop1 = path.join(start, 'hop1');
+  fs.symlinkSync(cache, foreignLink);
+  fs.symlinkSync(foreignLink, hop1);
+  const hook = foreignSymlinkHook(root, [foreignLink]);
+  const env = { NODE_OPTIONS: `--require=${hook}` };
+
+  await refused(/foreign-link is owned by another user/, foreignLink, env);
+  await refused(/foreign-link is owned by another user/, hop1, env);
+  assert.equal((await invoke(hop1)).stdout, 'released\n');
 });
 
 // --- cancellation and descendant supervision -------------------------------
