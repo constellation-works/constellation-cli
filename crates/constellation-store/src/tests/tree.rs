@@ -1937,3 +1937,99 @@ fn directory_flushes_under_restrictive_umask_child() {
         "expected every flushed dir to already have mode 0700 under umask 0400: {events:?}"
     );
 }
+
+#[test]
+fn swap_link_flushes_parent_directory_after_rename_and_reports_sync_failure() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let bin_dir = temp.path().join("managed/bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let link = bin_dir.join("orbit");
+    let staging = bin_dir.join("orbit.swap");
+
+    let assert_rename_then_sync = |events: &[tree::FlushEvent], label: &str| {
+        let rename_idx = events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event,
+                    tree::FlushEvent::Rename { from, to } if from == &staging && to == &link
+                )
+            })
+            .unwrap_or_else(|| panic!("{label}: expected rename event for swap_link: {events:?}"));
+        let parent_flushed_after = events[rename_idx + 1..].iter().any(|event| {
+            matches!(
+                event,
+                tree::FlushEvent::DirSync { path, .. } if path == &bin_dir
+            )
+        });
+        assert!(
+            parent_flushed_after,
+            "{label}: bin dir {} must be flushed after rename: {events:?}",
+            bin_dir.display()
+        );
+    };
+
+    // Creating a link inside an existing bin/ flushes bin/ after the rename.
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::swap_link(&link, Path::new("one")).unwrap(),
+        Change::Created
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    assert_rename_then_sync(&events, "create");
+
+    // Replacing an existing link inside bin/ flushes bin/ after the rename.
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::swap_link(&link, Path::new("two")).unwrap(),
+        Change::Replaced
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    assert_rename_then_sync(&events, "replace");
+
+    // Repeating with the same target still flushes bin/ so a retry after an
+    // earlier failed post-rename flush makes the entry durable.
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::swap_link(&link, Path::new("two")).unwrap(),
+        Change::Unchanged
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    assert!(
+        events.iter().any(|event| {
+            matches!(event, tree::FlushEvent::DirSync { path, .. } if path == &bin_dir)
+        }),
+        "unchanged: bin dir {} must be flushed: {events:?}",
+        bin_dir.display()
+    );
+
+    // An injected parent_dir_sync failure returns io_error after the rename
+    // and keeps failing on unchanged-target retries until cleared.
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("parent_dir_sync")));
+    let err = tree::swap_link(&link, Path::new("three")).unwrap_err();
+    assert_eq!(err.code(), "io_error", "replace parent_dir_sync");
+    assert_eq!(
+        tree::entry(&link).unwrap(),
+        Entry::Link {
+            target: PathBuf::from("three")
+        }
+    );
+    let retry_err = tree::swap_link(&link, Path::new("three")).unwrap_err();
+    assert_eq!(retry_err.code(), "io_error", "retry parent_dir_sync");
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::swap_link(&link, Path::new("three")).unwrap(),
+        Change::Unchanged
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    assert!(
+        events.iter().any(|event| {
+            matches!(event, tree::FlushEvent::DirSync { path, .. } if path == &bin_dir)
+        }),
+        "retry after failure: bin dir {} must be flushed: {events:?}",
+        bin_dir.display()
+    );
+}

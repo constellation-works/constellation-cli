@@ -248,14 +248,21 @@ pub fn link(link: &Path, target: &Path) -> std::result::Result<Change, cw_base::
 }
 
 /// Point the link at `link` to `target` by renaming a new link over it, so
-/// a reader sees the old target or the new one, never neither.
+/// a reader sees the old target or the new one, never neither. Flush `link`'s
+/// parent directory before returning so the link entry survives a crash
+/// (STD-03 R5), including when `link` already points to `target` after an
+/// earlier failed flush. If the post-rename parent flush fails, `link`
+/// already names `target` and the call returns `io_error`.
 ///
 /// # Errors
 ///
 /// `path_occupied` when a file or directory is at `link`; `io_error`.
 pub fn swap_link(link: &Path, target: &Path) -> std::result::Result<Change, cw_base::Error> {
     let change = match inspect(link)? {
-        Entry::Link { target: held } if held == target => return Ok(Change::Unchanged),
+        Entry::Link { target: held } if held == target => {
+            sync_parent_dir(link)?;
+            return Ok(Change::Unchanged);
+        }
         Entry::Link { .. } => Change::Replaced,
         Entry::Missing => Change::Created,
         found @ (Entry::File { .. } | Entry::Dir | Entry::Other) => {
@@ -267,7 +274,10 @@ pub fn swap_link(link: &Path, target: &Path) -> std::result::Result<Change, cw_b
         fs::remove_file(&fresh).map_err(|source| io_error("remove", &fresh, source))?;
     }
     make_link(&fresh, target)?;
+    #[cfg(test)]
+    record_rename(&fresh, link);
     fs::rename(&fresh, link).map_err(|source| io_error("rename", link, source))?;
+    sync_parent_dir(link)?;
     Ok(change)
 }
 
