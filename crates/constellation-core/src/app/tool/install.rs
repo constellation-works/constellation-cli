@@ -52,7 +52,7 @@ pub(super) fn install(
     let target = manageable(host, &recipe)?;
     super::ensure_managed_dirs(host)?;
     let status = probe::probe(host, tool)?;
-    refuse_unowned(&recipe, &status)?;
+    refuse_unowned(host, &recipe, &status)?;
     let version = match version {
         Some(version) => version,
         None => latest(host, &recipe)?,
@@ -76,12 +76,21 @@ pub(super) fn manageable(host: &Host, recipe: &Recipe) -> Result<&'static str, E
 
 /// Refuse when the tool is an altered managed install, or only an external
 /// one: the CLI never replaces a binary it did not install.
-pub(super) fn refuse_unowned(recipe: &Recipe, status: &ToolStatus) -> Result<(), Error> {
+pub(super) fn refuse_unowned(
+    host: &Host,
+    recipe: &Recipe,
+    status: &ToolStatus,
+) -> Result<(), Error> {
     if let Some(managed) = &status.managed {
         if managed.altered {
             return Err(Error::Altered {
                 tool: recipe.tool,
                 path: managed.path.clone(),
+                uninstall: super::scoped_command(
+                    host,
+                    &format!("tool uninstall {} --confirm", recipe.tool),
+                ),
+                install: super::scoped_command(host, &format!("tool install {}", recipe.tool)),
             });
         }
         return Ok(());
