@@ -404,8 +404,8 @@ pub enum Error {
     },
     /// The managed binary no longer matches its receipt.
     #[error(
-        "{tool} at {} no longer matches its receipt; uninstall it, then install it again",
-        path.display()
+        "{tool} at {} no longer matches its receipt; after approval, run `constellation tool uninstall {tool} --confirm`, inspect and move the retained version directory aside, then run `constellation tool install {tool}`",
+        path.display(),
     )]
     Altered {
         /// Which tool.

@@ -1018,6 +1018,50 @@ fn uninstall_preserves_unverified_content_on_first_run_and_retry() {
 }
 
 #[test]
+fn altered_install_error_explains_recovery_and_reinstall_succeeds_after_moving_version() {
+    let world = World::new();
+    world.publish("0.60.0");
+    install(&world, Some("0.60.0")).unwrap();
+
+    let version = world.home.join("tools/orbit/0.60.0");
+    world
+        .fakes
+        .tree
+        .put_file(&version.join("orbit"), b"altered binary", true);
+    let error = install(&world, Some("0.60.0")).unwrap_err();
+    assert_eq!(error.code(), "tool_altered");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "orbit at {} no longer matches its receipt; after approval, run `constellation tool uninstall orbit --confirm`, inspect and move the retained version directory aside, then run `constellation tool install orbit`",
+            version.join("orbit").display()
+        )
+    );
+
+    let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+        panic!()
+    };
+    assert_eq!(report.kept.as_slice(), std::slice::from_ref(&version));
+
+    let aside = world.home.join("tools/orbit/retained-0.60.0");
+    assert_eq!(
+        world.fakes.tree.publish_dir(&version, &aside).unwrap(),
+        Change::Created
+    );
+    assert_eq!(world.fakes.tree.entry(&version).unwrap(), Entry::Missing);
+    assert_eq!(world.fakes.tree.entry(&aside).unwrap(), Entry::Dir);
+
+    let Outcome::Installed(report) = install(&world, Some("0.60.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(report.path, version.join("orbit"));
+    assert_eq!(
+        linked(&world),
+        Some(format!("link {}", version.join("orbit").display()))
+    );
+}
+
+#[test]
 fn uninstall_keeps_each_uncertain_version_and_removes_verified_siblings() {
     for change in [
         "altered",
