@@ -484,7 +484,7 @@ pub enum Error {
     },
     /// The managed binary no longer matches its receipt.
     #[error(
-        "{tool} at {} no longer matches its receipt; after approval, run `{uninstall}`, inspect the retained version directory, then run `{install}`; move that directory aside first only if the reinstall selects its version, because an install to another version directory leaves it in place",
+        "{tool} at {} no longer matches its receipt; after approval, run `{uninstall}`, inspect the retained version directory, then run `{install}`; if another installation remains on PATH after unlink, reinstall refuses with tool_external before resolving the version or checking that directory, so follow the tool_external remedy first; when no external installation remains, move the retained directory aside first only if the reinstall selects its version, because an install to another version directory leaves it in place",
         path.display(),
     )]
     Altered {
