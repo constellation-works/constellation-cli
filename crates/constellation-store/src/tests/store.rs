@@ -227,3 +227,77 @@ fn hot_rollback_journal_with_sidecars_reports_sqlite_error_on_strict_read() {
         journal_bytes
     );
 }
+
+/// Copy a store after a clean committed transaction in SQLite `PERSIST` mode,
+/// which leaves a non-empty zero-header `registry.db-journal` residue.
+fn setup_clean_persist_journal(dir: &Path) -> (Store, Vec<u8>) {
+    use cw_sqlite::rusqlite::Connection;
+
+    let setup = private_tempdir();
+    let setup_store = Store::open(setup.path());
+    setup_store.write(|_| Ok(())).unwrap();
+    let conn = Connection::open(setup_store.path()).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode = PERSIST", [], |row| row.get(0))
+        .unwrap();
+    assert!(mode.eq_ignore_ascii_case("persist"), "got {mode}");
+    conn.execute_batch(
+        "CREATE TABLE persist_probe (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+         INSERT INTO persist_probe (id, body) VALUES (1, 'clean');",
+    )
+    .unwrap();
+    drop(conn);
+
+    let journal_src = setup.path().join("registry.db-journal");
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+    let db_bytes = cw_fs::read(&setup_store.path(), cap).unwrap();
+    let journal_bytes = cw_fs::read(&journal_src, cap).unwrap();
+    assert!(
+        journal_bytes.len() >= 28 && journal_bytes[..28].iter().all(|&byte| byte == 0),
+        "expected SQLite PERSIST mode to leave a zero-header journal, got len={}",
+        journal_bytes.len()
+    );
+
+    cw_fs::create_new(&dir.join("registry.db"), &db_bytes).unwrap();
+    cw_fs::create_new(&dir.join("registry.db-journal"), &journal_bytes).unwrap();
+    (Store::open(dir), journal_bytes)
+}
+
+#[test]
+fn clean_persist_journal_restores_wal_without_hot_journal_recovery() {
+    let dir = private_tempdir();
+    let (store, journal_bytes) = setup_clean_persist_journal(dir.path());
+    let journal_path = dir.path().join("registry.db-journal");
+    let wal_path = dir.path().join("registry.db-wal");
+    let shm_path = dir.path().join("registry.db-shm");
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+
+    // Strict read refuses for missing WAL sidecars and leaves the clean journal untouched.
+    let strict_err = store.read().unwrap_err();
+    assert_eq!(
+        strict_err.code(),
+        "store_wal_unavailable",
+        "got {strict_err:?}"
+    );
+    assert_eq!(strict_err.kind(), cw_base::Kind::Refused);
+    assert_eq!(cw_fs::read(&journal_path, cap).unwrap(), journal_bytes);
+    assert!(!cw_fs::inspect_file(&wal_path).unwrap());
+    assert!(!cw_fs::inspect_file(&shm_path).unwrap());
+
+    // Unlike a hot journal, read_before_write succeeds directly on clean PERSIST residue.
+    let before = store.read_before_write().unwrap();
+    assert_eq!(before.format(), Some(crate::current_format()));
+    drop(before);
+
+    // Following read_before_write with Store::write restores WAL mode and both sidecars.
+    store.write(|_| Ok(())).unwrap();
+    assert!(cw_fs::inspect_file(&wal_path).unwrap());
+    assert!(cw_fs::inspect_file(&shm_path).unwrap());
+    assert!(
+        !cw_fs::inspect_file(&journal_path).unwrap(),
+        "switching back to WAL should remove clean PERSIST journal residue"
+    );
+
+    let snapshot = store.read().unwrap();
+    assert_eq!(snapshot.format(), Some(crate::current_format()));
+}
