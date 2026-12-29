@@ -47,6 +47,6 @@ From the shell:
 1. Finish or recover the journal with the tool that left it, or trigger SQLite rollback recovery with a read query on a read-write connection (a bare open and close leaves the journal intact):
    - `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`
    - `python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA user_version").fetchone(); c.close()' "<home>/registry.db"`
-   - Both queries replay the journal, keep `DELETE` mode, and leave both sidecars absent; even `PRAGMA journal_mode = WAL` removes them on close.
+   - Both queries replay the journal and keep `DELETE` mode. Missing WAL sidecars stay absent, and pre-existing sidecars remain untouched; these queries do not create or persist WAL sidecars.
 2. Run a writing command with the same `--root` to restore WAL mode and both sidecars, such as `constellation --root "<home>" init` (or `constellation init` for the default home).
 3. Retry the strict read (e.g. `constellation --root "<home>" status --json`).

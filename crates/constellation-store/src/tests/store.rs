@@ -228,6 +228,46 @@ fn hot_rollback_journal_with_sidecars_reports_sqlite_error_on_strict_read() {
     );
 }
 
+#[test]
+fn hot_rollback_journal_user_version_recovery_preserves_existing_sidecars_until_store_write() {
+    use cw_sqlite::rusqlite::Connection;
+
+    let dir = private_tempdir();
+    let (store, _) = setup_hot_rollback_journal(dir.path());
+    let journal_path = dir.path().join("registry.db-journal");
+    let wal_path = dir.path().join("registry.db-wal");
+    let shm_path = dir.path().join("registry.db-shm");
+    cw_fs::create_new(&wal_path, b"").unwrap();
+    cw_fs::create_new(&shm_path, b"").unwrap();
+
+    let conn = Connection::open(store.path()).unwrap();
+    let _: i64 = conn
+        .query_row("PRAGMA user_version;", [], |row| row.get(0))
+        .unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+        .unwrap();
+    assert!(mode.eq_ignore_ascii_case("delete"), "got {mode}");
+    let rollback_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM rollback_probe", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rollback_rows, 0, "the hot journal should be replayed");
+    drop(conn);
+
+    assert!(!cw_fs::inspect_file(&journal_path).unwrap());
+    assert!(cw_fs::inspect_file(&wal_path).unwrap());
+    assert!(cw_fs::inspect_file(&shm_path).unwrap());
+
+    store.write(|_| Ok(())).unwrap();
+    let conn = Connection::open(store.path()).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+        .unwrap();
+    assert!(mode.eq_ignore_ascii_case("wal"), "got {mode}");
+    assert!(cw_fs::inspect_file(&wal_path).unwrap());
+    assert!(cw_fs::inspect_file(&shm_path).unwrap());
+}
+
 /// Copy a store after a clean committed transaction in SQLite `PERSIST` mode,
 /// which leaves a non-empty zero-header `registry.db-journal` residue.
 fn setup_clean_persist_journal(dir: &Path) -> (Store, Vec<u8>) {
