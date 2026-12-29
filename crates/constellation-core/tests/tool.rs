@@ -1068,7 +1068,7 @@ fn altered_install_error_explains_recovery_and_reinstall_succeeds_after_moving_v
     assert_eq!(
         error.to_string(),
         format!(
-            "orbit at {} no longer matches its receipt; after approval, run `constellation tool uninstall orbit --confirm`, inspect the retained version directory, then run `constellation tool install orbit`; move that directory aside first only if the reinstall selects its version, because an install to another version directory leaves it in place",
+            "orbit at {} no longer matches its receipt; after approval, run `constellation tool uninstall orbit --confirm`, inspect the retained version directory, then run `constellation tool install orbit`; if another installation remains on PATH after unlink, reinstall refuses with tool_external before resolving the version or checking that directory, so follow the tool_external remedy first; when no external installation remains, move the retained directory aside first only if the reinstall selects its version, because an install to another version directory leaves it in place",
             version.join("orbit").display()
         )
     );
@@ -1128,6 +1128,55 @@ fn a_retained_altered_version_blocks_only_a_reinstall_of_that_version() {
     let binary = world.home.join("tools/orbit/0.61.0/orbit");
     assert_eq!(linked(&world), Some(format!("link {}", binary.display())));
     assert_eq!(tree.walk(&retained, &[]).unwrap(), before);
+}
+
+#[test]
+fn a_retained_altered_version_refuses_with_tool_external_while_an_external_install_remains() {
+    let world = World::new();
+    world.publish("0.60.0");
+    world.publish("0.61.0");
+    install(&world, Some("0.60.0")).unwrap();
+    let npm = world
+        .user_home
+        .join(".npm-global/lib/node_modules/@orbit-tools/cli/bin/orbit");
+    let link = world.path_dir.join("orbit");
+    world.put_program(&npm, Some(&link), "orbit 0.58.0");
+    let retained = world.home.join("tools/orbit/0.60.0");
+    let tree = &world.fakes.tree;
+    tree.put_file(&retained.join("orbit"), b"altered binary", true);
+
+    let Outcome::Uninstalled(removed) = confirmed_uninstall(&world).unwrap() else {
+        panic!()
+    };
+    assert_eq!(removed.kept.as_slice(), std::slice::from_ref(&retained));
+    assert_eq!(linked(&world), None);
+
+    let retained_before = tree.walk(&retained, &[]).unwrap();
+    let external_before = tree.file(&npm).unwrap();
+    let link_before = tree.entry(&link).unwrap();
+    let downloads = world.downloads();
+
+    for version in ["0.60.0", "0.61.0"] {
+        let error = install(&world, Some(version)).unwrap_err();
+        assert_eq!(error.code(), "tool_external", "{version}: {error}");
+        assert!(
+            error.to_string().contains("npm"),
+            "{version}: expected external owner in error: {error}"
+        );
+        assert_eq!(
+            tree.walk(&retained, &[]).unwrap(),
+            retained_before,
+            "{version}"
+        );
+        assert_eq!(
+            tree.file(&npm).as_deref(),
+            Some(external_before.as_slice()),
+            "{version}"
+        );
+        assert_eq!(tree.entry(&link).unwrap(), link_before, "{version}");
+        assert_eq!(linked(&world), None, "{version}");
+    }
+    assert_eq!(world.downloads(), downloads);
 }
 
 #[test]
