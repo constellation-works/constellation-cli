@@ -136,12 +136,15 @@ pub fn entry(path: &Path) -> std::result::Result<Entry, cw_base::Error> {
 
 /// Make the directory `path` and any missing parent, owner-only. An
 /// existing directory is left as it is. Before success, ancestor directories
-/// are flushed so entries left by an earlier failed creation are durable.
+/// within the same filesystem are flushed so entries left by an earlier failed
+/// creation are durable, stopping at a mount boundary or a traverse-only host
+/// ancestor that cannot be opened read-only for `fsync`.
 ///
 /// # Errors
 ///
 /// `path_occupied` when something that is not a directory is there;
-/// `io_error` when it cannot be made.
+/// `io_error` when it cannot be made or a required creation parent or owned
+/// writable ancestor cannot be flushed.
 pub fn ensure_dir(path: &Path) -> std::result::Result<Change, cw_base::Error> {
     let change = match inspect(path)? {
         Entry::Dir => Change::Unchanged,
@@ -154,10 +157,23 @@ pub fn ensure_dir(path: &Path) -> std::result::Result<Change, cw_base::Error> {
         }
     };
     let resolved = fs::canonicalize(path).map_err(|source| io_error("resolve", path, source))?;
+    let target_dev = fs::symlink_metadata(&resolved)
+        .map_err(|source| io_error("inspect", &resolved, source))?
+        .dev();
     for ancestor in resolved.ancestors().skip(1) {
         #[cfg(test)]
         injected_failure("ancestor_dir_sync", "sync", ancestor)?;
-        sync_dir(ancestor)?;
+        if let Ok(meta) = fs::symlink_metadata(ancestor)
+            && meta.file_type().is_dir()
+            && meta.dev() != target_dev
+        {
+            break;
+        }
+        match open_dir_for_sync(ancestor) {
+            Ok(dir) => sync_dir_handle(&dir, ancestor)?,
+            Err(err) if is_traverse_only_ancestor(ancestor, &err) => break,
+            Err(err) => return Err(err.into()),
+        }
     }
     Ok(change)
 }
@@ -547,6 +563,32 @@ fn open_dir_for_sync(path: &Path) -> Result<fs::File> {
     options
         .open(path)
         .map_err(|source| io_error("open", path, source))
+}
+
+/// Whether opening `ancestor` for `fsync` failed only because it is a
+/// traverse-only or foreign-owned unreadable host ancestor rather than a
+/// writable directory owned by this user.
+fn is_traverse_only_ancestor(ancestor: &Path, err: &Error) -> bool {
+    let Error::Io {
+        action: "open",
+        source,
+        ..
+    } = err
+    else {
+        return false;
+    };
+    if source.kind() != io::ErrorKind::PermissionDenied {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(ancestor) else {
+        return false;
+    };
+    if !meta.file_type().is_dir() {
+        return false;
+    }
+    let mode = meta.permissions().mode() & 0o777;
+    let traverse_only = mode & 0o400 == 0 && mode & 0o200 == 0 && mode & 0o100 != 0;
+    meta.uid() != current_euid() || traverse_only
 }
 
 /// Flush the open directory descriptor `dir`, at `path`, so its entries and
