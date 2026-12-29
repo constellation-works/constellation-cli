@@ -368,14 +368,43 @@ pub(crate) fn inspect(path: &Path) -> Result<Entry> {
     })
 }
 
-/// Make `path` and its missing parents, each owner-only.
+/// Make `path` and its missing parents, each owner-only whatever the umask.
 pub(crate) fn make_private_dir(path: &Path) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt as _;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-        .map_err(|source| io_error("create", path, source))
+    let mut missing = Vec::new();
+    let mut current = path;
+    while !current.as_os_str().is_empty() && matches!(inspect(current)?, Entry::Missing) {
+        missing.push(current);
+        let Some(parent) = current.parent() else {
+            break;
+        };
+        current = parent;
+    }
+    if missing.is_empty() {
+        return fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .map_err(|source| io_error("create", path, source));
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.mode(0o700);
+    for dir in missing.into_iter().rev() {
+        match builder.create(dir) {
+            Ok(()) => {
+                // The process umask may have cleared bits the mode asked for.
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                    .map_err(|source| io_error("set the permissions of", dir, source))?;
+            }
+            Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+                if !dir.is_dir() {
+                    return Err(io_error("create", dir, source));
+                }
+            }
+            Err(source) => return Err(io_error("create", dir, source)),
+        }
+    }
+    Ok(())
 }
 
 /// The SHA-256 of the file at `path`, read in pieces.

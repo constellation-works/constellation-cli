@@ -1081,3 +1081,119 @@ fn temporary_record_inspection_errors_are_reported_and_preserved() {
         );
     }
 }
+
+#[test]
+fn unpack_and_materialize_keep_owner_only_modes_under_restrictive_umask() {
+    let temp = temp();
+    let root = temp.path();
+    let output = temp
+        .command("sh")
+        .args(["-c", "umask 0400 && exec \"$@\"", "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::tree::unpack_and_materialize_owner_only_under_restrictive_umask_child",
+        ])
+        .env("CONSTELLATION_UMASK_TEST_DIR", root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child failed ({}):\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let unpacked = root.join("unpack-parent/nested/1.0.0");
+    for dir in [
+        root.join("unpack-parent"),
+        root.join("unpack-parent/nested"),
+        unpacked.clone(),
+        unpacked.join("sub"),
+        unpacked.join("sub/inner"),
+        unpacked.join("bin"),
+    ] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "unpack dir {}: got {mode:04o}", dir.display());
+    }
+    let exec_mode = fs::metadata(unpacked.join("bin/run"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(exec_mode, 0o700, "unpack executable: got {exec_mode:04o}");
+    let plain_mode = fs::metadata(unpacked.join("sub/inner/plain.txt"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(plain_mode, 0o600, "unpack file: got {plain_mode:04o}");
+
+    let materialized = root.join("mat-parent/nested/tree");
+    for dir in [
+        root.join("mat-parent"),
+        root.join("mat-parent/nested"),
+        materialized.clone(),
+        materialized.join("sub"),
+        materialized.join("bin"),
+    ] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode,
+            0o700,
+            "materialize dir {}: got {mode:04o}",
+            dir.display()
+        );
+    }
+    let mat_exec_mode = fs::metadata(materialized.join("bin/run"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        mat_exec_mode, 0o700,
+        "materialize executable: got {mat_exec_mode:04o}"
+    );
+    let mat_plain_mode = fs::metadata(materialized.join("sub/plain.txt"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        mat_plain_mode, 0o600,
+        "materialize file: got {mat_plain_mode:04o}"
+    );
+}
+
+#[test]
+fn unpack_and_materialize_owner_only_under_restrictive_umask_child() {
+    let Some(root) = std::env::var_os("CONSTELLATION_UMASK_TEST_DIR") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let bytes = archive(&[
+        ("bin/run", b"#!/bin/sh\n", 0o755),
+        ("sub/inner/plain.txt", b"plain\n", 0o644),
+    ]);
+    let unpacked = root.join("unpack-parent/nested/1.0.0");
+    assert_eq!(tree::unpack(&bytes, &unpacked).unwrap(), Change::Created);
+
+    let files = [
+        tree::TreeFile {
+            path: String::from("bin/run"),
+            bytes: b"#!/bin/sh\n".to_vec(),
+            executable: true,
+        },
+        tree::TreeFile {
+            path: String::from("sub/plain.txt"),
+            bytes: b"plain\n".to_vec(),
+            executable: false,
+        },
+    ];
+    let materialized = root.join("mat-parent/nested/tree");
+    assert_eq!(
+        tree::materialize(&materialized, &files).unwrap(),
+        Change::Created
+    );
+}

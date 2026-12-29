@@ -3,7 +3,7 @@
 use flate2::read::GzDecoder;
 use std::fs;
 use std::io::{self, Read as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
 use super::{Change, Entry};
@@ -19,13 +19,9 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 /// and directories are accepted, each inside `dest` under a usable relative
 /// name: an absolute path, a `..`, a name that becomes empty after
 /// normalization (such as `.`), a link or a device refuses the whole
-/// archive. A file with an execute bit is requested with mode `0700`, any
-/// other with `0600`, both as creation modes passed to `open(2)`. The process
-/// umask applies to those modes: each bit set in the umask is cleared from
-/// the requested mode, so a restrictive umask can leave a file without owner
-/// bits (a umask of `0400` yields `0300` and `0200`). The unpacker sets no
-/// permissions after creating a file. Directories are requested as `0700`
-/// under the same umask rule.
+/// archive. A file with an execute bit is given mode `0700`, any other
+/// `0600`, and created directories are given `0700`. Modes are set
+/// explicitly after creation so the process umask cannot clear owner bits.
 ///
 /// # Errors
 ///
@@ -122,7 +118,10 @@ fn write_entry(entry: &mut impl io::Read, target: &Path, executable: bool) -> Re
     io::copy(&mut entry.take(UNPACKED_LIMIT), &mut file)
         .map_err(|source| super::io_error("write", target, source))?;
     file.sync_all()
-        .map_err(|source| super::io_error("sync", target, source))
+        .map_err(|source| super::io_error("sync", target, source))?;
+    // The process umask may have cleared bits the mode asked for.
+    file.set_permissions(fs::Permissions::from_mode(mode))
+        .map_err(|source| super::io_error("set the permissions of", target, source))
 }
 
 /// The refusal of the entry `name`.
