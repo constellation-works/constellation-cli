@@ -10,6 +10,7 @@ use super::{
     Detail, Error, NamespaceState, SearchReport, SearchRow, SourceCheck, Unsearched, rule,
 };
 use crate::app::catalog::{self, CatalogState, CatalogStatus};
+use crate::app::tool;
 use crate::host::Host;
 use crate::next::shell_quote;
 
@@ -172,7 +173,7 @@ pub(super) fn detail(
         version.version, version.digest
     ));
     let prefix = match (host.machine().scoped(), orbit::orbit_root(host)?) {
-        (true, Some(root)) => format!("ORBIT_ROOT={} ", shell_quote(&root.display().to_string())),
+        (true, Some(root)) => format!("ORBIT_ROOT={} ", tool::shell_quote_path(&root)),
         _ => String::new(),
     };
     let then = format!(
