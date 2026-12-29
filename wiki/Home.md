@@ -28,7 +28,9 @@ constellation init
 constellation status
 ```
 
-`init` creates the home directory (`~/.constellation` by default, or `--root <DIR>` / `$CONSTELLATION_ROOT`), sets up the registry, writes the guide skill, generates shell completions, and prints a line adding `<root>/bin` to `PATH`. Add that line to your shell profile and open a new terminal. Use `--json` (or `--format json`) on any command for machine-readable output.
+`init` creates the home directory (`~/.constellation` by default, or `--root <DIR>` / `$CONSTELLATION_ROOT`), sets up the registry and `config.toml`, writes the guide skill, writes the shell completion scripts for `bash`, `zsh` and `fish`, and prints a line adding `<root>/bin` to `PATH`. Add that line to your shell profile and open a new terminal. Add `--json` (or `--format json`) for machine-readable output; [Daily commands](#daily-commands) says which commands print JSON.
+
+`init` links the guide skill into your agents' skills folders as a `constellation-guide` link. It links into `~/.claude/skills` when Claude Code's folder exists (`CLAUDE_CONFIG_DIR`, default `~/.claude`), and into `~/.agents/skills` when Codex's folder exists (`CODEX_HOME`, default `~/.codex`). If neither folder exists, it skips the provider links. When `--root` or `CONSTELLATION_ROOT` is set, it links only into the folder named by `--skill-dir <DIR>`, and makes no link when you give none. Outside a scoped run, `[skill] link = false` in `config.toml` turns the provider links off; a `--skill-dir` link is still made.
 
 ## The four tools
 
@@ -46,11 +48,11 @@ constellation tool install orbit
 orbit init
 ```
 
-Canon, Scribe, and Formation are detected however you installed them, and `constellation status` prints their setup command when they are uninitialized.
+`constellation status` finds each tool by searching every directory on `PATH` for a program with the tool's name, and reports the first match as the one that runs. If `PATH` has no program of that name, `status` uses the copy that `tool install` linked at `<root>/bin/<tool>`. `SOURCE` shows whether the one found is `managed` or `external (<owner>)`. A tool is `ready` once its own first-run setup is done in its home directory (`ORBIT_ROOT`, `CANON_ROOT`, `SCRIBE_ROOT` or `FORMATION_HOME`); until then, `status` names the next command. Only Orbit can be installed by `tool install`. Canon, Scribe and Formation are detected however you installed them.
 
 ## Create a Hub and a node
 
-A **Hub** is a coordinating repository; a **node** is a repository inside it. Orbit must be installed and initialized first.
+A **Hub** is a coordinating repository; a **node** is a repository inside it. Both need Orbit installed and initialized first (`orbit init`), unless you pass `--without-orbit`, which records the Hub or node and leaves it `pending` until a later setup binds Orbit.
 
 ```sh
 constellation hub init workshop
@@ -59,7 +61,15 @@ constellation hub list
 constellation node list --hub workshop
 ```
 
-Both commands copy the built-in templates and register the directories with Orbit. Nothing is committed automatically; review the generated files and commit them yourself. To adopt existing directories instead, see `constellation hub register --help` and `constellation node register --help`.
+Both commands copy a template and register the directory with Orbit, unless `--without-orbit` is given. The template is `constellation-hub` for `hub init` and `constellation-node` for `node init`, unless `--template <NAME>` names another one, such as a template from `template register`. Nothing is committed automatically; review the generated files and commit them yourself. To adopt existing directories instead, see `constellation hub register --help` and `constellation node register --help`.
+
+`init` writes `config.toml` once and only reads it afterwards; an unknown key is an error. Its `[defaults]` table can change these setup defaults:
+
+- `branch`: the base branch a new Hub records (`--branch` overrides it). Without `--branch`, a node takes its Hub's branch.
+- `tools`: the tools a new Hub uses (`--tool` overrides them).
+- `hub_template` and `node_template`: the templates used when `--template` is not given.
+
+The `[skill] link` setting, described under [First setup](#first-setup), is the other choice in the file.
 
 ## Daily commands
 
@@ -71,8 +81,13 @@ Both commands copy the built-in templates and register the directories with Orbi
 | List Hubs or a Hub's nodes | `constellation hub list` / `constellation node list --hub workshop` |
 | List built-in and registered templates | `constellation template list` |
 | List plugin catalogs or installed plugins | `constellation catalog list` / `constellation plugin list` |
+| Print shell completions for `bash`, `zsh` or `fish` | `constellation completions zsh` |
 
-Point an MCP client at `constellation mcp` to expose every leaf command over stdin and stdout. `init` also links the guide skill into existing Claude Code and Codex skill folders.
+Commands that print a result take `--json` (or `--format json`) and print one JSON document: `init`, `status`, and every subcommand of `hub`, `node`, `template`, `tool`, `catalog` and `plugin`. Other output is text: `completions` prints its script verbatim in any format, `mcp` serves the protocol on stdin and stdout, and `help` and `--version` print text.
+
+`completions` prints the script for `constellation`'s own commands to stdout. `init` writes the same `bash`, `zsh` and `fish` scripts under `completions/` (`zsh/_constellation`, `bash/constellation.bash` and `fish/constellation.fish`).
+
+Point an MCP client at `constellation mcp` to serve tools over stdin and stdout. It has one tool for each command except `mcp` itself and the generated `help`, named with `_` between the words, such as `tool_install` or `hub_init`. The tools are `init`, `status`, `completions` (which returns the script in a JSON `script` field), and every subcommand of `hub`, `node`, `template`, `tool`, `catalog` and `plugin`. The root command and the nouns on their own have no tool. Apart from `completions`, each tool returns the same JSON that `--json` prints.
 
 ## Troubleshooting
 
