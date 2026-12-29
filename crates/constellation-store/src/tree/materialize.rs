@@ -3,10 +3,10 @@
 
 use std::fs;
 use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
-use super::{Change, Entry, inspect, io_error, make_private_dir, occupied};
+use super::{Change, Entry, finish_file, inspect, io_error, make_private_dir, occupied};
 use crate::error::{Error, Result};
 
 /// One file of a tree to write.
@@ -58,12 +58,8 @@ pub fn materialize(dest: &Path, files: &[TreeFile]) -> std::result::Result<Chang
             .map_err(|source| io_error("create", &path, source))?;
         handle
             .write_all(&file.bytes)
-            .and_then(|()| handle.sync_all())
             .map_err(|source| io_error("write", &path, source))?;
-        // The process umask may have cleared bits the mode asked for.
-        handle
-            .set_permissions(fs::Permissions::from_mode(mode))
-            .map_err(|source| io_error("set the permissions of", &path, source))?;
+        finish_file(&handle, &path, mode)?;
     }
     Ok(Change::Created)
 }

@@ -407,6 +407,54 @@ pub(crate) fn make_private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Test-only seams: the mode each file's flush saw, in order, and an injected
+// failure of the flush's mode step or its sync step.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FLUSHED_MODES: std::cell::RefCell<Vec<u32>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    pub(crate) static FINISH_FAILURE: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Give the new file `file`, at `path`, its final `mode` and flush it. The
+/// umask may have cleared bits the mode asked for, so the mode is set on the
+/// open descriptor before the flush: the flush then makes it durable with the
+/// contents, before the tree is published (STD-03 R5).
+///
+/// # Errors
+///
+/// `io_error` when the mode cannot be set or the flush fails.
+pub(crate) fn finish_file(file: &fs::File, path: &Path, mode: u32) -> Result<()> {
+    #[cfg(test)]
+    injected_failure("mode", "set the permissions of", path)?;
+    file.set_permissions(fs::Permissions::from_mode(mode))
+        .map_err(|source| io_error("set the permissions of", path, source))?;
+    #[cfg(test)]
+    {
+        injected_failure("sync", "sync", path)?;
+        let flushed = file
+            .metadata()
+            .map_err(|source| io_error("read", path, source))?;
+        FLUSHED_MODES.with(|modes| {
+            modes
+                .borrow_mut()
+                .push(flushed.permissions().mode() & 0o777);
+        });
+    }
+    file.sync_all()
+        .map_err(|source| io_error("sync", path, source))
+}
+
+/// The injected failure of `step`, when the test asks for one.
+#[cfg(test)]
+fn injected_failure(step: &'static str, action: &'static str, path: &Path) -> Result<()> {
+    if FINISH_FAILURE.with(std::cell::Cell::get) == Some(step) {
+        return Err(io_error(action, path, io::Error::other("injected failure")));
+    }
+    Ok(())
+}
+
 /// The SHA-256 of the file at `path`, read in pieces.
 pub(crate) fn hash_file(path: &Path) -> Result<[u8; 32]> {
     let mut file = fs::File::open(path).map_err(|source| io_error("read", path, source))?;
