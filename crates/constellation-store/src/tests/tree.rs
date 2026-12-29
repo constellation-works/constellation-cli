@@ -1655,6 +1655,101 @@ fn retry_after_parent_sync_failure_flushes_the_existing_ancestor_entry() {
 }
 
 #[test]
+fn ensure_dir_succeeds_under_traverse_only_outer_ancestor() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let outer = temp.path().join("outer-0111");
+    let root = outer.join("root");
+    let existing = root.join("existing");
+    let tools = root.join("tools");
+    fs::create_dir_all(&existing).unwrap();
+    fs::create_dir(&tools).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&tools, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let resolved_tools = fs::canonicalize(&tools).unwrap();
+    let resolved_outer = fs::canonicalize(&outer).unwrap();
+    fs::set_permissions(&outer, fs::Permissions::from_mode(0o111)).unwrap();
+    let _restore = RestoreMode(outer.clone());
+
+    assert_eq!(
+        fs::File::open(&outer).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied,
+        "test precondition: traverse-only outer ancestor must refuse O_RDONLY"
+    );
+
+    let child = root.join("child");
+    assert_eq!(tree::ensure_dir(&child).unwrap(), Change::Created);
+    assert_eq!(tree::ensure_dir(&child).unwrap(), Change::Unchanged);
+    assert_eq!(tree::ensure_dir(&existing).unwrap(), Change::Unchanged);
+    assert_eq!(
+        tree::ensure_dir(&root.join("nested/leaf")).unwrap(),
+        Change::Created
+    );
+
+    // Retry after a failed creation parent flush still flushes required
+    // managed ancestors beneath the traverse-only outer ancestor.
+    let tool = tools.join("orbit");
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("create_parent_dir_sync")));
+    let err = tree::ensure_dir(&tool.join(".incoming-first")).unwrap_err();
+    assert_eq!(err.code(), "io_error");
+    assert_eq!(tree::entry(&tool).unwrap(), Entry::Dir);
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(
+        tree::ensure_dir(&tool.join(".incoming-retry")).unwrap(),
+        Change::Created
+    );
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    assert!(
+        events.iter().any(|event| matches!(event,
+            tree::FlushEvent::DirSync { path, .. } if path == &resolved_tools
+        )),
+        "retry under traverse-only ancestor must still flush tools/: {events:?}"
+    );
+    assert!(
+        !events.iter().any(|event| matches!(event,
+            tree::FlushEvent::DirSync { path, .. } if path == &resolved_outer
+        )),
+        "traverse-only outer ancestor must not be synced: {events:?}"
+    );
+}
+
+#[test]
+fn ensure_dir_fails_closed_for_existing_child_under_writable_unreadable_parent() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let temp = temp();
+    let parent = temp.path().join("parent-0300");
+    let child = parent.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::set_permissions(&child, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o300)).unwrap();
+    let _restore = RestoreMode(parent.clone());
+
+    assert_eq!(
+        fs::File::open(&parent).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied,
+        "test precondition: 0300 parent must refuse O_RDONLY"
+    );
+    let err = tree::ensure_dir(&child).unwrap_err();
+    assert_eq!(err.code(), "io_error");
+}
+
+#[test]
 fn unpack_flushes_every_directory_before_rename_and_parent_after_rename() {
     let _guard = PrivateDirHookGuard;
     let temp = temp();
