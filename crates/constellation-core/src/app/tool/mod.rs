@@ -485,7 +485,7 @@ pub enum Error {
     },
     /// The new binary would not start, or reported another version.
     #[error(
-        "the new {tool} binary reported {reported}, not {expected}; it was left unlinked and the version in use is unchanged"
+        "the new {tool} binary reported {reported}, not {expected}; nothing was installed and the version in use is unchanged"
     )]
     VersionMismatch {
         /// Which tool.

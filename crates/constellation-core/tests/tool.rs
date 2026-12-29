@@ -369,6 +369,41 @@ fn a_changed_byte_a_bad_signature_or_a_wrong_version_leaves_the_linked_version_r
     }
 }
 
+#[test]
+fn a_wrong_reported_version_installs_nothing_and_leaves_no_staging() {
+    let world = World::new();
+    world.publish("0.59.0");
+    install(&world, Some("0.59.0")).unwrap();
+    let before = linked(&world);
+    let rows = world.rows();
+    world.publish("0.60.0");
+    world
+        .server
+        .lock()
+        .unwrap()
+        .reports
+        .insert(String::from("0.60.0"), String::from("0.59.9"));
+    let err = install(&world, Some("0.60.0")).unwrap_err();
+    assert_eq!(err.code(), "version_mismatch", "{err}");
+    assert_eq!(
+        err.to_string(),
+        "the new orbit binary reported 0.59.9, not 0.60.0; \
+         nothing was installed and the version in use is unchanged"
+    );
+    assert_eq!(linked(&world), before, "the link moved");
+    assert_eq!(world.rows(), rows, "the registry changed");
+    assert_eq!(
+        world
+            .fakes
+            .tree
+            .entry(&world.home.join("tools/orbit/0.60.0"))
+            .unwrap(),
+        Entry::Missing,
+        "a version directory was published"
+    );
+    assert_no_attempts(&world);
+}
+
 fn assert_no_attempts(world: &World) {
     let names = world
         .fakes
