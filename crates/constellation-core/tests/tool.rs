@@ -1068,7 +1068,7 @@ fn altered_install_error_explains_recovery_and_reinstall_succeeds_after_moving_v
     assert_eq!(
         error.to_string(),
         format!(
-            "orbit at {} no longer matches its receipt; after approval, run `constellation tool uninstall orbit --confirm`, inspect and move the retained version directory aside, then run `constellation tool install orbit`",
+            "orbit at {} no longer matches its receipt; after approval, run `constellation tool uninstall orbit --confirm`, inspect the retained version directory, then run `constellation tool install orbit`; move that directory aside first only if the reinstall selects its version, because an install to another version directory leaves it in place",
             version.join("orbit").display()
         )
     );
@@ -1094,6 +1094,40 @@ fn altered_install_error_explains_recovery_and_reinstall_succeeds_after_moving_v
         linked(&world),
         Some(format!("link {}", version.join("orbit").display()))
     );
+}
+
+#[test]
+fn a_retained_altered_version_blocks_only_a_reinstall_of_that_version() {
+    let world = World::new();
+    world.publish("0.60.0");
+    install(&world, Some("0.60.0")).unwrap();
+    let tree = &world.fakes.tree;
+    let retained = world.home.join("tools/orbit/0.60.0");
+    tree.put_file(&retained.join("orbit"), b"altered binary", true);
+    confirmed_uninstall(&world).unwrap();
+    let before = tree.walk(&retained, &[]).unwrap();
+
+    let error = install(&world, Some("0.60.0")).unwrap_err();
+    assert_eq!(error.code(), "path_occupied");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{} is occupied and was kept. Inspect it before retrying",
+            retained.display()
+        )
+    );
+    assert_eq!(tree.walk(&retained, &[]).unwrap(), before);
+    assert_eq!(linked(&world), None);
+
+    world.publish("0.61.0");
+    let Outcome::Installed(report) = install(&world, Some("0.61.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(report.result, InstallResult::Installed);
+    assert_eq!(report.kept.as_slice(), std::slice::from_ref(&retained));
+    let binary = world.home.join("tools/orbit/0.61.0/orbit");
+    assert_eq!(linked(&world), Some(format!("link {}", binary.display())));
+    assert_eq!(tree.walk(&retained, &[]).unwrap(), before);
 }
 
 #[test]
