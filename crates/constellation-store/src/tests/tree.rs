@@ -1476,3 +1476,112 @@ fn a_file_mode_or_flush_failure_is_an_io_error_before_publication() {
         assert_eq!(err.code(), "io_error", "materialize, failing {step}");
     }
 }
+
+#[test]
+fn ensure_dir_succeeds_under_search_bit_umasks_and_refuses_symlink_replacement() {
+    for mask in ["0177", "0700"] {
+        let temp = temp();
+        let root = temp.path();
+        let output = temp
+            .command("sh")
+            .args(["-c", &format!("umask {mask} && exec \"$@\""), "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::tree::ensure_dir_search_bit_umask_child"])
+            .env("CONSTELLATION_SEARCH_UMASK_TEST_DIR", root)
+            .env("CONSTELLATION_SEARCH_UMASK_VALUE", mask)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "umask {mask} child failed ({}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for rel in ["a", "a/b", "a/b/c"] {
+            let dir = root.join(rel);
+            let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode,
+                0o700,
+                "umask {mask} dir {}: got {mode:04o}",
+                dir.display()
+            );
+        }
+        if mask == "0700" {
+            let unrelated = root.join("unrelated-search-umask");
+            assert_eq!(
+                fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+                0o755,
+                "unrelated dir replaced before chmod under umask 0700 must remain 0755"
+            );
+            assert_eq!(
+                fs::metadata(unrelated.join("keep.txt"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644,
+                "unrelated file must remain 0644"
+            );
+        }
+    }
+}
+
+#[test]
+fn ensure_dir_search_bit_umask_child() {
+    let Some(root) = std::env::var_os("CONSTELLATION_SEARCH_UMASK_TEST_DIR") else {
+        return;
+    };
+    let mask = std::env::var("CONSTELLATION_SEARCH_UMASK_VALUE").unwrap_or_default();
+    let _guard = PrivateDirHookGuard;
+    let root = PathBuf::from(root);
+    assert_eq!(
+        tree::ensure_dir(&root.join("a/b/c")).unwrap(),
+        Change::Created
+    );
+
+    if mask == "0700" {
+        let unrelated = root.join("unrelated-search-umask");
+        fs::create_dir(&unrelated).unwrap();
+        fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+        let keep = unrelated.join("keep.txt");
+        fs::write(&keep, b"keep\n").unwrap();
+        fs::set_permissions(&keep, fs::Permissions::from_mode(0o644)).unwrap();
+        let raced = root.join("raced-search-umask");
+        let hook_raced = raced.clone();
+        let hook_unrelated = unrelated.clone();
+        tree::BEFORE_PRIVATE_DIR_CHMOD.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                fs::remove_dir(&hook_raced).unwrap();
+                std::os::unix::fs::symlink(&hook_unrelated, &hook_raced).unwrap();
+            }));
+        });
+        assert!(tree::ensure_dir(&raced).is_err());
+    }
+}
+
+#[test]
+fn ensure_dir_succeeds_inside_unreadable_search_only_ancestor() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let temp = temp();
+    let ancestor = temp.path().join("ancestor-0300");
+    fs::create_dir(&ancestor).unwrap();
+    fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o300)).unwrap();
+    let _restore = RestoreMode(ancestor.clone());
+
+    assert_eq!(
+        tree::ensure_dir(&ancestor.join("child/leaf")).unwrap(),
+        Change::Created
+    );
+    for dir in [ancestor.join("child"), ancestor.join("child/leaf")] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "child dir {}: got {mode:04o}", dir.display());
+    }
+}

@@ -28,7 +28,9 @@ use std::ffi::{CStr, CString, OsStr};
 use std::fs;
 use std::io::{self, Read as _};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+#[cfg(not(target_os = "macos"))]
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::os::unix::io::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 
@@ -448,11 +450,8 @@ pub(crate) fn make_private_dir(path: &Path) -> Result<()> {
         fs::canonicalize(anchor).map_err(|source| io_error("resolve", anchor, source))?;
     let mut parent_dir = open_anchor_dir(&canonical_anchor, anchor)?;
 
-    let last_index = missing.len().saturating_sub(1);
-    for (step_index, (name, display_path)) in missing.into_iter().rev().enumerate() {
-        let need_traversal = step_index < last_index;
-        parent_dir =
-            create_or_open_private_child(&parent_dir, &name, &display_path, need_traversal)?;
+    for (name, display_path) in missing.into_iter().rev() {
+        parent_dir = create_or_open_private_child(&parent_dir, &name, &display_path)?;
     }
     Ok(())
 }
@@ -508,7 +507,6 @@ fn create_or_open_private_child(
     parent_dir: &fs::File,
     name: &OsStr,
     display_path: &Path,
-    need_traversal: bool,
 ) -> Result<fs::File> {
     let c_name = c_component_name(name, display_path)?;
     #[cfg(test)]
@@ -520,8 +518,19 @@ fn create_or_open_private_child(
             let parent_meta = parent_dir
                 .metadata()
                 .map_err(|source| io_error("inspect", display_path, source))?;
-            let child_dir =
-                open_child_dir_for_identity(parent_dir.as_raw_fd(), &c_name, display_path)?;
+            let child_dir = match open_child_dir_for_identity(parent_dir.as_raw_fd(), &c_name) {
+                Ok(child) => child,
+                #[cfg(target_os = "macos")]
+                Err(source) if source.kind() == io::ErrorKind::PermissionDenied => {
+                    return finish_macos_unsearchable_child(
+                        parent_dir.as_raw_fd(),
+                        &c_name,
+                        &parent_meta,
+                        display_path,
+                    );
+                }
+                Err(source) => return Err(io_error("open", display_path, source)),
+            };
             let child_meta = child_dir
                 .metadata()
                 .map_err(|source| io_error("inspect", display_path, source))?;
@@ -544,14 +553,17 @@ fn create_or_open_private_child(
                     ));
                 }
             }
-            verify_and_open_child_dir(parent_dir.as_raw_fd(), &c_name, &child_meta, display_path)
+            verify_and_open_child_dir_by_id(
+                parent_dir.as_raw_fd(),
+                &c_name,
+                child_meta.dev(),
+                child_meta.ino(),
+                display_path,
+            )
         }
-        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => open_existing_child_dir(
-            parent_dir.as_raw_fd(),
-            &c_name,
-            display_path,
-            need_traversal,
-        ),
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            open_existing_child_dir(parent_dir.as_raw_fd(), &c_name, display_path)
+        }
         Err(source) => Err(io_error("create", display_path, source)),
     }
 }
@@ -599,57 +611,177 @@ fn open_dir_at(parent_fd: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<
 /// Open the canonicalized nearest existing ancestor directory without
 /// following symlinks.
 fn open_anchor_dir(canonical_anchor: &Path, display_path: &Path) -> Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(target_os = "linux")]
-    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    #[cfg(not(target_os = "linux"))]
-    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    options.custom_flags(flags);
-    options
-        .open(canonical_anchor)
+    #[cfg(target_os = "macos")]
+    {
+        let c_anchor = c_component_name(canonical_anchor.as_os_str(), display_path)?;
+        open_dir_at(
+            libc::AT_FDCWD,
+            &c_anchor,
+            libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
         .map_err(|source| io_error("open", display_path, source))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(target_os = "linux")]
+        let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        #[cfg(not(target_os = "linux"))]
+        let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        options.custom_flags(flags);
+        options
+            .open(canonical_anchor)
+            .map_err(|source| io_error("open", display_path, source))
+    }
 }
 
 /// Open a newly created child directory without following symlinks and without
 /// requiring owner read permission (which a restrictive umask may clear).
-fn open_child_dir_for_identity(
-    parent_fd: RawFd,
-    name: &CStr,
-    display_path: &Path,
-) -> Result<fs::File> {
+fn open_child_dir_for_identity(parent_fd: RawFd, name: &CStr) -> io::Result<fs::File> {
     #[cfg(target_os = "linux")]
     let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     #[cfg(target_os = "macos")]
     let flags = libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    open_dir_at(parent_fd, name, flags).map_err(|source| io_error("open", display_path, source))
+    open_dir_at(parent_fd, name, flags)
+}
+
+/// Handle a newly created directory on macOS when `O_SEARCH` returned `EACCES`
+/// because the umask cleared the owner execute bit (`0600`, `0400`, `0200`, or
+/// `0000`).
+#[cfg(target_os = "macos")]
+fn finish_macos_unsearchable_child(
+    parent_fd: RawFd,
+    name: &CStr,
+    parent_meta: &fs::Metadata,
+    display_path: &Path,
+) -> Result<fs::File> {
+    // Readable modes (0600, 0400, e.g. umask 0177) can still be bound to an
+    // open descriptor via `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`.
+    match open_dir_at(
+        parent_fd,
+        name,
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+    ) {
+        Ok(child_dir) => {
+            let child_meta = child_dir
+                .metadata()
+                .map_err(|source| io_error("inspect", display_path, source))?;
+            validate_created_dir(parent_meta, &child_meta, display_path)?;
+            #[cfg(test)]
+            run_before_private_dir_chmod();
+            set_dir_mode_0700(&child_dir, display_path)?;
+            let updated_meta = child_dir
+                .metadata()
+                .map_err(|source| io_error("inspect", display_path, source))?;
+            if updated_meta.permissions().mode() & 0o777 != 0o700 {
+                return Err(io_error(
+                    "set the permissions of",
+                    display_path,
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "directory mode did not become 0700",
+                    ),
+                ));
+            }
+            return verify_and_open_child_dir_by_id(
+                parent_fd,
+                name,
+                child_meta.dev(),
+                child_meta.ino(),
+                display_path,
+            );
+        }
+        Err(source) if source.kind() == io::ErrorKind::PermissionDenied => {}
+        Err(source) => return Err(io_error("open", display_path, source)),
+    }
+
+    // Modes lacking both owner read and execute (0200, 0000) cannot be opened
+    // on macOS; validate with `fstatat(AT_SYMLINK_NOFOLLOW)` and update with
+    // `fchmodat(AT_SYMLINK_NOFOLLOW)` before re-opening and verifying identity.
+    let child_stat =
+        lstat_at(parent_fd, name).map_err(|source| io_error("inspect", display_path, source))?;
+    let stat_mode = u32::from(child_stat.st_mode);
+    let is_dir = stat_mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR);
+    let same_device = u64::try_from(child_stat.st_dev).ok() == Some(parent_meta.dev());
+    let owned_by_self = child_stat.st_uid == current_euid();
+    let no_group_or_other = stat_mode & 0o077 == 0;
+    if !is_dir || !same_device || !owned_by_self || !no_group_or_other {
+        return Err(io_error(
+            "set the permissions of",
+            display_path,
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "created directory failed identity validation before permission update",
+            ),
+        ));
+    }
+    #[cfg(test)]
+    run_before_private_dir_chmod();
+    fchmod_at_nofollow(parent_fd, name)
+        .map_err(|source| io_error("set the permissions of", display_path, source))?;
+    verify_and_open_child_dir_by_id(
+        parent_fd,
+        name,
+        parent_meta.dev(),
+        child_stat.st_ino,
+        display_path,
+    )
+}
+
+/// Inspect `name` inside `parent_fd` without following symlinks.
+#[cfg(target_os = "macos")]
+fn lstat_at(parent_fd: RawFd, name: &CStr) -> io::Result<libc::stat> {
+    let mut stat_buf = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `parent_fd` is an open directory descriptor borrowed for the
+    // duration of the call, `name` is a valid NUL-terminated C string, and
+    // `stat_buf` is valid writable storage for `libc::stat`.
+    let status = unsafe {
+        libc::fstatat(
+            parent_fd,
+            name.as_ptr(),
+            stat_buf.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fstatat` returned 0 and initialized `stat_buf`.
+    Ok(unsafe { stat_buf.assume_init() })
+}
+
+/// Set mode `0700` on `name` inside `parent_fd` without following symlinks.
+#[cfg(target_os = "macos")]
+fn fchmod_at_nofollow(parent_fd: RawFd, name: &CStr) -> io::Result<()> {
+    // SAFETY: `parent_fd` is an open directory descriptor borrowed for the
+    // duration of the call, and `name` is a valid NUL-terminated C string.
+    let status = unsafe {
+        libc::fchmodat(
+            parent_fd,
+            name.as_ptr(),
+            PRIVATE_DIR_MODE,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// Open a pre-existing real directory without following symlinks and without
 /// altering its permissions.
-fn open_existing_child_dir(
-    parent_fd: RawFd,
-    name: &CStr,
-    display_path: &Path,
-    need_traversal: bool,
-) -> Result<fs::File> {
+fn open_existing_child_dir(parent_fd: RawFd, name: &CStr, display_path: &Path) -> Result<fs::File> {
     #[cfg(target_os = "linux")]
-    let flags = {
-        let _ = need_traversal;
-        libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
-    };
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     #[cfg(target_os = "macos")]
-    let flags = {
-        let _ = need_traversal;
-        libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
-    };
+    let flags = libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let flags = {
-        let _ = need_traversal;
-        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
-    };
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     open_dir_at(parent_fd, name, flags).map_err(|source| io_error("create", display_path, source))
 }
 
@@ -733,12 +865,13 @@ fn set_dir_mode_0700(child_dir: &fs::File, display_path: &Path) -> Result<()> {
 }
 
 /// Re-open `name` inside `parent_fd` with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`
-/// and confirm it still resolves to `expected_meta`'s `(dev, ino)` with mode
+/// and confirm it still resolves to `(expected_dev, expected_ino)` with mode
 /// `0700` (STD-05 R7).
-fn verify_and_open_child_dir(
+fn verify_and_open_child_dir_by_id(
     parent_fd: RawFd,
     name: &CStr,
-    expected_meta: &fs::Metadata,
+    expected_dev: u64,
+    expected_ino: u64,
     display_path: &Path,
 ) -> Result<fs::File> {
     let verified = open_dir_at(
@@ -751,8 +884,8 @@ fn verify_and_open_child_dir(
         .metadata()
         .map_err(|source| io_error("inspect", display_path, source))?;
     if !verified_meta.file_type().is_dir()
-        || verified_meta.dev() != expected_meta.dev()
-        || verified_meta.ino() != expected_meta.ino()
+        || verified_meta.dev() != expected_dev
+        || verified_meta.ino() != expected_ino
         || verified_meta.permissions().mode() & 0o777 != 0o700
     {
         return Err(io_error(

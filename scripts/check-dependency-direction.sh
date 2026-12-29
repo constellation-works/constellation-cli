@@ -82,6 +82,9 @@ policy() {
       # through cw-fs and the database only through cw-sqlite, which
       # re-exports rusqlite, so it names no file or SQLite crate itself. It
       # receives a resolved root, so it takes no path-finding crate either.
+      # Temporary exception: `libc` is used in `tree/mod.rs` for
+      # descriptor-bound private directory creation until `cw_fs::create_private_dir`
+      # gains umask and no-follow support.
       BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored tempfile rustix rusqlite libsqlite3-sys dirs dirs-next directories home"
       ;;
     constellation-system)
