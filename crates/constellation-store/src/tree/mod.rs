@@ -24,10 +24,12 @@ mod unpack;
 mod walk;
 
 use sha2::{Digest as _, Sha256};
-use std::ffi::OsStr;
+use std::ffi::{CStr, CString, OsStr};
 use std::fs;
 use std::io::{self, Read as _};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::io::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 
 use crate::contract::Digest;
@@ -45,6 +47,25 @@ pub use walk::{Walk, Walked, WalkedKind, walk};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::create_shared_with_writer;
+
+// Test-only seams: the mode each file's flush saw, in order, and an injected
+// failure of the flush's mode step or its sync step.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_PRIVATE_DIR_CREATE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    pub(crate) static AFTER_PRIVATE_DIR_CREATE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    pub(crate) static BEFORE_PRIVATE_DIR_CHMOD: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    pub(crate) static FLUSHED_MODES: std::cell::RefCell<Vec<u32>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    pub(crate) static FINISH_FAILURE: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Owner-only mode requested when creating private directories (`0700`).
+const PRIVATE_DIR_MODE: libc::mode_t = 0o700;
 
 /// What is at a path, without following a link.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,51 +391,70 @@ pub(crate) fn inspect(path: &Path) -> Result<Entry> {
 
 /// Make `path` and its missing parents, each owner-only whatever the umask.
 pub(crate) fn make_private_dir(path: &Path) -> Result<()> {
-    use std::os::unix::fs::DirBuilderExt as _;
+    if path.as_os_str().is_empty() {
+        return Err(io_error(
+            "create",
+            path,
+            io::Error::new(io::ErrorKind::NotFound, "empty directory path"),
+        ));
+    }
+    match inspect(path)? {
+        Entry::Dir => return Ok(()),
+        Entry::Missing => {}
+        found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+            return Err(occupied(path, &found));
+        }
+    }
+
     let mut missing = Vec::new();
     let mut current = path;
     while !current.as_os_str().is_empty() && matches!(inspect(current)?, Entry::Missing) {
-        missing.push(current);
+        let Some(name) = current.file_name() else {
+            return Err(io_error(
+                "create",
+                current,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "missing directory path has no component name",
+                ),
+            ));
+        };
+        missing.push((name.to_os_string(), current.to_path_buf()));
         let Some(parent) = current.parent() else {
             break;
         };
         current = parent;
     }
     if missing.is_empty() {
-        return fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)
-            .map_err(|source| io_error("create", path, source));
+        return match inspect(path)? {
+            Entry::Dir => Ok(()),
+            Entry::Missing => Err(io_error(
+                "create",
+                path,
+                io::Error::new(io::ErrorKind::NotFound, "directory vanished"),
+            )),
+            found @ (Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+                Err(occupied(path, &found))
+            }
+        };
     }
-    let mut builder = fs::DirBuilder::new();
-    builder.mode(0o700);
-    for dir in missing.into_iter().rev() {
-        match builder.create(dir) {
-            Ok(()) => {
-                // The process umask may have cleared bits the mode asked for.
-                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-                    .map_err(|source| io_error("set the permissions of", dir, source))?;
-            }
-            Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
-                if !dir.is_dir() {
-                    return Err(io_error("create", dir, source));
-                }
-            }
-            Err(source) => return Err(io_error("create", dir, source)),
-        }
+
+    let anchor = if current.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        current
+    };
+    let canonical_anchor =
+        fs::canonicalize(anchor).map_err(|source| io_error("resolve", anchor, source))?;
+    let mut parent_dir = open_anchor_dir(&canonical_anchor, anchor)?;
+
+    let last_index = missing.len().saturating_sub(1);
+    for (step_index, (name, display_path)) in missing.into_iter().rev().enumerate() {
+        let need_traversal = step_index < last_index;
+        parent_dir =
+            create_or_open_private_child(&parent_dir, &name, &display_path, need_traversal)?;
     }
     Ok(())
-}
-
-// Test-only seams: the mode each file's flush saw, in order, and an injected
-// failure of the flush's mode step or its sync step.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static FLUSHED_MODES: std::cell::RefCell<Vec<u32>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    pub(crate) static FINISH_FAILURE: std::cell::Cell<Option<&'static str>> =
-        const { std::cell::Cell::new(None) };
 }
 
 /// Give the new file `file`, at `path`, its final `mode` and flush it. The
@@ -453,6 +493,302 @@ fn injected_failure(step: &'static str, action: &'static str, path: &Path) -> Re
         return Err(io_error(action, path, io::Error::other("injected failure")));
     }
     Ok(())
+}
+
+/// Create one missing child directory inside `parent_dir`, bind its
+/// permission update to the validated directory descriptor, and return a
+/// descriptor for the child directory.
+///
+/// `mkdirat` returns no descriptor, and closing a race against another process
+/// of the same user replacing the new directory with another owner-only
+/// directory on the same device would require a helper process, which adds no
+/// boundary because another process of the same user can already change those
+/// files.
+fn create_or_open_private_child(
+    parent_dir: &fs::File,
+    name: &OsStr,
+    display_path: &Path,
+    need_traversal: bool,
+) -> Result<fs::File> {
+    let c_name = c_component_name(name, display_path)?;
+    #[cfg(test)]
+    run_before_private_dir_create();
+    match mkdir_at(parent_dir.as_raw_fd(), &c_name) {
+        Ok(()) => {
+            #[cfg(test)]
+            run_after_private_dir_create();
+            let parent_meta = parent_dir
+                .metadata()
+                .map_err(|source| io_error("inspect", display_path, source))?;
+            let child_dir =
+                open_child_dir_for_identity(parent_dir.as_raw_fd(), &c_name, display_path)?;
+            let child_meta = child_dir
+                .metadata()
+                .map_err(|source| io_error("inspect", display_path, source))?;
+            validate_created_dir(&parent_meta, &child_meta, display_path)?;
+            #[cfg(test)]
+            run_before_private_dir_chmod();
+            if child_meta.permissions().mode() & 0o777 != 0o700 {
+                set_dir_mode_0700(&child_dir, display_path)?;
+                let updated_meta = child_dir
+                    .metadata()
+                    .map_err(|source| io_error("inspect", display_path, source))?;
+                if updated_meta.permissions().mode() & 0o777 != 0o700 {
+                    return Err(io_error(
+                        "set the permissions of",
+                        display_path,
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "directory mode did not become 0700",
+                        ),
+                    ));
+                }
+            }
+            verify_and_open_child_dir(parent_dir.as_raw_fd(), &c_name, &child_meta, display_path)
+        }
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => open_existing_child_dir(
+            parent_dir.as_raw_fd(),
+            &c_name,
+            display_path,
+            need_traversal,
+        ),
+        Err(source) => Err(io_error("create", display_path, source)),
+    }
+}
+
+/// Convert a single path component into a NUL-terminated C string.
+fn c_component_name(name: &OsStr, display_path: &Path) -> Result<CString> {
+    CString::new(name.as_bytes()).map_err(|_nul| {
+        io_error(
+            "create",
+            display_path,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "directory name contains NUL byte",
+            ),
+        )
+    })
+}
+
+/// Create directory `name` inside `parent_fd` with requested mode `0700`.
+fn mkdir_at(parent_fd: RawFd, name: &CStr) -> io::Result<()> {
+    // SAFETY: `parent_fd` is an open directory descriptor borrowed for the
+    // duration of the call, and `name` is a valid NUL-terminated C string.
+    let status = unsafe { libc::mkdirat(parent_fd, name.as_ptr(), PRIVATE_DIR_MODE) };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Open directory `name` inside `parent_fd` with `flags` (without `O_CREAT`).
+fn open_dir_at(parent_fd: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<fs::File> {
+    // SAFETY: `parent_fd` is an open directory descriptor borrowed for the
+    // duration of the call, `name` is a valid NUL-terminated C string, and
+    // `O_CREAT` is not set so `openat` reads no variadic mode argument.
+    let raw_fd = unsafe { libc::openat(parent_fd, name.as_ptr(), flags) };
+    if raw_fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `openat` returned a newly opened, owned file descriptor.
+    let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+    Ok(fs::File::from(owned))
+}
+
+/// Open the canonicalized nearest existing ancestor directory without
+/// following symlinks.
+fn open_anchor_dir(canonical_anchor: &Path, display_path: &Path) -> Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    options.custom_flags(flags);
+    options
+        .open(canonical_anchor)
+        .map_err(|source| io_error("open", display_path, source))
+}
+
+/// Open a newly created child directory without following symlinks and without
+/// requiring owner read permission (which a restrictive umask may clear).
+fn open_child_dir_for_identity(
+    parent_fd: RawFd,
+    name: &CStr,
+    display_path: &Path,
+) -> Result<fs::File> {
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(target_os = "macos")]
+    let flags = libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    open_dir_at(parent_fd, name, flags).map_err(|source| io_error("open", display_path, source))
+}
+
+/// Open a pre-existing real directory without following symlinks and without
+/// altering its permissions.
+fn open_existing_child_dir(
+    parent_fd: RawFd,
+    name: &CStr,
+    display_path: &Path,
+    need_traversal: bool,
+) -> Result<fs::File> {
+    #[cfg(target_os = "linux")]
+    let flags = {
+        let _ = need_traversal;
+        libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
+    };
+    #[cfg(target_os = "macos")]
+    let flags = {
+        let _ = need_traversal;
+        libc::O_SEARCH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let flags = {
+        let _ = need_traversal;
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
+    };
+    open_dir_at(parent_fd, name, flags).map_err(|source| io_error("create", display_path, source))
+}
+
+/// Effective user id of the running process.
+fn current_euid() -> u32 {
+    // SAFETY: `geteuid` has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+/// Current process umask read from `/proc/self/status` without mutating
+/// process-wide state.
+#[cfg(target_os = "linux")]
+fn process_umask() -> Option<u32> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("Umask:") {
+            return u32::from_str_radix(rest.trim(), 8).ok();
+        }
+    }
+    None
+}
+
+/// Process umask inspection fallback on platforms without `/proc/self/status`.
+#[cfg(not(target_os = "linux"))]
+fn process_umask() -> Option<u32> {
+    None
+}
+
+/// Validate that `child_meta` can belong to the `0700` directory just created
+/// inside `parent_meta` before mutating permissions (STD-05 R7).
+fn validate_created_dir(
+    parent_meta: &fs::Metadata,
+    child_meta: &fs::Metadata,
+    display_path: &Path,
+) -> Result<()> {
+    let mode = child_meta.permissions().mode() & 0o777;
+    let same_device = child_meta.dev() == parent_meta.dev();
+    let owned_by_self = child_meta.uid() == current_euid();
+    let no_group_or_other = mode & 0o077 == 0;
+    let matches_umask = match process_umask() {
+        // A parent default POSIX ACL may keep 0700 even under a restrictive
+        // umask; when mode is already 0700 no chmod is performed.
+        Some(umask) if mode != 0o700 => mode == (0o700 & !umask),
+        Some(_) | None => true,
+    };
+    if !child_meta.file_type().is_dir()
+        || !same_device
+        || !owned_by_self
+        || !no_group_or_other
+        || !matches_umask
+    {
+        return Err(io_error(
+            "set the permissions of",
+            display_path,
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "created directory failed identity validation before permission update",
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Set mode `0700` on the open directory descriptor `child_dir` without
+/// re-resolving `display_path`.
+fn set_dir_mode_0700(child_dir: &fs::File, display_path: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        // Linux rejects `fchmod` on `O_PATH` descriptors; `/proc/self/fd/<fd>`
+        // targets the exact open kernel object bound to `child_dir`.
+        let fd_path = PathBuf::from(format!("/proc/self/fd/{}", child_dir.as_raw_fd()));
+        fs::set_permissions(&fd_path, fs::Permissions::from_mode(0o700))
+            .map_err(|source| io_error("set the permissions of", display_path, source))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        child_dir
+            .set_permissions(fs::Permissions::from_mode(0o700))
+            .map_err(|source| io_error("set the permissions of", display_path, source))
+    }
+}
+
+/// Re-open `name` inside `parent_fd` with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`
+/// and confirm it still resolves to `expected_meta`'s `(dev, ino)` with mode
+/// `0700` (STD-05 R7).
+fn verify_and_open_child_dir(
+    parent_fd: RawFd,
+    name: &CStr,
+    expected_meta: &fs::Metadata,
+    display_path: &Path,
+) -> Result<fs::File> {
+    let verified = open_dir_at(
+        parent_fd,
+        name,
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+    )
+    .map_err(|source| io_error("inspect", display_path, source))?;
+    let verified_meta = verified
+        .metadata()
+        .map_err(|source| io_error("inspect", display_path, source))?;
+    if !verified_meta.file_type().is_dir()
+        || verified_meta.dev() != expected_meta.dev()
+        || verified_meta.ino() != expected_meta.ino()
+        || verified_meta.permissions().mode() & 0o777 != 0o700
+    {
+        return Err(io_error(
+            "create",
+            display_path,
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "created directory changed identity after permission update",
+            ),
+        ));
+    }
+    Ok(verified)
+}
+
+#[cfg(test)]
+fn run_before_private_dir_create() {
+    let hook = BEFORE_PRIVATE_DIR_CREATE.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+#[cfg(test)]
+fn run_after_private_dir_create() {
+    let hook = AFTER_PRIVATE_DIR_CREATE.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+#[cfg(test)]
+fn run_before_private_dir_chmod() {
+    let hook = BEFORE_PRIVATE_DIR_CHMOD.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 /// The SHA-256 of the file at `path`, read in pieces.
