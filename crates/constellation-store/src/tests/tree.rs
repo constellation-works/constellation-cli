@@ -66,6 +66,8 @@ impl Drop for PrivateDirHookGuard {
         tree::BEFORE_PRIVATE_DIR_CREATE.with(|hook| *hook.borrow_mut() = None);
         tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| *hook.borrow_mut() = None);
         tree::BEFORE_PRIVATE_DIR_CHMOD.with(|hook| *hook.borrow_mut() = None);
+        tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+        tree::FINISH_FAILURE.with(|failure| failure.set(None));
     }
 }
 
@@ -1584,4 +1586,288 @@ fn ensure_dir_succeeds_inside_unreadable_search_only_ancestor() {
         let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "child dir {}: got {mode:04o}", dir.display());
     }
+}
+
+#[test]
+fn unpack_flushes_every_directory_before_rename_and_parent_after_rename() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let dest = temp.path().join("1.0.0");
+    let staging = temp.path().join("1.0.0.partial");
+    let bytes = archive(&[
+        ("bin/run", b"#!/bin/sh\n", 0o755),
+        ("sub/inner/plain.txt", b"plain\n", 0o644),
+    ]);
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(tree::unpack(&bytes, &dest).unwrap(), Change::Created);
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+
+    let rename_idx = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                tree::FlushEvent::Rename { from, to } if from == &staging && to == &dest
+            )
+        })
+        .expect("expected rename event for unpack");
+
+    for dir in [
+        staging.clone(),
+        staging.join("bin"),
+        staging.join("sub"),
+        staging.join("sub/inner"),
+    ] {
+        let dir_sync_idx = events[..rename_idx]
+            .iter()
+            .rposition(|event| {
+                matches!(
+                    event,
+                    tree::FlushEvent::DirSync { path, mode } if path == &dir && *mode == 0o700
+                )
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "directory {} must be flushed with mode 0700 before rename: {events:?}",
+                    dir.display()
+                )
+            });
+        // Any file flushed directly inside this directory must precede the
+        // directory's final flush so its entry is durable.
+        for (idx, event) in events[..rename_idx].iter().enumerate() {
+            if let tree::FlushEvent::FileSync { path, .. } = event
+                && path.parent() == Some(dir.as_path())
+            {
+                assert!(
+                    idx < dir_sync_idx,
+                    "file {} flushed after its parent dir {}: {events:?}",
+                    path.display(),
+                    dir.display()
+                );
+            }
+        }
+    }
+
+    // Deepest subdirectories must be flushed before their parent directories.
+    let last_dir_sync = |target: &Path| {
+        events[..rename_idx]
+            .iter()
+            .rposition(
+                |event| matches!(event, tree::FlushEvent::DirSync { path, .. } if path == target),
+            )
+            .unwrap()
+    };
+    assert!(last_dir_sync(&staging.join("sub/inner")) < last_dir_sync(&staging.join("sub")));
+    assert!(last_dir_sync(&staging.join("sub")) < last_dir_sync(&staging));
+    assert!(last_dir_sync(&staging.join("bin")) < last_dir_sync(&staging));
+
+    // Destination's parent directory must be flushed after the rename.
+    let parent_flushed_after = events[rename_idx + 1..].iter().any(|event| {
+        matches!(
+            event,
+            tree::FlushEvent::DirSync { path, .. } if path == temp.path()
+        )
+    });
+    assert!(
+        parent_flushed_after,
+        "dest parent {} must be flushed after rename: {events:?}",
+        temp.path().display()
+    );
+}
+
+#[test]
+fn publish_dir_flushes_every_directory_before_rename_and_parent_after_rename() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let staged = temp.path().join("stage");
+    let dest = temp.path().join("1.0.0");
+    let files = [
+        tree::TreeFile {
+            path: String::from("bin/run"),
+            bytes: b"#!/bin/sh\n".to_vec(),
+            executable: true,
+        },
+        tree::TreeFile {
+            path: String::from("sub/inner/plain.txt"),
+            bytes: b"plain\n".to_vec(),
+            executable: false,
+        },
+    ];
+    tree::materialize(&staged, &files).unwrap();
+    tree::write_file(&staged.join("receipt.json"), b"{}\n").unwrap();
+
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(tree::publish_dir(&staged, &dest).unwrap(), Change::Created);
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+
+    let rename_idx = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                tree::FlushEvent::Rename { from, to } if from == &staged && to == &dest
+            )
+        })
+        .expect("expected rename event for publish_dir");
+
+    let last_dir_sync = |target: &Path| {
+        events[..rename_idx]
+            .iter()
+            .rposition(|event| {
+                matches!(
+                    event,
+                    tree::FlushEvent::DirSync { path, mode } if path == target && *mode == 0o700
+                )
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "directory {} must be flushed with mode 0700 before rename: {events:?}",
+                    target.display()
+                )
+            })
+    };
+    let inner_idx = last_dir_sync(&staged.join("sub/inner"));
+    let sub_idx = last_dir_sync(&staged.join("sub"));
+    let bin_idx = last_dir_sync(&staged.join("bin"));
+    let root_idx = last_dir_sync(&staged);
+    assert!(inner_idx < sub_idx, "expected inner before sub: {events:?}");
+    assert!(sub_idx < root_idx, "expected sub before root: {events:?}");
+    assert!(bin_idx < root_idx, "expected bin before root: {events:?}");
+
+    let parent_flushed_after = events[rename_idx + 1..].iter().any(|event| {
+        matches!(
+            event,
+            tree::FlushEvent::DirSync { path, .. } if path == temp.path()
+        )
+    });
+    assert!(
+        parent_flushed_after,
+        "dest parent {} must be flushed after rename: {events:?}",
+        temp.path().display()
+    );
+}
+
+#[test]
+fn a_directory_flush_failure_is_an_io_error() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let bytes = archive(&[("bin/run", b"#!/bin/sh\n", 0o755)]);
+    let files = [tree::TreeFile {
+        path: String::from("bin/run"),
+        bytes: b"#!/bin/sh\n".to_vec(),
+        executable: true,
+    }];
+
+    // make_private_dir sync failure via ensure_dir.
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("dir_sync")));
+    let err = tree::ensure_dir(&temp.path().join("new-dir")).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "ensure_dir dir_sync");
+
+    // make_private_dir sync failure via unpack.
+    let dest = temp.path().join("unpack-create/1.0.0");
+    let staging = temp.path().join("unpack-create/1.0.0.partial");
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("dir_sync")));
+    let err = tree::unpack(&bytes, &dest).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "unpack dir_sync");
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Missing);
+    assert_eq!(tree::entry(&staging).unwrap(), Entry::Missing);
+
+    // Pre-rename tree dir sync failure via unpack cleans up staging.
+    let dest = temp.path().join("unpack-tree/1.0.0");
+    let staging = temp.path().join("unpack-tree/1.0.0.partial");
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("tree_dir_sync")));
+    let err = tree::unpack(&bytes, &dest).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "unpack tree_dir_sync");
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Missing);
+    assert_eq!(tree::entry(&staging).unwrap(), Entry::Missing);
+
+    // Post-rename parent dir sync failure via unpack returns io_error after publish.
+    let dest = temp.path().join("unpack-parent/1.0.0");
+    let staging = temp.path().join("unpack-parent/1.0.0.partial");
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("parent_dir_sync")));
+    let err = tree::unpack(&bytes, &dest).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "unpack parent_dir_sync");
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Dir);
+    assert_eq!(tree::entry(&staging).unwrap(), Entry::Missing);
+
+    // Pre-rename tree dir sync failure via publish_dir preserves staged.
+    let staged = temp.path().join("stage-tree");
+    let dest = temp.path().join("publish-tree-dest");
+    tree::materialize(&staged, &files).unwrap();
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("tree_dir_sync")));
+    let err = tree::publish_dir(&staged, &dest).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "publish_dir tree_dir_sync");
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Missing);
+    assert_eq!(tree::entry(&staged).unwrap(), Entry::Dir);
+
+    // Post-rename parent dir sync failure via publish_dir returns io_error after publish.
+    let staged = temp.path().join("stage-parent");
+    let dest = temp.path().join("publish-parent-dest");
+    tree::materialize(&staged, &files).unwrap();
+    tree::FINISH_FAILURE.with(|failure| failure.set(Some("parent_dir_sync")));
+    let err = tree::publish_dir(&staged, &dest).unwrap_err();
+    tree::FINISH_FAILURE.with(|failure| failure.set(None));
+    assert_eq!(err.code(), "io_error", "publish_dir parent_dir_sync");
+    assert_eq!(tree::entry(&dest).unwrap(), Entry::Dir);
+    assert_eq!(tree::entry(&staged).unwrap(), Entry::Missing);
+}
+
+#[test]
+fn directory_flushes_see_final_0700_mode_under_restrictive_umask() {
+    let temp = temp();
+    let root = temp.path();
+    let output = temp
+        .command("sh")
+        .args(["-c", "umask 0400 && exec \"$@\"", "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::tree::directory_flushes_under_restrictive_umask_child",
+        ])
+        .env("CONSTELLATION_DIR_SYNC_UMASK_DIR", root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child failed ({}):\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn directory_flushes_under_restrictive_umask_child() {
+    let Some(root) = std::env::var_os("CONSTELLATION_DIR_SYNC_UMASK_DIR") else {
+        return;
+    };
+    let _guard = PrivateDirHookGuard;
+    let root = PathBuf::from(root);
+
+    let dest = root.join("unpacked/1.0.0");
+    let bytes = archive(&[("sub/inner/plain.txt", b"plain\n", 0o644)]);
+    tree::FLUSH_EVENTS.with(|events| events.borrow_mut().clear());
+    assert_eq!(tree::unpack(&bytes, &dest).unwrap(), Change::Created);
+    let events = tree::FLUSH_EVENTS.with(|events| events.borrow().clone());
+    let dir_modes: Vec<u32> = events
+        .iter()
+        .filter_map(|event| match event {
+            tree::FlushEvent::DirSync { mode, .. } => Some(*mode),
+            tree::FlushEvent::FileSync { .. } | tree::FlushEvent::Rename { .. } => None,
+        })
+        .collect();
+    assert!(
+        !dir_modes.is_empty(),
+        "expected directory flushes under umask 0400: {events:?}"
+    );
+    assert!(
+        dir_modes.iter().all(|mode| *mode == 0o700),
+        "expected every flushed dir to already have mode 0700 under umask 0400: {events:?}"
+    );
 }

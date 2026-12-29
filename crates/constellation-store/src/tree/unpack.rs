@@ -22,6 +22,10 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 /// archive. A file with an execute bit is given mode `0700`, any other
 /// `0600`, and created directories are given `0700`. Modes are set
 /// explicitly after creation so the process umask cannot clear owner bits.
+/// Every directory in the staging tree (deepest first, then `<dest>.partial`
+/// itself) is flushed before the rename, and `dest`'s parent directory is
+/// flushed after it (STD-03 R5). If the post-rename parent flush fails,
+/// `dest` is already published and the call returns `io_error`.
 ///
 /// # Errors
 ///
@@ -42,9 +46,12 @@ pub fn unpack(archive: &[u8], dest: &Path) -> std::result::Result<Change, cw_bas
             .map_err(|source| super::io_error("remove", &staging, source))?;
     }
     super::make_private_dir(&staging)?;
-    match unpack_into(archive, &staging) {
+    match unpack_into(archive, &staging).and_then(|()| super::sync_tree_dirs(&staging)) {
         Ok(()) => {
+            #[cfg(test)]
+            super::record_rename(&staging, dest);
             fs::rename(&staging, dest).map_err(|source| super::io_error("rename", dest, source))?;
+            super::sync_parent_dir(dest)?;
             Ok(Change::Created)
         }
         Err(err) => {
