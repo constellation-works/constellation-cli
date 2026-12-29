@@ -12,7 +12,7 @@ Read [INDEX.md](INDEX.md) first. It lists the nodes and where each one lives. Ea
 
 ## Where files go
 
-- `artifacts/<yyyy-mm-dd or group>/<subject>/`: finished results worth keeping, and proposals put to the Hub's owner for a decision. Tracked in Git, so no secrets.
+- `artifacts/`: finished results worth keeping, and proposals put to the Hub's owner for a decision; see [artifacts/README.md](artifacts/README.md) for the folder layout and naming rule. Tracked in Git, so no secrets.
 - `tmp/`: drafts, logs and build output. Ignored by Git. Delete yours when the work is done.
 - `worktrees/<task>/`: one Git worktree per piece of work, so two agents never share a checkout. Ignored by Git. Remove yours once the work has landed.
 
