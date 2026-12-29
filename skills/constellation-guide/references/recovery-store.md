@@ -47,6 +47,9 @@ From the shell:
 1. Finish or recover the journal with the tool that left it, or trigger SQLite rollback recovery with a read query on a read-write connection (a bare open and close leaves the journal intact):
    - `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`
    - `python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA user_version").fetchone(); c.close()' "<home>/registry.db"`
-   - Both queries replay the journal and keep `DELETE` mode. Missing WAL sidecars stay absent, and pre-existing sidecars remain untouched; these queries do not create or persist WAL sidecars.
+   - Both queries replay and remove the hot journal. Sidecar behavior depends on `registry.db-wal`:
+     - **Absent or empty (`0` bytes):** on Unix and Windows, SQLite treats a zero-length `-wal` as absent, so the query stays in `DELETE` mode, leaves missing sidecars absent, and leaves a zero-length `registry.db-wal` and any existing `registry.db-shm` untouched.
+     - **Nonempty:** on a nonempty database, SQLite opens the WAL file for the query (creating or opening `registry.db-shm` while the connection is open and reading any valid matching WAL frames), and when the sole connection closes without persistent WAL enabled it checkpoints and removes both `registry.db-wal` and `registry.db-shm`, leaving the database file in `DELETE` mode. On an empty database, SQLite deletes the nonempty `registry.db-wal` without opening WAL.
+     - Neither query persists WAL sidecars after close. Wait for the command to finish so no connection remains open, then run step 2 to switch back to `WAL` mode and persist both sidecars.
 2. Run a writing command with the same `--root` to restore WAL mode and both sidecars, such as `constellation --root "<home>" init` (or `constellation init` for the default home).
 3. Retry the strict read (e.g. `constellation --root "<home>" status --json`).
