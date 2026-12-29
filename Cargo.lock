@@ -193,6 +193,7 @@ dependencies = [
  "cw-sqlite",
  "cw-testkit",
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

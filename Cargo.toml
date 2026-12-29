@@ -51,6 +51,8 @@ constellation-system = { path = "crates/constellation-system" }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 # A gzip stream, for a release archive (the store's tree writer).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# POSIX directory-descriptor syscalls for identity-bound private directory creation (the store).
+libc = "0.2"
 # Random bits for a new workspace id (the system crate).
 getrandom = "0.4"
 # The release signature scheme Orbit's releases use: RSA PKCS#1 v1.5 over

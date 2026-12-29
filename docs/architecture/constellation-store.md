@@ -62,9 +62,9 @@ this way is in the feature design docs listed on the
 
 The kit's `cw-base`, `cw-fs` (bounded reads and atomic writes) and
 `cw-sqlite` (the database, and `rusqlite` only through its re-export);
-`sha2`, `flate2` and `tar` for digests and archives, `toml` and
-`serde_json` for the TOML and JSON files, and `yaml_serde` for a plugin's
-manifest. It holds no rule of
+`libc` for descriptor-bound private directory creation, `sha2`, `flate2`
+and `tar` for digests and archives, `toml` and `serde_json` for the TOML
+and JSON files, and `yaml_serde` for a plugin's manifest. It holds no rule of
 any app. The complete list is in its
 [Cargo manifest](../../crates/constellation-store/Cargo.toml); the table in
 [ARCHITECTURE.md](../../ARCHITECTURE.md#crates) is the internal and kit
