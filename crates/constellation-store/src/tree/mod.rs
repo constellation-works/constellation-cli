@@ -28,7 +28,6 @@ use std::ffi::{CStr, CString, OsStr};
 use std::fs;
 use std::io::{self, Read as _};
 use std::os::unix::ffi::OsStrExt as _;
-#[cfg(not(target_os = "macos"))]
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::os::unix::io::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
@@ -50,8 +49,18 @@ pub use walk::{Walk, Walked, WalkedKind, walk};
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::create_shared_with_writer;
 
-// Test-only seams: the mode each file's flush saw, in order, and an injected
-// failure of the flush's mode step or its sync step.
+/// One durability or publication event recorded while flushing a tree.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FlushEvent {
+    FileSync { path: PathBuf, mode: u32 },
+    DirSync { path: PathBuf, mode: u32 },
+    Rename { from: PathBuf, to: PathBuf },
+}
+
+// Test-only seams: the mode each file's flush saw, the ordered sequence of
+// file/directory flushes and renames, and injected failures for mode, file
+// sync, and directory sync steps.
 #[cfg(test)]
 thread_local! {
     pub(crate) static BEFORE_PRIVATE_DIR_CREATE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
@@ -61,6 +70,8 @@ thread_local! {
     pub(crate) static BEFORE_PRIVATE_DIR_CHMOD: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
     pub(crate) static FLUSHED_MODES: std::cell::RefCell<Vec<u32>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    pub(crate) static FLUSH_EVENTS: std::cell::RefCell<Vec<FlushEvent>> =
         const { std::cell::RefCell::new(Vec::new()) };
     pub(crate) static FINISH_FAILURE: std::cell::Cell<Option<&'static str>> =
         const { std::cell::Cell::new(None) };
@@ -292,9 +303,13 @@ pub fn remove_tree(dir: &Path) -> std::result::Result<Change, cw_base::Error> {
 }
 
 /// Rename the fully written directory `staged` to `dest`, which must not
-/// exist, so `dest` is whole or absent: `Created`. Nothing is removed or
-/// replaced; a refused or failed rename leaves `staged` for its owner. The
-/// caller holds the lock that keeps another writer from making `dest`.
+/// exist, so `dest` is whole or absent: `Created`. Every directory in
+/// `staged` (deepest first, then `staged` itself) is flushed before the
+/// rename, and `dest`'s parent directory is flushed after it (STD-03 R5).
+/// Nothing is removed or replaced; a refused or failed rename leaves
+/// `staged` for its owner. If the post-rename parent flush fails, `dest` is
+/// already published and the call returns `io_error`. The caller holds the
+/// lock that keeps another writer from making `dest`.
 ///
 /// # Errors
 ///
@@ -306,7 +321,11 @@ pub fn publish_dir(staged: &Path, dest: &Path) -> std::result::Result<Change, cw
             return Err(occupied(dest, &found).into());
         }
     }
+    sync_tree_dirs(staged)?;
+    #[cfg(test)]
+    record_rename(staged, dest);
     fs::rename(staged, dest).map_err(|source| io_error("rename", dest, source))?;
+    sync_parent_dir(dest)?;
     Ok(Change::Created)
 }
 
@@ -475,14 +494,133 @@ pub(crate) fn finish_file(file: &fs::File, path: &Path, mode: u32) -> Result<()>
         let flushed = file
             .metadata()
             .map_err(|source| io_error("read", path, source))?;
+        let mode = flushed.permissions().mode() & 0o777;
         FLUSHED_MODES.with(|modes| {
-            modes
-                .borrow_mut()
-                .push(flushed.permissions().mode() & 0o777);
+            modes.borrow_mut().push(mode);
+        });
+        FLUSH_EVENTS.with(|events| {
+            events.borrow_mut().push(FlushEvent::FileSync {
+                path: path.to_path_buf(),
+                mode,
+            });
         });
     }
     file.sync_all()
         .map_err(|source| io_error("sync", path, source))
+}
+
+/// Record a directory rename in the test flush event log.
+#[cfg(test)]
+pub(crate) fn record_rename(from: &Path, to: &Path) {
+    FLUSH_EVENTS.with(|events| {
+        events.borrow_mut().push(FlushEvent::Rename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+    });
+}
+
+/// Open an existing directory read-only without following a symbolic link so
+/// it can be flushed with `fsync`.
+fn open_dir_for_sync(path: &Path) -> Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    options.custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    options
+        .open(path)
+        .map_err(|source| io_error("open", path, source))
+}
+
+/// Flush the open directory descriptor `dir`, at `path`, so its entries and
+/// metadata (including final mode) are durable (STD-03 R5).
+pub(crate) fn sync_dir_handle(dir: &fs::File, path: &Path) -> Result<()> {
+    #[cfg(test)]
+    {
+        let mode = dir
+            .metadata()
+            .map_err(|source| io_error("read", path, source))?
+            .permissions()
+            .mode()
+            & 0o777;
+        FLUSH_EVENTS.with(|events| {
+            events.borrow_mut().push(FlushEvent::DirSync {
+                path: path.to_path_buf(),
+                mode,
+            });
+        });
+    }
+    dir.sync_all()
+        .map_err(|source| io_error("sync", path, source))
+}
+
+/// Open and flush the directory at `path` without following a symbolic link.
+fn sync_dir(path: &Path) -> Result<()> {
+    let dir = open_dir_for_sync(path)?;
+    sync_dir_handle(&dir, path)
+}
+
+/// Flush every directory inside `root` (deepest first) and then `root` itself,
+/// without following symbolic links, so directory entries and final modes are
+/// durable before the tree is renamed into place (STD-03 R5).
+///
+/// # Errors
+///
+/// `io_error` when a directory cannot be opened, listed, inspected or flushed.
+pub(crate) fn sync_tree_dirs(root: &Path) -> Result<()> {
+    let mut order = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        // Confirm the directory itself is not a symbolic link before listing it.
+        match inspect(&dir)? {
+            Entry::Dir => {}
+            found @ (Entry::Missing | Entry::File { .. } | Entry::Link { .. } | Entry::Other) => {
+                return Err(io_error(
+                    "open",
+                    &dir,
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("expected directory, found {found:?}"),
+                    ),
+                ));
+            }
+        }
+        let mut subdirs = Vec::new();
+        let entries = fs::read_dir(&dir).map_err(|source| io_error("list", &dir, source))?;
+        for entry in entries {
+            let entry = entry.map_err(|source| io_error("list", &dir, source))?;
+            let child = entry.path();
+            let meta = fs::symlink_metadata(&child)
+                .map_err(|source| io_error("inspect", &child, source))?;
+            if meta.file_type().is_dir() {
+                subdirs.push(child);
+            }
+        }
+        subdirs.sort();
+        pending.extend(subdirs);
+        order.push(dir);
+    }
+    for dir in order.into_iter().rev() {
+        #[cfg(test)]
+        injected_failure("tree_dir_sync", "sync", &dir)?;
+        sync_dir(&dir)?;
+    }
+    Ok(())
+}
+
+/// Flush `dest`'s parent directory without following a symbolic link at the
+/// parent itself, so a rename into that directory survives a crash (STD-03 R5).
+///
+/// # Errors
+///
+/// `io_error` when the parent directory cannot be opened or flushed.
+pub(crate) fn sync_parent_dir(dest: &Path) -> Result<()> {
+    let parent = match dest.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        Some(_) | None => Path::new("."),
+    };
+    #[cfg(test)]
+    injected_failure("parent_dir_sync", "sync", parent)?;
+    sync_dir(parent)
 }
 
 /// The injected failure of `step`, when the test asks for one.
@@ -897,6 +1035,9 @@ fn verify_and_open_child_dir_by_id(
             ),
         ));
     }
+    #[cfg(test)]
+    injected_failure("dir_sync", "sync", display_path)?;
+    sync_dir_handle(&verified, display_path)?;
     Ok(verified)
 }
 
