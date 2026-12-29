@@ -132,16 +132,98 @@ fn private_tempdir() -> cw_testkit::TempRoot {
     cw_testkit::TempRoot::new("CONSTELLATION").unwrap()
 }
 
+/// Copy a store into rollback journal mode with an unfinished hot journal,
+/// captured while a write transaction has flushed dirty pages to disk.
+fn setup_hot_rollback_journal(dir: &Path) -> (Store, Vec<u8>) {
+    use cw_sqlite::rusqlite::Connection;
+
+    let setup = private_tempdir();
+    let setup_store = Store::open(setup.path());
+    setup_store.write(|_| Ok(())).unwrap();
+    let conn = Connection::open(setup_store.path()).unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))
+        .unwrap();
+    assert!(mode.eq_ignore_ascii_case("delete"), "got {mode}");
+    conn.execute_batch(
+        "CREATE TABLE rollback_probe (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+         PRAGMA cache_size = 2;
+         BEGIN IMMEDIATE;",
+    )
+    .unwrap();
+    let payload = "x".repeat(4096);
+    for id in 0..8 {
+        conn.execute(
+            "INSERT INTO rollback_probe (id, body) VALUES (?1, ?2)",
+            (id, &payload),
+        )
+        .unwrap();
+    }
+    let journal_src = setup.path().join("registry.db-journal");
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+    let db_bytes = cw_fs::read(&setup_store.path(), cap).unwrap();
+    let journal_bytes = cw_fs::read(&journal_src, cap).unwrap();
+    assert!(
+        !journal_bytes.is_empty(),
+        "expected SQLite to flush a hot rollback journal"
+    );
+    drop(conn);
+
+    cw_fs::create_new(&dir.join("registry.db"), &db_bytes).unwrap();
+    cw_fs::create_new(&dir.join("registry.db-journal"), &journal_bytes).unwrap();
+    (Store::open(dir), journal_bytes)
+}
+
 #[test]
-fn rollback_journal_keeps_the_preflight_code() {
+fn hot_rollback_journal_matches_store_read_and_write_recovery() {
     let dir = private_tempdir();
-    let store = Store::open(dir.path());
+    let (store, journal_bytes) = setup_hot_rollback_journal(dir.path());
+    let journal_path = dir.path().join("registry.db-journal");
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+
+    // A strict read with missing sidecars reports store_wal_unavailable and
+    // leaves both the journal and the missing sidecars untouched.
+    let strict_err = store.read().unwrap_err();
+    assert_eq!(
+        strict_err.code(),
+        "store_wal_unavailable",
+        "got {strict_err:?}"
+    );
+    assert_eq!(strict_err.kind(), cw_base::Kind::Refused);
+    assert_eq!(cw_fs::read(&journal_path, cap).unwrap(), journal_bytes);
+    assert!(!cw_fs::inspect_file(&dir.path().join("registry.db-wal")).unwrap());
+    assert!(!cw_fs::inspect_file(&dir.path().join("registry.db-shm")).unwrap());
+
+    // An ordinary read (used by read_before_write) reports store_sqlite_error
+    // for SQLITE_READONLY_ROLLBACK and preserves the journal.
+    let read_err = store.read_before_write().unwrap_err();
+    assert_eq!(read_err.code(), "store_sqlite_error", "got {read_err:?}");
+    assert_eq!(read_err.kind(), cw_base::Kind::Io);
+    assert_eq!(cw_fs::read(&journal_path, cap).unwrap(), journal_bytes);
+
+    // Store::write permits SQLite to play back the hot journal and switch back to WAL.
     store.write(|_| Ok(())).unwrap();
-    cw_fs::create_new(&dir.path().join("registry.db-journal"), b"fixture").unwrap();
-    let source = cw_sqlite::Db::new(store.path(), &[])
-        .preflight()
-        .unwrap_err();
-    let error = cw_base::Error::from(Error::from(source));
-    assert_eq!(error.code(), "store_not_wal");
-    assert_eq!(error.kind(), cw_base::Kind::Refused);
+    assert!(
+        !cw_fs::inspect_file(&journal_path).unwrap(),
+        "SQLite should recover and clear the hot journal"
+    );
+    let snapshot = store.read().unwrap();
+    assert_eq!(snapshot.format(), Some(crate::current_format()));
+}
+
+#[test]
+fn hot_rollback_journal_with_sidecars_reports_sqlite_error_on_strict_read() {
+    let dir = private_tempdir();
+    let (store, journal_bytes) = setup_hot_rollback_journal(dir.path());
+    let journal_path = dir.path().join("registry.db-journal");
+    cw_fs::create_new(&dir.path().join("registry.db-wal"), b"").unwrap();
+    cw_fs::create_new(&dir.path().join("registry.db-shm"), b"").unwrap();
+
+    let err = store.read().unwrap_err();
+    assert_eq!(err.code(), "store_sqlite_error", "got {err:?}");
+    assert_eq!(err.kind(), cw_base::Kind::Io);
+    assert_eq!(
+        cw_fs::read(&journal_path, cw_fs::Cap::bytes(16 * 1024 * 1024)).unwrap(),
+        journal_bytes
+    );
 }

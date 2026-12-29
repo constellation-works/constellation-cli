@@ -168,6 +168,28 @@ fn damaged_registry_without_sidecars_keeps_its_code_on_both_surfaces() {
 }
 
 #[test]
+fn rollback_journal_without_sidecars_keeps_wal_unavailable_on_both_surfaces() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    support::drop_sidecars(&fx.root());
+    let journal = fx.root().join("registry.db-journal");
+    std::fs::write(&journal, b"fixture").unwrap();
+    support::make_private(&journal);
+    let before = support::state_of(&fx.root());
+    let out = fx.run(&["status", "--json"]);
+    assert!(!out.status.success());
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "store_wal_unavailable", "{error}");
+    assert_eq!(support::state_of(&fx.root()), before);
+    let mut session = Session::start(&fx);
+    let reply = session.call("status", &json!({}));
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert_eq!(reply["structuredContent"]["code"], error["code"]);
+    session.close();
+    assert_eq!(support::state_of(&fx.root()), before);
+}
+
+#[test]
 fn status_returns_what_json_prints() {
     // STD-01 R6, R10.
     let fx = Fixture::new();
