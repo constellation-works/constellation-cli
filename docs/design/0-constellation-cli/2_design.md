@@ -927,7 +927,7 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | `registry.db` is lost | `init`, then `hub add` on each Hub. Hub ids, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots. Nodes come back under the rule in the row above: a contained directory that exists is restored by `hub add`, and a pathless node needs `constellation node add <path> --hub <hub>` once its clone's sanitized `origin` (credentials removed, as step 2 defines) matches its `remote` |
 | A manifest names a node that is not on this machine | The node is reported as `missing` and not written, whether it has no `path`, a refused one, or a directory that is not there. Nothing is cloned ([what waits](#what-waits)) |
 | A download fails its signature or its checksum | The download is deleted and nothing is installed. The version in use is unchanged |
-| A new tool version will not start or reports another version | It is left unlinked under `tools/` and reported. The version in use is unchanged |
+| A new tool version will not start or reports another version | Nothing is published or installed: the staged attempt is removed and the failure is reported. The version in use is unchanged |
 | A plugin's fetched bytes do not match its digest | The fetch is deleted. The tool is never called |
 | A template snapshot no longer matches its digest | `init` refuses with `template_corrupt` and names `--refresh` |
 | A program the CLI calls hangs | It is stopped at its deadline: five minutes for a download, thirty seconds otherwise |
