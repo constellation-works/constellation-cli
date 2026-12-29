@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -360,9 +360,9 @@ A new Hub tracks finished results under `artifacts/`. The template ignores `tmp/
 
 | Tool | The CLI does | The CLI prints as a next step | Counted done when |
 |---|---|---|---|
-| Orbit (always) | Binds the workspace, running `orbit workspace init --name <name> --base-branch <branch>` when Orbit has none at the path | `orbit workspace init --mcp` for agent access, which edits client files the user should review | Orbit lists a workspace at this path |
+| Orbit (always) | Binds the workspace, running `orbit workspace init --name <name> --base-branch <branch>` when Orbit has none at the path | `cd <path> && orbit workspace init --mcp` for agent access, which edits client files the user should review | Orbit lists a workspace at this path |
 | Scribe | Nothing | `scribe init --provider <p> --target <path>`, which adds hooks to the project's provider settings | Scribe's init receipt is in the workspace |
-| Canon | Nothing | `canon adopt <ids> --canon-url <url>`, then `canon sync` and `canon check`. Which standards to adopt is the user's choice | `canon.toml` is in the workspace |
+| Canon | Nothing | `cd <path> && canon adopt <ids> --canon-url <url> && canon sync && canon check`. Which standards to adopt is the user's choice | `canon.toml` is in the workspace |
 | Formation | Writes `docs/domain/formation-house.md`, an empty house file, and names it in `AGENTS.md` | `formation init`, once per machine | The house file exists |
 
 Orbit's is the only tool command the CLI runs in a workspace. The others change provider settings or need a choice, so they are handed to the user and the agent as exact commands.
@@ -691,10 +691,19 @@ Versions before #268 were different for three tools: Canon, Scribe and Formation
 | Owner of an external install | Its own upgrade command |
 |---|---|
 | npm | `npm install --global <package>@latest` |
-| Homebrew | `brew upgrade constellation-works/tap/orbit`. The tap has no formula for the other tools, and the command says so |
-| cargo | `make install INSTALL_BIN_DIR="$HOME/.cargo/bin"` in the user's checkout: no tool is published on crates.io |
+| Homebrew | `brew upgrade constellation-works/tap/orbit`. The tap has no formula for the other tools: the command is `brew upgrade <formula>`, and a note beside it says so |
+| cargo | `make -C <checkout> install INSTALL_BIN_DIR="$HOME/.cargo/bin"`, with a note naming the repository `<checkout>` is a clone of: no tool is published on crates.io |
 | The tool's updater | `orbit update`, `scribe update`, `formation update` |
 | Canon by installer | Reinstall by the channel it came from |
+
+A printed command carries no `#` note, because interactive zsh does not read one. What the user has to know stands outside it: in `note` for an upgrade, in `why` for a next step.
+
+| Owner of an external install | Its removal command |
+|---|---|
+| npm | `npm uninstall --global <package>` |
+| Homebrew | `brew uninstall constellation-works/tap/orbit`; `brew uninstall <tool>` for the other tools |
+| cargo | `rm -- <path>` of the program in `~/.cargo/bin`, which `cargo install` and `make install` both put there; `cargo uninstall` does not know the second |
+| Any other | `rm -- <path>` |
 
 ### Safe upgrade and removal
 

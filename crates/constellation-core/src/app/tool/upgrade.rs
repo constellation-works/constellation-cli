@@ -118,6 +118,7 @@ fn plan_or_apply_all(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIte
             Some((_, owner)) => UpgradeAction::SkippedExternal {
                 owner: owner.as_str(),
                 command: owner.upgrade_command(&recipe),
+                note: owner.upgrade_note(&recipe),
             },
             None => UpgradeAction::SkippedAbsent,
         };

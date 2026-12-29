@@ -36,23 +36,20 @@ impl Owner {
     }
 
     /// The owner's own command that upgrades `recipe`'s tool, from a source
-    /// this project publishes. Where it publishes none, the command leaves the
-    /// name to the user and says so after `#`.
+    /// this project publishes. Where only the user knows part of it, the
+    /// command holds a placeholder and [`Self::upgrade_note`] says what goes
+    /// there. It carries no shell comment: interactive zsh does not read one.
     #[must_use]
     pub fn upgrade_command(self, recipe: &Recipe) -> String {
         let tool = recipe.tool.name();
         match self {
             Self::Npm => format!("npm install --global {}@latest", recipe.package),
-            Self::Homebrew => match recipe.formula {
-                Some(formula) => format!("brew upgrade {formula}"),
-                None => format!(
-                    "brew upgrade <formula>    # constellation-works publishes none for {tool}"
-                ),
-            },
-            Self::Cargo => format!(
-                "make install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\"    # in your checkout of {}",
-                recipe.repository()
-            ),
+            Self::Homebrew => {
+                format!("brew upgrade {}", recipe.formula.unwrap_or("<formula>"))
+            }
+            Self::Cargo => {
+                String::from("make -C <checkout> install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\"")
+            }
             Self::Installer | Self::Other => match recipe.tool {
                 Tool::Canon => String::from("reinstall Canon by the channel it came from"),
                 Tool::Orbit | Tool::Scribe | Tool::Formation => format!("{tool} update"),
@@ -60,17 +57,37 @@ impl Owner {
         }
     }
 
-    /// The owner's own command that removes `recipe`'s tool at `path`. A
-    /// file path is one quoted operand after `--`, so a POSIX shell passes it
+    /// What the user has to know to run [`Self::upgrade_command`], kept
+    /// outside the command; `None` when the command says it all.
+    #[must_use]
+    pub fn upgrade_note(self, recipe: &Recipe) -> Option<String> {
+        match self {
+            Self::Homebrew => recipe
+                .formula
+                .is_none()
+                .then(|| format!("constellation-works publishes none for {}", recipe.tool)),
+            Self::Cargo => Some(format!(
+                "<checkout> is your clone of {}",
+                recipe.repository()
+            )),
+            Self::Npm | Self::Installer | Self::Other => None,
+        }
+    }
+
+    /// The command that removes `recipe`'s tool at `path`. A file is removed
+    /// with `rm`, which works however it got there (`cargo uninstall` does
+    /// not know a program that `make install` put in `~/.cargo/bin`). The
+    /// path is one quoted operand after `--`, so a POSIX shell passes it
     /// literally (STD-05 R28).
     #[must_use]
     pub fn remove_command(self, recipe: &Recipe, path: &Path) -> String {
-        let tool = recipe.tool.name();
         match self {
             Self::Npm => format!("npm uninstall --global {}", recipe.package),
-            Self::Homebrew => format!("brew uninstall {tool}"),
-            Self::Cargo => format!("cargo uninstall {tool}"),
-            Self::Installer | Self::Other => {
+            Self::Homebrew => format!(
+                "brew uninstall {}",
+                recipe.formula.unwrap_or_else(|| recipe.tool.name())
+            ),
+            Self::Cargo | Self::Installer | Self::Other => {
                 format!("rm -- {}", shell_quote(&path.display().to_string()))
             }
         }

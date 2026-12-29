@@ -127,7 +127,8 @@ pub(super) fn uninstall(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<Uninsta
                 path: external.path.clone(),
                 version: status.version.as_ref().map(ToString::to_string),
                 owner: owner.as_str(),
-                command: owner.remove_command(&recipe, &external.path),
+                command: owner.remove_command(&recipe, external.installed_file()),
+                note: None,
             });
         }
         return Ok(UninstallReport {

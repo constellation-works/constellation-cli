@@ -251,6 +251,8 @@ pub(crate) struct UpgradeItemPayload {
     pub(crate) action: &'static str,
     /// The owner's own command, for an external install.
     pub(crate) command: Option<String>,
+    /// What the user has to know to run `command`.
+    pub(crate) note: Option<String>,
     /// What to run after it, which the CLI never runs.
     pub(crate) follow_ups: Vec<String>,
     /// Paths left in place for inspection.
@@ -263,15 +265,15 @@ pub(crate) struct UpgradeItemPayload {
 
 impl From<&UpgradeItem> for UpgradeItemPayload {
     fn from(item: &UpgradeItem) -> Self {
-        let command = match &item.action {
-            constellation_core::app::tool::UpgradeAction::SkippedExternal { command, .. } => {
-                Some(command.clone())
-            }
+        let (command, note) = match &item.action {
+            constellation_core::app::tool::UpgradeAction::SkippedExternal {
+                command, note, ..
+            } => (Some(command.clone()), note.clone()),
             constellation_core::app::tool::UpgradeAction::Unchanged
             | constellation_core::app::tool::UpgradeAction::Upgraded
             | constellation_core::app::tool::UpgradeAction::WouldUpgrade
             | constellation_core::app::tool::UpgradeAction::WouldReconcileCompletions
-            | constellation_core::app::tool::UpgradeAction::SkippedAbsent => None,
+            | constellation_core::app::tool::UpgradeAction::SkippedAbsent => (None, None),
         };
         let (completions, completions_detail) = completions_fields(item.completions.as_ref());
         Self {
@@ -280,6 +282,7 @@ impl From<&UpgradeItem> for UpgradeItemPayload {
             to: item.to.clone(),
             action: item.action.as_str(),
             command,
+            note,
             follow_ups: item.follow_ups.clone(),
             kept: item
                 .kept
@@ -491,6 +494,15 @@ pub(super) fn upgrade_table(upgrade: &UpgradePayload) -> Table {
             Cell::new(item.action),
             optional(next.as_deref()),
         ]);
+        if let Some(note) = &item.note {
+            table = table.row([
+                Cell::new(item.name),
+                optional(None),
+                optional(None),
+                Cell::new("note"),
+                Cell::new(note),
+            ]);
+        }
         for path in &item.kept {
             table = table.row([
                 Cell::new(item.name),

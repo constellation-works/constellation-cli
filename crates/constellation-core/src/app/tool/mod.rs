@@ -212,6 +212,18 @@ pub struct External {
     pub runs: bool,
 }
 
+impl External {
+    /// The file that removing this install has to take. For cargo it is the
+    /// program in `~/.cargo/bin` even when `PATH` reaches it through a link,
+    /// which alone would be left behind; else the entry `PATH` finds.
+    fn installed_file(&self) -> &Path {
+        match self.owner {
+            Owner::Cargo => &self.resolved,
+            Owner::Npm | Owner::Homebrew | Owner::Installer | Owner::Other => &self.path,
+        }
+    }
+}
+
 /// What `install` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstallReport {
@@ -326,6 +338,8 @@ pub enum UpgradeAction {
         owner: &'static str,
         /// The owner's own upgrade command.
         command: String,
+        /// What the user has to know to run it.
+        note: Option<String>,
     },
     /// Not installed.
     SkippedAbsent,
@@ -386,9 +400,10 @@ pub enum Error {
     },
     /// Another channel installed the tool; this CLI never touches it.
     #[error(
-        "{tool} at {} was installed by {owner}{}; this CLI leaves it alone: run `{command}`",
+        "{tool} at {} was installed by {owner}{}; this CLI leaves it alone: run `{command}`{}",
         path.display(),
-        version.as_ref().map(|version| format!(" (version {version})")).unwrap_or_default()
+        version.as_ref().map(|version| format!(" (version {version})")).unwrap_or_default(),
+        note.as_ref().map(|note| format!(" ({note})")).unwrap_or_default()
     )]
     External {
         /// Which tool.
@@ -401,6 +416,8 @@ pub enum Error {
         owner: &'static str,
         /// The owner's own command for what was asked.
         command: String,
+        /// What the user has to know to run it.
+        note: Option<String>,
     },
     /// The managed binary no longer matches its receipt.
     #[error(

@@ -103,6 +103,7 @@ pub(super) fn refuse_unowned(
             version: status.version.as_ref().map(ToString::to_string),
             owner: owner.as_str(),
             command: owner.upgrade_command(recipe),
+            note: owner.upgrade_note(recipe),
         });
     }
     Ok(())
