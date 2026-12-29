@@ -48,9 +48,10 @@ root one component at a time from `/` through every directory and symbolic
 link it traverses, including multi-hop link chains and their targets. Every
 traversed directory must belong to you or root, and a directory writable by
 your group or others also needs the sticky bit. Every traversed symbolic link
-must belong to you or root; dangling symbolic links and link chains exceeding
-40 hops are refused. The stricter rules above still apply inside
-`constellation`.
+must belong to you or root and may not sit directly inside a directory writable
+by your group or others (sticky or not); dangling symbolic links and link
+chains exceeding 40 hops are refused. The stricter rules above still apply
+inside `constellation`.
 
 The wrapper leaves refused files in place. For a directory error, check the
 named path or set `XDG_CACHE_HOME` to a safe absolute directory. For a digest

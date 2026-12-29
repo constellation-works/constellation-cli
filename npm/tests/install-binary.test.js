@@ -480,7 +480,15 @@ test('the lazy install checks symlink parent directories and multi-hop chains be
       assert.deepEqual(requests, []);
       assert.deepEqual(fs.readdirSync(target), []);
     }
-    fs.chmodSync(unsafeParent, 0o1777);
+    for (const stickyMode of [0o1770, 0o1777]) {
+      fs.chmodSync(unsafeParent, stickyMode);
+      const { outcome, requests } = await lazyInstall(t, cache);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /cache-link is a symbolic link inside a directory writable by group or others/);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(fs.readdirSync(target), []);
+    }
+    fs.chmodSync(unsafeParent, 0o755);
     const ok = await lazyInstall(t, cache);
     assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
     assert.equal(mode(cacheDirs(cache).at(-1)), 0o700);
@@ -507,7 +515,15 @@ test('the lazy install checks symlink parent directories and multi-hop chains be
       assert.deepEqual(requests, []);
       assert.deepEqual(fs.readdirSync(target), []);
     }
-    fs.chmodSync(middle, 0o1777);
+    for (const stickyMode of [0o1770, 0o1777]) {
+      fs.chmodSync(middle, stickyMode);
+      const { outcome, requests } = await lazyInstall(t, hop1);
+      assert.equal(outcome.code, 1, outcome.stderr);
+      assert.match(outcome.stderr, /hop2 is a symbolic link inside a directory writable by group or others/);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(fs.readdirSync(target), []);
+    }
+    fs.chmodSync(middle, 0o755);
     const ok = await lazyInstall(t, hop1);
     assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
     assert.equal(mode(cacheDirs(hop1).at(-1)), 0o700);
@@ -548,7 +564,7 @@ test('the lazy install checks symlink parent directories and multi-hop chains be
   }
 });
 
-test('the lazy install refuses foreign-owned symlinks inside a sticky parent before download, creation, or chmod', async (t) => {
+test('the lazy install refuses symlinks inside sticky shared parents and foreign-owned symlinks before download, creation, or chmod', async (t) => {
   const root = scratch(t);
   const sticky = path.join(root, 'sticky');
   const start = path.join(root, 'start');
@@ -561,22 +577,33 @@ test('the lazy install refuses foreign-owned symlinks inside a sticky parent bef
   fs.chmodSync(target, 0o700);
   fs.chmodSync(existing, 0o755);
 
-  const foreignLink = path.join(sticky, 'foreign-link');
+  const sharedLink = path.join(sticky, 'shared-link');
   const hop1 = path.join(start, 'hop1');
-  fs.symlinkSync(target, foreignLink);
-  fs.symlinkSync(foreignLink, hop1);
-  const hook = foreignSymlinkHook(t, root, [foreignLink]);
+  fs.symlinkSync(target, sharedLink);
+  fs.symlinkSync(sharedLink, hop1);
+  const hook = foreignSymlinkHook(t, root, [sharedLink]);
 
-  for (const cache of [foreignLink, hop1]) {
-    const { outcome, requests } = await lazyInstall(t, cache, { preload: [hook] });
+  for (const cache of [sharedLink, hop1]) {
+    const { outcome, requests } = await lazyInstall(t, cache);
     assert.equal(outcome.code, 1, outcome.stderr);
-    assert.match(outcome.stderr, /foreign-link is owned by another user/);
+    assert.match(outcome.stderr, /shared-link is a symbolic link inside a directory writable by group or others/);
     assert.deepEqual(requests, []);
     assert.equal(mode(existing), 0o755);
     assert.deepEqual(fs.readdirSync(existing), []);
   }
 
-  // Without the foreign owner, the same user-owned symlink chain inside the sticky parent succeeds.
+  // In a non-shared directory, foreign-owned symlinks are still refused while
+  // user-owned symlinks continue to work.
+  fs.chmodSync(sticky, 0o755);
+  for (const cache of [sharedLink, hop1]) {
+    const { outcome, requests } = await lazyInstall(t, cache, { preload: [hook] });
+    assert.equal(outcome.code, 1, outcome.stderr);
+    assert.match(outcome.stderr, /shared-link is owned by another user/);
+    assert.deepEqual(requests, []);
+    assert.equal(mode(existing), 0o755);
+    assert.deepEqual(fs.readdirSync(existing), []);
+  }
+
   const ok = await lazyInstall(t, hop1);
   assert.equal(ok.outcome.code, undefined, ok.outcome.stderr);
   assert.equal(mode(existing), 0o700);

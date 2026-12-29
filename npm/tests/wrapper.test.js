@@ -352,7 +352,11 @@ test('the wrapper checks symlink parent directories and multi-hop chains before 
       fs.chmodSync(unsafeParent, mode);
       await refused(/unsafe-parent is writable by .* without the sticky bit/, link);
     }
-    fs.chmodSync(unsafeParent, 0o1777);
+    for (const stickyMode of [0o1770, 0o1777]) {
+      fs.chmodSync(unsafeParent, stickyMode);
+      await refused(/cache-link is a symbolic link inside a directory writable by group or others/, link);
+    }
+    fs.chmodSync(unsafeParent, 0o755);
     assert.equal((await invoke(link)).stdout, 'released\n');
   }
 
@@ -371,7 +375,11 @@ test('the wrapper checks symlink parent directories and multi-hop chains before 
       fs.chmodSync(middle, mode);
       await refused(/middle is writable by .* without the sticky bit/, hop1);
     }
-    fs.chmodSync(middle, 0o1777);
+    for (const stickyMode of [0o1770, 0o1777]) {
+      fs.chmodSync(middle, stickyMode);
+      await refused(/hop2 is a symbolic link inside a directory writable by group or others/, hop1);
+    }
+    fs.chmodSync(middle, 0o755);
     assert.equal((await invoke(hop1)).stdout, 'released\n');
   }
 
@@ -397,22 +405,26 @@ test('the wrapper checks symlink parent directories and multi-hop chains before 
   }
 });
 
-test('the wrapper refuses foreign-owned symlinks inside a sticky parent before launch', async (t) => {
+test('the wrapper refuses symlinks inside sticky shared parents and foreign-owned symlinks before launch', async (t) => {
   const { root, cache, invoke, refused } = cachedInstall(t);
   const sticky = path.join(root, 'sticky');
   const start = path.join(root, 'start');
   fs.mkdirSync(sticky, { mode: 0o1777 });
   fs.chmodSync(sticky, 0o1777);
   fs.mkdirSync(start, { mode: 0o700 });
-  const foreignLink = path.join(sticky, 'foreign-link');
+  const sharedLink = path.join(sticky, 'shared-link');
   const hop1 = path.join(start, 'hop1');
-  fs.symlinkSync(cache, foreignLink);
-  fs.symlinkSync(foreignLink, hop1);
-  const hook = foreignSymlinkHook(root, [foreignLink]);
+  fs.symlinkSync(cache, sharedLink);
+  fs.symlinkSync(sharedLink, hop1);
+  const hook = foreignSymlinkHook(root, [sharedLink]);
   const env = { NODE_OPTIONS: `--require=${hook}` };
 
-  await refused(/foreign-link is owned by another user/, foreignLink, env);
-  await refused(/foreign-link is owned by another user/, hop1, env);
+  await refused(/shared-link is a symbolic link inside a directory writable by group or others/, sharedLink);
+  await refused(/shared-link is a symbolic link inside a directory writable by group or others/, hop1);
+
+  fs.chmodSync(sticky, 0o755);
+  await refused(/shared-link is owned by another user/, sharedLink, env);
+  await refused(/shared-link is owned by another user/, hop1, env);
   assert.equal((await invoke(hop1)).stdout, 'released\n');
 });
 
