@@ -278,7 +278,7 @@ fn output(outcome: Outcome, plan_only: bool) -> Output {
                     report.tool, report.version
                 ));
             }
-            let payload = InstallPayload::from(&report);
+            let payload = InstallPayload::from(&*report);
             let notice = payload.notice();
             Output {
                 notice,

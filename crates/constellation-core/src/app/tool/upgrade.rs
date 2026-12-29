@@ -77,6 +77,7 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
             UpgradeAction::Unchanged
         };
         let mut unchanged = item(tool, Some(managed.version.to_string()), None, action);
+        unchanged.kept = report.kept;
         unchanged.completions = report.completions;
         return Ok(unchanged);
     }
@@ -97,6 +98,7 @@ fn upgrade_one_locked(ctx: &Ctx<'_>, tool: Tool, mode: Mode) -> Result<UpgradeIt
         .iter()
         .map(|line| (*line).to_owned())
         .collect();
+    done.kept = report.kept;
     done.completions = report.completions;
     Ok(done)
 }
@@ -135,6 +137,7 @@ fn item(
         to,
         action,
         follow_ups: Vec::new(),
+        kept: Vec::new(),
         completions: None,
     }
 }

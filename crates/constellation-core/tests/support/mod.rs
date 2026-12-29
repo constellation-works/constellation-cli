@@ -223,9 +223,10 @@ fn answer(server: &mut Server, tools: &Path, call: &Call) -> Result<Reply, cw_ba
     }
     let program = PathBuf::from(&call.program);
     if let Ok(relative) = program.strip_prefix(tools) {
+        // Both staged and published binaries live directly below the version.
         let version = relative
-            .iter()
-            .nth(1)
+            .parent()
+            .and_then(Path::file_name)
             .unwrap()
             .to_string_lossy()
             .into_owned();

@@ -98,7 +98,7 @@ pub enum Outcome {
     /// One tool.
     Shown(Box<ToolStatus>),
     /// What `install` did or would do.
-    Installed(InstallReport),
+    Installed(Box<InstallReport>),
     /// What `upgrade` did or would do.
     Upgraded(UpgradeReport),
     /// What `uninstall` did or would do.
@@ -233,6 +233,8 @@ pub struct InstallReport {
     pub first_run: Option<String>,
     /// What to run after an upgrade.
     pub follow_ups: Vec<String>,
+    /// Leftover paths kept because ownership could not be established.
+    pub kept: Vec<PathBuf>,
     /// Whether shell completion scripts were written or skipped.
     pub completions: Option<CompletionsResult>,
 }
@@ -300,6 +302,8 @@ pub struct UpgradeItem {
     pub action: UpgradeAction,
     /// What to run after it, which the CLI never runs.
     pub follow_ups: Vec<String>,
+    /// Leftover paths kept because ownership could not be established.
+    pub kept: Vec<PathBuf>,
     /// Whether shell completion scripts were written or skipped.
     pub completions: Option<CompletionsResult>,
 }
@@ -463,6 +467,12 @@ pub enum Error {
         /// The digest of what arrived.
         actual: String,
     },
+    /// A target without sufficient ownership evidence.
+    #[error("{} is occupied and was kept. Inspect it before retrying", path.display())]
+    Occupied {
+        /// The path left untouched.
+        path: PathBuf,
+    },
     /// The archive holds no binary of the tool's name.
     #[error("{archive} holds no executable {tool}; nothing was installed")]
     BinaryMissing {
@@ -504,6 +514,7 @@ impl Error {
             Self::Download { .. } => "download_failed",
             Self::ChecksumMissing { .. } => "checksum_missing",
             Self::ChecksumMismatch { .. } => "checksum_mismatch",
+            Self::Occupied { .. } => "path_occupied",
             Self::BinaryMissing { .. } => "archive_without_binary",
             Self::VersionMismatch { .. } => "version_mismatch",
             Self::Failed(err) => err.code(),
@@ -520,6 +531,7 @@ impl Error {
             | Self::Needed { .. }
             | Self::ChecksumMissing { .. }
             | Self::ChecksumMismatch { .. }
+            | Self::Occupied { .. }
             | Self::BinaryMissing { .. }
             | Self::VersionMismatch { .. } => Kind::Refused,
             Self::NoRelease { .. } => Kind::Config,
@@ -609,7 +621,9 @@ impl App for ToolApp {
                 tool,
                 version,
                 dry_run,
-            } => install::install(ctx, tool, version, mode(dry_run)).map(Outcome::Installed),
+            } => install::install(ctx, tool, version, mode(dry_run))
+                .map(Box::new)
+                .map(Outcome::Installed),
             Command::Upgrade {
                 target,
                 confirm,

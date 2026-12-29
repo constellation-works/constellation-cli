@@ -168,6 +168,8 @@ pub(crate) struct InstallPayload {
     pub(crate) first_run: Option<String>,
     /// What to run after a version change, which the CLI never runs.
     pub(crate) follow_ups: Vec<String>,
+    /// Paths left in place for inspection.
+    pub(crate) kept: Vec<String>,
     /// `installed`, `skipped`, or `null` when completions were not run.
     pub(crate) completions: Option<&'static str>,
     /// Why completions were skipped, when `completions` is `skipped`.
@@ -206,6 +208,11 @@ impl From<&InstallReport> for InstallPayload {
             verified_by: report.verified_by.clone(),
             first_run: report.first_run.clone(),
             follow_ups: report.follow_ups.clone(),
+            kept: report
+                .kept
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
             completions,
             completions_detail,
         }
@@ -246,6 +253,8 @@ pub(crate) struct UpgradeItemPayload {
     pub(crate) command: Option<String>,
     /// What to run after it, which the CLI never runs.
     pub(crate) follow_ups: Vec<String>,
+    /// Paths left in place for inspection.
+    pub(crate) kept: Vec<String>,
     /// `installed`, `skipped`, or `null` when completions were not run.
     pub(crate) completions: Option<&'static str>,
     /// Why completions were skipped, when `completions` is `skipped`.
@@ -272,6 +281,11 @@ impl From<&UpgradeItem> for UpgradeItemPayload {
             action: item.action.as_str(),
             command,
             follow_ups: item.follow_ups.clone(),
+            kept: item
+                .kept
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
             completions,
             completions_detail,
         }
@@ -430,6 +444,9 @@ pub(super) fn install_text(install: &InstallPayload) -> String {
     if let Some(first_run) = &install.first_run {
         rows.push(field("NEXT", first_run));
     }
+    for path in &install.kept {
+        rows.push(field("KEPT", path));
+    }
     for follow_up in &install.follow_ups {
         rows.push(field("THEN", follow_up));
     }
@@ -467,6 +484,15 @@ pub(super) fn upgrade_table(upgrade: &UpgradePayload) -> Table {
             Cell::new(item.action),
             optional(next.as_deref()),
         ]);
+        for path in &item.kept {
+            table = table.row([
+                Cell::new(item.name),
+                optional(None),
+                optional(None),
+                Cell::new("kept"),
+                Cell::new(path),
+            ]);
+        }
     }
     table
 }

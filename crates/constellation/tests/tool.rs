@@ -28,6 +28,62 @@ fn json(bytes: &[u8]) -> serde_json::Value {
 }
 
 #[test]
+fn occupied_version_is_reported_without_changing_its_contents() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    fx.publish_orbit("0.60.0");
+    let dir = fx.root().join("tools/orbit/0.60.0");
+    std::fs::create_dir_all(&dir).unwrap();
+    let notes = dir.join("notes");
+    std::fs::write(&notes, "keep").unwrap();
+    let out = fx.run(&["tool", "install", "orbit", "--json"]);
+    assert!(!out.status.success());
+    let err = json(&out.stderr);
+    assert_eq!(err["code"], "path_occupied");
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains(dir.to_str().unwrap())
+    );
+    assert_eq!(std::fs::read_to_string(notes).unwrap(), "keep");
+}
+
+#[test]
+fn kept_paths_survive_install_and_upgrade_in_both_views() {
+    for json_view in [false, true] {
+        let fx = Fixture::new();
+        fx.ok(&["init"]);
+        let incoming = fx.root().join("tools/orbit/.incoming");
+        std::fs::create_dir_all(&incoming).unwrap();
+        let notes = incoming.join("notes");
+        std::fs::write(&notes, "keep").unwrap();
+        for (version, verb) in [("0.59.0", "install"), ("0.60.0", "upgrade")] {
+            fx.publish_orbit(version);
+            let mut args = vec!["tool", verb, "orbit"];
+            if json_view {
+                args.push("--json");
+            }
+            let out = fx.ok(&args);
+            if json_view {
+                let value = json(&out.stdout);
+                let row = if verb == "install" {
+                    &value
+                } else {
+                    &value["tools"][0]
+                };
+                assert_eq!(row["kept"], serde_json::json!([incoming]));
+            } else {
+                let text = support::text(&out.stdout);
+                assert!(text.to_lowercase().contains("kept"), "{text}");
+                assert!(text.contains(incoming.to_str().unwrap()), "{text}");
+            }
+            assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep");
+        }
+    }
+}
+
+#[test]
 fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     let fx = Fixture::new();
     fx.publish_orbit("0.60.0");
@@ -49,7 +105,7 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(std::fs::read_link(root.join("bin/orbit")).unwrap(), binary);
     let receipt = json(&std::fs::read(root.join("tools/orbit/0.60.0/receipt.json")).unwrap());
     assert_eq!(receipt["verified"], "signature");
-    assert!(!present(&root.join("tools/orbit/.incoming")));
+    assert_no_attempts(&root);
     for (rel, shell) in [
         ("completions/zsh/_orbit", "zsh"),
         ("completions/bash/orbit.bash", "bash"),
@@ -83,7 +139,7 @@ fn a_tampered_release_is_refused_and_nothing_is_linked() {
     let root = fx.root();
     assert!(!present(&root.join("bin/orbit")));
     assert!(!present(&root.join("tools/orbit/0.60.0")));
-    assert!(!present(&root.join("tools/orbit/.incoming")));
+    assert_no_attempts(&root);
 
     let fx = Fixture::new();
     fx.publish_orbit("0.60.0");
@@ -91,6 +147,17 @@ fn a_tampered_release_is_refused_and_nothing_is_linked() {
     let out = fx.run(&["tool", "install", "orbit", "--json"]);
     assert_eq!(json(&out.stderr)["code"], "signature_invalid");
     assert!(!present(&fx.root().join("bin/orbit")));
+    assert_no_attempts(&fx.root());
+}
+
+fn assert_no_attempts(root: &std::path::Path) {
+    for entry in std::fs::read_dir(root.join("tools/orbit")).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(
+            name != ".incoming" && !name.as_encoded_bytes().starts_with(b".incoming-"),
+            "leftover attempt {name:?}"
+        );
+    }
 }
 
 #[test]

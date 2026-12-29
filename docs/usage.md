@@ -157,24 +157,18 @@ are already gone but the row remains, retrying uninstall removes the leftover
 completion scripts and row while preserving a replacement external link. If the
 final removal of the marker itself fails, a confirmed retry clears it. An
 install or upgrade that fetches a new version clears a leftover marker
-immediately before placing its tree — unpacking Orbit's archive through a
-staging directory, or writing the standalone executable under
-`tools/<tool>/.incoming/stage/` and renaming it to
-`tools/<tool>/<version>/` (and before recording, pruning, or writing
-completions on the already-current or kept-receipt paths, which place no
-tree), so the marker never authorizes removing a later install's tree. A
-download or signature-verification failure happens before that clearance
-and leaves the marker in place; a failure while placing the tree happens
-after it, leaving no partial version tree.
+after verifying the download and before staging the payload. An install
+that reuses a version clears the marker before recording that version.
+A failed download or signature check leaves the marker in place.
 
 `tool install` and `tool upgrade` manage Orbit, Canon, Scribe and Formation.
+Each attempt uses a fresh private `tools/<tool>/.incoming-<id>/` directory.
 The CLI downloads the platform asset, checksum list and signature with
-`curl`. It verifies the list with the tool's own compiled-in release key
-and checks the asset's SHA-256 against the list. It unpacks Orbit's archive
-through a staging directory, or writes the standalone Canon, Scribe or
-Formation executable under `tools/<tool>/.incoming/stage/` and renames it
-to `tools/<tool>/<version>/`. It runs
-the new binary once with `--version`, writes its receipt and only then
+`curl`. It verifies the list with the tool's compiled-in release key and
+checks the asset's SHA-256. It unpacks Orbit or writes the standalone
+executable in that directory, runs `--version` there and writes a receipt
+covering the entire payload. It renames the completed directory to
+`tools/<tool>/<version>/` and only then
 points `bin/<tool>` at it. If a step fails before that switch succeeds, the
 previous version remains active. A later failure while recording the
 installation, pruning old versions or writing completion scripts is reported
@@ -182,6 +176,16 @@ but does not switch the active link back. After clearing the cause of a
 completion-write failure, rerun `constellation tool upgrade <tool>` to
 reconcile completions with the active version; the tool may report that its
 version is unchanged.
+
+An occupied destination without a matching receipt stops installation with
+`path_occupied`. Inspect the named directory and move it aside yourself
+before retrying. An abandoned download can stay where it is. A new attempt
+uses a different directory. The CLI lists leftover attempts and superseded
+versions it could not verify as `kept` paths. In JSON and MCP, `kept` is
+an array of paths on the install result and each upgrade item. Review them
+before removing anything. Older binary-only receipts still support rollback
+but cannot authorize automatic pruning.
+
 `install --version <previous>` links a kept earlier version again. `upgrade`
 keeps the previous version and prints the tool's
 follow-up commands without running them; `upgrade --all` prints its plan

@@ -85,9 +85,9 @@ app/                 Defines one app per subject; imports composition, host, nex
   tool/
     mod.rs           Command, Outcome, the reports, Error, exec; ToolApp; inspect() for status; how hub and plugin address Orbit (the checked root and scope, a call's environment, the printed `orbit [--root <dir>]` command)
     probe.rs         one tool as found: PATH, bin/<tool>, receipts, versions, owners
-    install.rs       resolve, download, verify, unpack Orbit's archive or write the standalone binary, run once, receipt, link, record
+    install.rs       resolve, download, verify, stage privately, check the version, write the inventory receipt, publish, link, record, prune verified older versions
     upgrade.rs       one tool or --all, a plan unless confirmed
-    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, a valid marker alone authorizes the retry even when the row is missing or names another version (a row alone never does), then clears marker; an install or upgrade that fetches a new version clears a leftover marker immediately before placing its tree — unpacking Orbit's archive through a staging directory or writing the standalone Canon, Scribe or Formation binary under .incoming/stage/ and renaming it to the version directory (download and verification failures precede the clearance; placement failures follow it) — and, on the already-current or kept-receipt paths that place no tree, before recording, pruning, or writing completions; never a tool's own data
+    uninstall.rs     completions, durable version marker, managed link, tools/<tool>, row; after unlink succeeds but tree removal fails, a valid marker alone authorizes the retry even when the row is missing or names another version (a row alone never does), then clears marker; an install or upgrade that fetches a new version clears a leftover marker after download verification and before staging the payload and receipt under .incoming-<id>/, and clears it before recording a reused version; never a tool's own data
     rule/            recipes (compiled in), owners of external programs, version parsing
   catalog/
     mod.rs           Command, Outcome, the reports, Error, exec; CatalogApp; inspect() for status

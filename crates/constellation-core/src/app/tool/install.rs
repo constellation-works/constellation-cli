@@ -10,7 +10,7 @@
 use constellation_store::contract::{Receipt, Tool, ToolInstall, Version};
 use constellation_store::digest;
 use constellation_store::receipt::{self, RECEIPT_FILE};
-use constellation_store::tree::{Entry, TreeFile};
+use constellation_store::tree::{Change, Entry, TreeFile};
 use constellation_system::Call;
 use constellation_system::release;
 use std::path::{Path, PathBuf};
@@ -123,7 +123,7 @@ pub(super) fn latest(host: &Host, recipe: &Recipe) -> Result<Version, Error> {
 
 /// Make `version` the one `bin/<tool>` points at: unchanged when it already
 /// is, relinked when its directory holds a matching receipt (a rollback),
-/// else downloaded, verified, placed, run once and recorded.
+/// else downloaded, verified, probed and published with its receipt.
 pub(super) fn put_version(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
@@ -134,11 +134,15 @@ pub(super) fn put_version(
 ) -> Result<InstallReport, Error> {
     let host = ctx.state();
     let tool = recipe.tool;
-    let dir = host
-        .machine()
-        .tools_dir()
-        .join(tool.name())
-        .join(version.to_string());
+    let parent = host.machine().tools_dir().join(tool.name());
+    let dir = parent.join(version.to_string());
+    let leftovers = host
+        .tree()
+        .list(&parent)?
+        .into_iter()
+        .filter(|name| name == ".incoming" || name.starts_with(".incoming-"))
+        .map(|name| parent.join(name))
+        .collect();
     let binary = dir.join(tool.name());
     let current = status
         .managed
@@ -156,6 +160,7 @@ pub(super) fn put_version(
         verified_by: None,
         first_run: (status.state != super::ToolState::Ready).then(|| recipe.first_run.to_owned()),
         follow_ups: Vec::new(),
+        kept: leftovers,
         completions: None,
     };
 
@@ -176,7 +181,10 @@ pub(super) fn put_version(
         return Ok(report);
     }
     report.previous = current.clone();
-    let kept = probe::receipt_matches(host, &dir, &binary)?;
+    let kept = probe::receipt_matches(host, tool, version, &dir, &binary);
+    if kept.is_none() && host.tree().entry(&dir)? != Entry::Missing {
+        return Err(Error::Occupied { path: dir });
+    }
     report.result = match (&kept, mode) {
         (Some(_), Mode::Plan) => InstallResult::WouldRelink,
         (None, Mode::Plan) => InstallResult::WouldInstall,
@@ -189,7 +197,7 @@ pub(super) fn put_version(
 
     let key = match kept {
         Some(key) => key,
-        None => fetch(ctx, recipe, &asset, version, &dir, &binary)?,
+        None => fetch(ctx, recipe, &asset, version, &dir)?,
     };
     report.verified_by = Some(key);
     let bin_dir = host.machine().bin_dir();
@@ -203,7 +211,7 @@ pub(super) fn put_version(
     record(ctx, recipe, &report, &binary)?;
     #[cfg(feature = "test-support")]
     ctx.state().checkpoint("prune")?;
-    prune(host, tool, version, current.as_ref())?;
+    prune(host, tool, version, current.as_ref(), &mut report.kept)?;
     report.completions = Some(install_completions(host, tool, &binary)?);
     Ok(report)
 }
@@ -319,57 +327,73 @@ fn run_completions(
     Ok(reply.stdout)
 }
 
-/// Download the release into `tools/<tool>/.incoming/`, verify the
-/// signature and the asset's digest, place it in `dir`, run the new
-/// binary once and write its receipt. Returns the id of the key that
-/// verified it. A failure before placement leaves nothing; a binary that
-/// will not start or reports another version is left unlinked in `dir`.
+/// Use a new private directory for each attempt. Never reclaim a previous stage.
 fn fetch(
     ctx: &Ctx<'_>,
     recipe: &Recipe,
     asset: &str,
     version: &Version,
     dir: &Path,
-    binary: &Path,
 ) -> Result<String, Error> {
     let host = ctx.state();
-    let tool = recipe.tool;
-    let tool_dir = host.machine().tools_dir().join(tool.name());
-    let incoming = tool_dir.join(".incoming");
-    host.tree().remove_tree(&incoming)?;
-    host.tree().ensure_dir(&incoming)?;
-    if host.tree().entry(dir)? != Entry::Missing {
-        // An earlier attempt that never got a receipt: start it again.
-        host.tree().remove_tree(dir)?;
+    let id = host.mint_id(ctx.now())?;
+    let incoming = dir.with_file_name(format!(".incoming-{}", id.as_str()));
+    if host.tree().ensure_dir(&incoming)? != Change::Created {
+        return Err(Error::Occupied { path: incoming });
     }
+    let result = prepare(ctx, recipe, asset, version, &incoming, dir);
+    let cleanup = host.tree().remove_tree(&incoming);
+    let key = result?;
+    cleanup?;
+    Ok(key)
+}
 
-    let verified = download_and_verify(ctx, recipe, asset, version, &incoming);
-    let (key, bytes) = match verified {
-        Ok(verified) => verified,
-        Err(err) => {
-            host.tree().remove_tree(&incoming)?;
-            return Err(err);
-        }
-    };
+/// Nothing reaches the final version path until the probe and receipt are complete.
+fn prepare(
+    ctx: &Ctx<'_>,
+    recipe: &Recipe,
+    asset: &str,
+    version: &Version,
+    incoming: &Path,
+    dir: &Path,
+) -> Result<String, Error> {
+    let host = ctx.state();
+    let tree = host.tree();
+    let tool = recipe.tool;
+    let (key, bytes) = download_and_verify(ctx, recipe, asset, version, incoming)?;
     #[cfg(feature = "test-support")]
-    ctx.state().checkpoint("unpack")?;
-    // An uninstall marker authorizes removing the whole tool directory, which
-    // this install is about to write into. Clear it first, so a marker left by
-    // a finished uninstall never reaches a tree this install created.
-    let placed = super::clear_uninstall_marker(host, tool)
-        .and_then(|()| place(ctx, recipe, bytes, &incoming, dir));
-    host.tree().remove_tree(&incoming)?;
-    placed?;
-
-    if !matches!(host.tree().entry(binary)?, Entry::File { executable: true }) {
-        host.tree().remove_tree(dir)?;
+    host.checkpoint("unpack")?;
+    super::clear_uninstall_marker(host, tool)?;
+    let staged = incoming.join(version.to_string());
+    match recipe.layout {
+        ReleaseLayout::TarGz => {
+            tree.unpack(&bytes, &staged)?;
+        }
+        ReleaseLayout::Binary => {
+            tree.materialize(
+                &staged,
+                &[TreeFile {
+                    path: tool.name().to_owned(),
+                    bytes,
+                    executable: true,
+                }],
+            )?;
+        }
+    }
+    let binary = staged.join(tool.name());
+    if !matches!(tree.entry(&binary)?, Entry::File { executable: true }) {
         return Err(Error::BinaryMissing {
             tool,
             archive: asset.to_owned(),
         });
     }
+    let path = staged.join(RECEIPT_FILE);
+    if tree.entry(&path)? != Entry::Missing {
+        return Err(Error::Occupied { path });
+    }
+    let (files, payload) = probe::inventory(host, &staged)?;
     let reported =
-        probe::run_version(host, tool, binary).map_err(|detail| Error::VersionMismatch {
+        probe::run_version(host, tool, &binary).map_err(|detail| Error::VersionMismatch {
             tool,
             expected: version.to_string(),
             reported: detail,
@@ -381,54 +405,30 @@ fn fetch(
             reported: reported.to_string(),
         });
     }
-
     #[cfg(feature = "test-support")]
-    ctx.state().checkpoint("receipt")?;
+    host.checkpoint("receipt")?;
     let receipt = Receipt {
         tool,
         version: version.clone(),
-        digest: host.tree().file_digest(binary)?,
+        digest: tree.file_digest(&binary)?,
+        files: Some(files),
+        tree: Some(payload),
         source_url: recipe.asset_url(version, asset),
         verified: String::from("signature"),
         key: key.clone(),
         verified_at: ctx.now(),
     };
-    host.tree()
-        .write_file(&dir.join(RECEIPT_FILE), &receipt::render_receipt(&receipt)?)?;
-    Ok(key)
-}
-
-/// Put the verified asset in `dir`, which appears only once it is whole.
-/// Unpacking an archive stages its own sibling; a standalone binary is
-/// written under `incoming`, which the caller removes, and then renamed.
-fn place(
-    ctx: &Ctx<'_>,
-    recipe: &Recipe,
-    bytes: Vec<u8>,
-    incoming: &Path,
-    dir: &Path,
-) -> Result<(), Error> {
-    let tree = ctx.state().tree();
-    match recipe.layout {
-        ReleaseLayout::TarGz => {
-            tree.unpack(&bytes, dir)?;
-        }
-        ReleaseLayout::Binary => {
-            let staged = incoming.join("stage");
-            tree.materialize(
-                &staged,
-                &[TreeFile {
-                    path: recipe.tool.name().to_owned(),
-                    bytes,
-                    executable: true,
-                }],
-            )?;
-            #[cfg(feature = "test-support")]
-            ctx.state().checkpoint("publish")?;
-            tree.publish_dir(&staged, dir)?;
-        }
+    if tree.entry(&path)? != Entry::Missing {
+        return Err(Error::Occupied { path });
     }
-    Ok(())
+    tree.write_file(&path, &receipt::render_receipt(&receipt)?)?;
+    if !probe::owns_tree(host, tool, version, &staged) {
+        return Err(Error::Occupied { path: staged });
+    }
+    #[cfg(feature = "test-support")]
+    host.checkpoint("publish")?;
+    tree.publish_dir(&staged, dir)?;
+    Ok(key)
 }
 
 /// Fetch the checksum list, its signature and the asset into `incoming`,
@@ -541,16 +541,28 @@ fn record(
     Ok(())
 }
 
-/// Delete every version directory but `keep` and `previous`.
-fn prune(host: &Host, tool: Tool, keep: &Version, previous: Option<&Version>) -> Result<(), Error> {
+/// Prune only verified superseded payloads and report unproven candidates.
+fn prune(
+    host: &Host,
+    tool: Tool,
+    keep: &Version,
+    previous: Option<&Version>,
+    kept: &mut Vec<PathBuf>,
+) -> Result<(), Error> {
     let tool_dir = host.machine().tools_dir().join(tool.name());
     for name in host.tree().list(&tool_dir)? {
         let Ok(version) = name.parse::<Version>() else {
             continue;
         };
-        if version != *keep && Some(&version) != previous {
+        if name != version.to_string() {
+            kept.push(tool_dir.join(name));
+        } else if version != *keep && Some(&version) != previous {
             let dir: PathBuf = tool_dir.join(&name);
-            host.tree().remove_tree(&dir)?;
+            if probe::owns_tree(host, tool, &version, &dir) {
+                host.tree().remove_tree(&dir)?;
+            } else {
+                kept.push(dir);
+            }
         }
     }
     Ok(())
