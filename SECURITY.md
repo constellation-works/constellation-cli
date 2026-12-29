@@ -42,6 +42,12 @@ A change that knowingly leaves a limit lists it here in the same change.
   download runs `git` or `curl` as a child process. On Unix, its data
   directory is checked to be owner-only on every read and write; it is not
   built for a directory other users can write.
+- **The npm wrapper launches the cached executable by path.** It checks
+  ownership and Unix mode bits along the resolved path and verifies the
+  executable against the package digest. The operating system reopens the
+  path at launch. A process running as the same user or as root can replace
+  the file between verification and launch. Use a local cache where access
+  control lists do not grant additional write access to other users.
 - **A signed release list is not tied to one version.** If the download is
   replaced with another signed Orbit release, the CLI notices only after
   running that program once for its version, and does not link it.

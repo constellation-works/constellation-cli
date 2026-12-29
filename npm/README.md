@@ -41,10 +41,16 @@ The cache must be writable by the invoking user. That stored copy is checked
 again before every run. The command refuses it, with a non-zero exit, when its
 SHA-256 no longer matches the pin, or when the `constellation` directory in the
 cache, a directory below it or the executable is a symbolic link, is not owned
-by you, or is writable by your group or by others. The cache directory above
-`constellation` may be a symbolic link, but it must belong to you or to root,
-and if anyone can write to it, it needs the sticky bit. A refused copy is left
-in place; remove it to download a fresh one. The download itself makes those
+by you, or is writable by your group or by others. The cache root may be a symbolic link. Before download
+and launch, the wrapper checks every directory from `/` through the resolved
+cache root. Each must belong to you or root. A directory writable by your
+group or others also needs the sticky bit and the next entry must belong
+to you or root. The stricter rules above still apply inside `constellation`.
+
+The wrapper leaves refused files in place. For a directory error, check the
+named path or set `XDG_CACHE_HOME` to a safe absolute directory. For a digest
+mismatch, remove the cached executable to download a fresh copy on the next
+run. The download itself makes those
 directories and the executable accessible to you alone. To use a local build
 instead, set `CONSTELLATION_BINARY` to its absolute path.
 

@@ -45,36 +45,59 @@ function assertPrivate(file, stats, kind) {
 // The cache root is shared with other programs, so it need not be private, but
 // nobody else may be able to replace what this package keeps in it.
 function assertRoot(dir) {
-  const stats = fs.statSync(dir);
+  const stats = fs.lstatSync(dir);
+  if (!stats.isDirectory()) throw unsafe(dir, 'is not a directory');
   if (process.geteuid && stats.uid !== process.geteuid() && stats.uid !== 0) {
     throw unsafe(dir, 'is owned by another user');
   }
-  if (stats.mode & 0o002 && !(stats.mode & 0o1000)) throw unsafe(dir, 'is writable by others without the sticky bit');
+  if (stats.mode & 0o1000) return; // The next entry must still pass its own ownership check.
+  if (stats.mode & 0o002) throw unsafe(dir, 'is writable by others without the sticky bit');
+  if (stats.mode & 0o020) throw unsafe(dir, 'is writable by group without the sticky bit');
 }
 
-// Checks every level of the cache from the resolved root and returns the
-// physical directory that holds the binary, or null when a level is missing.
-// With `create`, missing levels are made and every level is set to owner-only;
-// an unsafe one is refused, never repaired.
-function checkCacheDir({ create = false } = {}) {
-  if (create) fs.mkdirSync(cacheRoot(), { recursive: true, mode: 0o700 });
-  let dir;
+function makeDirectory(dir) {
   try {
-    dir = fs.realpathSync(cacheRoot());
+    fs.mkdirSync(dir, { mode: 0o700 });
   } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
+    if (err.code !== 'EEXIST') throw err;
   }
+}
+
+// Resolve the existing prefix once. Walk its physical path from the filesystem
+// root before creating anything, then use only that path for writes and launch.
+function checkedRoot(create) {
+  let existing = cacheRoot();
+  const missing = [];
+  while (!lstatIfPresent(existing)) {
+    const name = path.basename(existing);
+    if (!name || name === '..' || name === '.') throw unsafe(existing, 'cannot be resolved');
+    missing.push(name);
+    existing = path.dirname(existing);
+  }
+  const resolved = fs.realpathSync.native(existing);
+  let dir = path.parse(resolved).root;
   assertRoot(dir);
+  for (const name of resolved.slice(dir.length).split(path.sep).filter(Boolean)) {
+    dir = path.join(dir, name);
+    assertRoot(dir);
+  }
+  if (!create && missing.length) return null;
+  for (const name of missing.reverse()) {
+    dir = path.join(dir, name);
+    makeDirectory(dir);
+    assertRoot(dir);
+  }
+  return dir;
+}
+
+// Package directories have stricter permissions than the shared cache root.
+// Refuse unsafe entries before tightening permissions on an existing directory.
+function checkCacheDir({ create = false } = {}) {
+  let dir = checkedRoot(create);
+  if (!dir) return null;
   for (const level of cacheLevels()) {
     dir = path.join(dir, level);
-    if (create) {
-      try {
-        fs.mkdirSync(dir, { mode: 0o700 });
-      } catch (err) {
-        if (err.code !== 'EEXIST') throw err;
-      }
-    }
+    if (create) makeDirectory(dir);
     const stats = lstatIfPresent(dir);
     if (!stats) return null;
     assertPrivate(dir, stats, 'directory');

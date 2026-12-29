@@ -377,7 +377,8 @@ function exitLike(signal, code) {
 }
 
 // The lazily downloaded binary, or null when there is none. It runs only from a
-// private cache and only with the bytes this package pins (STD-05 R9, R29).
+// checked physical path after verifying the pin. Launch reopens this path,
+// so the directory checks must exclude replacement by other users (STD-05 R9, R29).
 function cachedBinary() {
   const { cacheBinDir, checkCacheDir, readPrivateFile } = require('../scripts/cache-path');
   try {

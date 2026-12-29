@@ -288,6 +288,29 @@ test('a world-writable cache root is refused unless it is sticky', async (t) => 
   assert.equal((await invoke()).stdout, 'released\n');
 });
 
+test('a group-writable cache root requires sticky protection', async (t) => {
+  const { cache, invoke, refused } = cachedInstall(t);
+  fs.chmodSync(cache, 0o770);
+  await refused(/is writable by group without the sticky bit/);
+  fs.chmodSync(cache, 0o1770);
+  assert.equal((await invoke()).stdout, 'released\n');
+});
+
+test('the wrapper checks resolved ancestors even through a cache root link', async (t) => {
+  const { root, cache, invoke, refused } = cachedInstall(t);
+  const parent = path.join(root, 'shared');
+  const target = path.join(parent, 'nested', 'cache');
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  fs.renameSync(cache, target);
+  fs.symlinkSync(target, cache);
+  for (const mode of [0o770, 0o777]) {
+    fs.chmodSync(parent, mode);
+    await refused(/shared is writable by .* without the sticky bit/);
+  }
+  fs.chmodSync(parent, 0o1777);
+  assert.equal((await invoke()).stdout, 'released\n');
+});
+
 // --- cancellation and descendant supervision -------------------------------
 
 const { spawn } = require('node:child_process');
