@@ -57,8 +57,182 @@ impl Drop for ChildGuard {
     }
 }
 
+/// Resets private-directory race hooks on drop so a panic or early error
+/// cannot leak a hook into another test running on the same thread.
+struct PrivateDirHookGuard;
+
+impl Drop for PrivateDirHookGuard {
+    fn drop(&mut self) {
+        tree::BEFORE_PRIVATE_DIR_CREATE.with(|hook| *hook.borrow_mut() = None);
+        tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| *hook.borrow_mut() = None);
+        tree::BEFORE_PRIVATE_DIR_CHMOD.with(|hook| *hook.borrow_mut() = None);
+    }
+}
+
 fn temp() -> cw_testkit::TempRoot {
     cw_testkit::TempRoot::new("CONSTELLATION").unwrap()
+}
+
+#[test]
+fn ensure_dir_does_not_change_permissions_of_a_replacement() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let target = temp.path().join("target");
+    let unrelated = temp.path().join("unrelated");
+    let unrelated_file = unrelated.join("keep.txt");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&unrelated_file, b"keep\n").unwrap();
+    fs::set_permissions(&unrelated_file, fs::Permissions::from_mode(0o644)).unwrap();
+    let hook_target = target.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_target).unwrap();
+            std::os::unix::fs::symlink(&hook_unrelated, &hook_target).unwrap();
+        }));
+    });
+    assert!(tree::ensure_dir(&target).is_err());
+    assert_eq!(
+        fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert_eq!(
+        fs::metadata(&unrelated_file).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}
+
+#[test]
+fn ensure_dir_does_not_change_permissions_of_a_directory_replacement() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let target = temp.path().join("target");
+    let unrelated = temp.path().join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+    let hook_target = target.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_target).unwrap();
+            fs::rename(&hook_unrelated, &hook_target).unwrap();
+        }));
+    });
+    assert!(tree::ensure_dir(&target).is_err());
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
+
+#[test]
+fn ensure_dir_already_exists_refuses_symlink_and_preserves_existing_directory() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+
+    // Direct pre-existing real directory keeps its permissions.
+    let existing = temp.path().join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(tree::ensure_dir(&existing).unwrap(), Change::Unchanged);
+    assert_eq!(
+        fs::metadata(&existing).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+
+    // Concurrent AlreadyExists with a symlink to a directory is refused.
+    let unrelated = temp.path().join("unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+    let raced_link = temp.path().join("raced-link");
+    let hook_link = raced_link.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::BEFORE_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            std::os::unix::fs::symlink(&hook_unrelated, &hook_link).unwrap();
+        }));
+    });
+    assert!(tree::ensure_dir(&raced_link).is_err());
+    assert_eq!(
+        fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+
+    // Concurrent AlreadyExists with a legitimate real directory succeeds
+    // without changing its permissions.
+    let raced_dir = temp.path().join("raced-dir");
+    let hook_dir = raced_dir.clone();
+    tree::BEFORE_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::create_dir(&hook_dir).unwrap();
+            fs::set_permissions(&hook_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        }));
+    });
+    assert_eq!(tree::ensure_dir(&raced_dir).unwrap(), Change::Created);
+    assert_eq!(
+        fs::metadata(&raced_dir).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
+
+#[test]
+fn materialize_and_unpack_refuse_replaced_private_directories() {
+    let _guard = PrivateDirHookGuard;
+    let temp = temp();
+    let unrelated = temp.path().join("unrelated");
+    let unrelated_file = unrelated.join("keep.txt");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&unrelated_file, b"keep\n").unwrap();
+    fs::set_permissions(&unrelated_file, fs::Permissions::from_mode(0o644)).unwrap();
+
+    // `materialize` entry point: symlink swapped onto newly created dest.
+    let mat_dest = temp.path().join("mat-dest");
+    let hook_mat = mat_dest.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_mat).unwrap();
+            std::os::unix::fs::symlink(&hook_unrelated, &hook_mat).unwrap();
+        }));
+    });
+    let files = [tree::TreeFile {
+        path: String::from("plain.txt"),
+        bytes: b"plain\n".to_vec(),
+        executable: false,
+    }];
+    assert!(tree::materialize(&mat_dest, &files).is_err());
+    assert_eq!(
+        fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert_eq!(
+        fs::metadata(&unrelated_file).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    // `unpack` entry point: symlink swapped onto newly created staging dir.
+    let unpack_dest = temp.path().join("unpack-dest");
+    let staging = temp.path().join("unpack-dest.partial");
+    let hook_staging = staging.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::AFTER_PRIVATE_DIR_CREATE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_staging).unwrap();
+            std::os::unix::fs::symlink(&hook_unrelated, &hook_staging).unwrap();
+        }));
+    });
+    let bytes = archive(&[("plain.txt", b"plain\n", 0o644)]);
+    assert!(tree::unpack(&bytes, &unpack_dest).is_err());
+    assert_eq!(
+        fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert_eq!(
+        fs::metadata(&unrelated_file).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
 }
 
 fn archive(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
@@ -1164,6 +1338,45 @@ fn unpack_and_materialize_keep_owner_only_modes_under_restrictive_umask() {
         mat_plain_mode, 0o600,
         "materialize file: got {mat_plain_mode:04o}"
     );
+
+    let existing_ancestor = root.join("existing-ancestor");
+    assert_eq!(
+        fs::metadata(&existing_ancestor)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755,
+        "existing ancestor permissions must remain untouched"
+    );
+    for dir in [
+        existing_ancestor.join("child"),
+        existing_ancestor.join("child/leaf"),
+    ] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode,
+            0o700,
+            "ensure_dir child {}: got {mode:04o}",
+            dir.display()
+        );
+    }
+
+    let unrelated = root.join("unrelated-umask");
+    assert_eq!(
+        fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+        0o755,
+        "unrelated dir replaced before chmod under restrictive umask must remain 0755"
+    );
+    assert_eq!(
+        fs::metadata(unrelated.join("keep.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o644,
+        "unrelated file must remain 0644"
+    );
 }
 
 #[test]
@@ -1171,6 +1384,7 @@ fn unpack_and_materialize_owner_only_under_restrictive_umask_child() {
     let Some(root) = std::env::var_os("CONSTELLATION_UMASK_TEST_DIR") else {
         return;
     };
+    let _guard = PrivateDirHookGuard;
     let root = PathBuf::from(root);
     let bytes = archive(&[
         ("bin/run", b"#!/bin/sh\n", 0o755),
@@ -1206,6 +1420,34 @@ fn unpack_and_materialize_owner_only_under_restrictive_umask_child() {
         [0o700_u32, 0o600, 0o700, 0o600],
         "unpack then materialize, per file"
     );
+
+    let existing_ancestor = root.join("existing-ancestor");
+    fs::create_dir(&existing_ancestor).unwrap();
+    fs::set_permissions(&existing_ancestor, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        tree::ensure_dir(&existing_ancestor.join("child/leaf")).unwrap(),
+        Change::Created
+    );
+
+    // Under umask 0400 the permission update actually executes; replacing the
+    // directory right before chmod must leave the replacement untouched and
+    // fail identity verification.
+    let unrelated = root.join("unrelated-umask");
+    fs::create_dir(&unrelated).unwrap();
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+    let keep = unrelated.join("keep.txt");
+    fs::write(&keep, b"keep\n").unwrap();
+    fs::set_permissions(&keep, fs::Permissions::from_mode(0o644)).unwrap();
+    let raced = root.join("raced-before-chmod");
+    let hook_raced = raced.clone();
+    let hook_unrelated = unrelated.clone();
+    tree::BEFORE_PRIVATE_DIR_CHMOD.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            fs::remove_dir(&hook_raced).unwrap();
+            std::os::unix::fs::symlink(&hook_unrelated, &hook_raced).unwrap();
+        }));
+    });
+    assert!(tree::ensure_dir(&raced).is_err());
 }
 
 #[test]
@@ -1232,5 +1474,114 @@ fn a_file_mode_or_flush_failure_is_an_io_error_before_publication() {
         let err = tree::materialize(&materialized, &files).unwrap_err();
         tree::FINISH_FAILURE.with(|failure| failure.set(None));
         assert_eq!(err.code(), "io_error", "materialize, failing {step}");
+    }
+}
+
+#[test]
+fn ensure_dir_succeeds_under_search_bit_umasks_and_refuses_symlink_replacement() {
+    for mask in ["0177", "0700"] {
+        let temp = temp();
+        let root = temp.path();
+        let output = temp
+            .command("sh")
+            .args(["-c", &format!("umask {mask} && exec \"$@\""), "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::tree::ensure_dir_search_bit_umask_child"])
+            .env("CONSTELLATION_SEARCH_UMASK_TEST_DIR", root)
+            .env("CONSTELLATION_SEARCH_UMASK_VALUE", mask)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "umask {mask} child failed ({}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        for rel in ["a", "a/b", "a/b/c"] {
+            let dir = root.join(rel);
+            let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode,
+                0o700,
+                "umask {mask} dir {}: got {mode:04o}",
+                dir.display()
+            );
+        }
+        if mask == "0700" {
+            let unrelated = root.join("unrelated-search-umask");
+            assert_eq!(
+                fs::metadata(&unrelated).unwrap().permissions().mode() & 0o777,
+                0o755,
+                "unrelated dir replaced before chmod under umask 0700 must remain 0755"
+            );
+            assert_eq!(
+                fs::metadata(unrelated.join("keep.txt"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644,
+                "unrelated file must remain 0644"
+            );
+        }
+    }
+}
+
+#[test]
+fn ensure_dir_search_bit_umask_child() {
+    let Some(root) = std::env::var_os("CONSTELLATION_SEARCH_UMASK_TEST_DIR") else {
+        return;
+    };
+    let mask = std::env::var("CONSTELLATION_SEARCH_UMASK_VALUE").unwrap_or_default();
+    let _guard = PrivateDirHookGuard;
+    let root = PathBuf::from(root);
+    assert_eq!(
+        tree::ensure_dir(&root.join("a/b/c")).unwrap(),
+        Change::Created
+    );
+
+    if mask == "0700" {
+        let unrelated = root.join("unrelated-search-umask");
+        fs::create_dir(&unrelated).unwrap();
+        fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).unwrap();
+        let keep = unrelated.join("keep.txt");
+        fs::write(&keep, b"keep\n").unwrap();
+        fs::set_permissions(&keep, fs::Permissions::from_mode(0o644)).unwrap();
+        let raced = root.join("raced-search-umask");
+        let hook_raced = raced.clone();
+        let hook_unrelated = unrelated.clone();
+        tree::BEFORE_PRIVATE_DIR_CHMOD.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                fs::remove_dir(&hook_raced).unwrap();
+                std::os::unix::fs::symlink(&hook_unrelated, &hook_raced).unwrap();
+            }));
+        });
+        assert!(tree::ensure_dir(&raced).is_err());
+    }
+}
+
+#[test]
+fn ensure_dir_succeeds_inside_unreadable_search_only_ancestor() {
+    struct RestoreMode(PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let temp = temp();
+    let ancestor = temp.path().join("ancestor-0300");
+    fs::create_dir(&ancestor).unwrap();
+    fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o300)).unwrap();
+    let _restore = RestoreMode(ancestor.clone());
+
+    assert_eq!(
+        tree::ensure_dir(&ancestor.join("child/leaf")).unwrap(),
+        Change::Created
+    );
+    for dir in [ancestor.join("child"), ancestor.join("child/leaf")] {
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "child dir {}: got {mode:04o}", dir.display());
     }
 }
