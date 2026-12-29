@@ -233,16 +233,32 @@ fn hub_init_tracks_artifacts_and_ignores_scratch_only_at_the_root() {
     let guide = read(&hub.join("AGENTS.md"));
     assert!(guide.contains(r"## Where files go
 
-- `artifacts/<yyyy-mm-dd or group>/<subject>/`: finished results worth keeping, and proposals put to the Hub's owner for a decision. Tracked in Git, so no secrets.
+- `artifacts/`: finished results worth keeping, and proposals put to the Hub's owner for a decision; see [artifacts/README.md](artifacts/README.md) for the folder layout and naming rule. Tracked in Git, so no secrets.
 - `tmp/`: drafts, logs and build output. Ignored by Git. Delete yours when the work is done.
 - `worktrees/<task>/`: one Git worktree per piece of work, so two agents never share a checkout. Ignored by Git. Remove yours once the work has landed.
 
 Nothing that matters may exist only in `tmp/` or `worktrees/`."));
     let readme = read(&hub.join("artifacts/README.md"));
     assert!(readme.contains("artifacts/<yyyy-mm-dd or group>/<subject>/"));
+    assert!(readme.contains("exact Formation group name"));
+    assert!(
+        !readme.contains("shift"),
+        "artifacts/README.md uses a second term for the non-date directory: {readme}"
+    );
     assert!(readme.contains("proposal"));
     assert!(readme.contains("public"));
     assert!(readme.contains("secrets"));
+
+    let nested_artifact = "artifacts/2026-12-29/startup-time/report.md";
+    let nested_proposal = "artifacts/example-group/decision/proposal.md";
+    for (rel, body) in [
+        (nested_artifact, "# Startup time\n"),
+        (nested_proposal, "# Decision proposal\n"),
+    ] {
+        let path = hub.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
 
     let ignored = world.fx.git(
         &hub,
@@ -256,16 +272,30 @@ Nothing that matters may exist only in `tmp/` or `worktrees/`."));
             "nested/tmp/log",
             "nested/worktrees/task",
             "artifacts/README.md",
+            nested_artifact,
+            nested_proposal,
         ],
     );
     assert_eq!(
         ignored.lines().collect::<Vec<_>>(),
         ["codebases/node", "tmp/log", "worktrees/task"]
     );
-    world.fx.git(&hub, &["add", "artifacts/README.md"]);
+    world.fx.git(
+        &hub,
+        &[
+            "add",
+            "artifacts/README.md",
+            nested_artifact,
+            nested_proposal,
+        ],
+    );
     assert_eq!(
-        world.fx.git(&hub, &["ls-files", "artifacts"]).trim(),
-        "artifacts/README.md"
+        world
+            .fx
+            .git(&hub, &["ls-files", "artifacts"])
+            .lines()
+            .collect::<Vec<_>>(),
+        [nested_artifact, "artifacts/README.md", nested_proposal]
     );
 }
 
