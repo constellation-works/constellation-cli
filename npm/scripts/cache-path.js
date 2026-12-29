@@ -62,7 +62,9 @@ function assertRootDir(dir, stats) {
 // The cache root is shared with other programs, so it need not be private, but
 // nobody else may be able to replace what this package keeps in it.
 function assertRoot(dir) {
-  assertRootDir(dir, fs.lstatSync(dir));
+  const stats = fs.lstatSync(dir);
+  assertRootDir(dir, stats);
+  return stats;
 }
 
 function splitPath(target) {
@@ -87,7 +89,7 @@ function checkedRoot(create) {
   const { root: startRoot, names: startNames } = splitPath(raw);
   if (!startRoot) throw unsafe(raw, 'cannot be resolved');
   let current = startRoot;
-  assertRoot(current);
+  let currentStats = assertRoot(current);
   const pending = startNames.map((name) => ({ name, fromLink: false }));
   let hops = 0;
   while (pending.length > 0) {
@@ -95,6 +97,7 @@ function checkedRoot(create) {
     if (entry.name === '.') continue;
     if (entry.name === '..') {
       current = path.dirname(current);
+      currentStats = assertRoot(current);
       continue;
     }
     const next = path.join(current, entry.name);
@@ -111,18 +114,21 @@ function checkedRoot(create) {
       for (const name of missing) {
         current = path.join(current, name);
         makeDirectory(current);
-        assertRoot(current);
+        currentStats = assertRoot(current);
       }
       return current;
     }
     if (stats.isSymbolicLink()) {
+      if (currentStats.mode & 0o022) {
+        throw unsafe(next, 'is a symbolic link inside a directory writable by group or others');
+      }
       assertRootOwner(next, stats);
       hops += 1;
       if (hops > MAX_SYMLINK_HOPS) throw unsafe(next, 'traverses too many symbolic links');
       const target = fs.readlinkSync(next);
       const { root: targetRoot, names: targetNames } = splitPath(target);
       if (targetRoot) {
-        assertRoot(targetRoot);
+        currentStats = assertRoot(targetRoot);
         current = targetRoot;
       }
       pending.unshift(...targetNames.map((name) => ({ name, fromLink: true })));
@@ -130,6 +136,7 @@ function checkedRoot(create) {
     }
     assertRootDir(next, stats);
     current = next;
+    currentStats = stats;
   }
   return current;
 }
