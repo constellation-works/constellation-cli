@@ -18,7 +18,9 @@ def prose(header, filename):
     }:
         return False
     path = filename.decode()
-    if not re.fullmatch(r"docs/(?:design/[\w./-]+|INDEX|README|development)\.md", path):
+    if not re.fullmatch(
+        r"(?:docs/(?:design/[\w./-]+|INDEX|README|development)|wiki/[\w.-]+)\.md", path
+    ):
         return False
     for oid in (old, new):
         if oid.strip(b"0"):
