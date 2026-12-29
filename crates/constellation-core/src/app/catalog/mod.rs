@@ -181,6 +181,14 @@ pub struct ListedRow {
     pub problem: Option<String>,
 }
 
+impl ListedRow {
+    /// Format only the outgoing report. Identity checks and validation need the original address.
+    fn into_report(mut self) -> Self {
+        self.listing.url = rule::strip_credentials(&self.listing.url);
+        self
+    }
+}
+
 /// What `add` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddReport {
@@ -469,7 +477,10 @@ impl App for CatalogApp {
             }
             Command::List { listed: true } => {
                 let snapshot = ctx.state().store().read()?;
-                let items = list::listed(ctx.state(), &snapshot)?;
+                let items = list::listed(ctx.state(), &snapshot)?
+                    .into_iter()
+                    .map(ListedRow::into_report)
+                    .collect();
                 Ok(Outcome::ListedDirectory(Listing::from_snapshot(
                     items, &snapshot,
                 )?))

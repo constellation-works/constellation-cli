@@ -1641,6 +1641,196 @@ fn saved_catalog_fetch_still_refuses_the_original_address() {
 }
 
 #[test]
+fn listed_directory_uses_display_address_in_cli_and_mcp_reports() {
+    use serde_json::json as json_value;
+
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    fx.ok(&["init"]);
+    let official = fx
+        .elsewhere("catalogs/x")
+        .with_file_name("")
+        .join("official");
+
+    let credential_reason =
+        rule::check_url(SAVED_ADDRESS).expect("credential-bearing address is refused");
+    let entries = [
+        (
+            "legacy-match",
+            SAVED_ADDRESS,
+            "git+https://example.com/catalog",
+            Some("secret"),
+            Some("legacy"),
+            Some(credential_reason.as_str()),
+            "",
+        ),
+        (
+            "https-creds",
+            "https://user:httpspass@example.com/clean.git",
+            "https://example.com/clean.git",
+            Some("httpspass"),
+            None,
+            Some(credential_reason.as_str()),
+            "",
+        ),
+        (
+            "token-creds",
+            "https://tokvalue@example.com/token.git",
+            "https://example.com/token.git",
+            Some("tokvalue"),
+            None,
+            Some(credential_reason.as_str()),
+            "",
+        ),
+        (
+            "ssh-creds",
+            "ssh://git:sshpass@example.com/ssh.git",
+            "ssh://git@example.com/ssh.git",
+            Some("sshpass"),
+            None,
+            Some(credential_reason.as_str()),
+            "",
+        ),
+        (
+            "ssh-plain",
+            "ssh://git@example.com/plain-ssh.git",
+            "ssh://git@example.com/plain-ssh.git",
+            None,
+            None,
+            None,
+            "constellation catalog add ssh-plain ssh://git@example.com/plain-ssh.git",
+        ),
+        (
+            "scp-plain",
+            "git@example.com:org/scp-ssh.git",
+            "git@example.com:org/scp-ssh.git",
+            None,
+            None,
+            None,
+            "constellation catalog add scp-plain git@example.com:org/scp-ssh.git",
+        ),
+        (
+            "ordinary",
+            ACME_URL,
+            ACME_URL,
+            None,
+            Some("acme"),
+            None,
+            "constellation catalog add ordinary https://example.com/acme/plugins.git",
+        ),
+    ];
+
+    let mut listed = String::from("schema = 1\n");
+    for (name, url, ..) in entries {
+        listed.push_str(&format!(
+            "\n[[catalog]]\nname = \"{name}\"\nowner = \"Someone\"\nurl = {url:?}\n"
+        ));
+    }
+    listed.push_str(&format!(
+        "\n[[catalog]]\nname = \"official\"\nowner = \"Spoof\"\nurl = {:?}\n",
+        "https://user:offpass@example.com/official.git"
+    ));
+
+    fx.repository(&official, &[("listed.toml", &listed, false)]);
+    fx.ok(&["catalog", "fetch", "official"]);
+    support::execute(
+        &fx.root(),
+        &format!(
+            "INSERT INTO catalog (name, url, origin, added_at) VALUES \
+             ('legacy', '{SAVED_ADDRESS}', 'third-party', '2026-01-01T00:00:00Z'), \
+             ('clean', 'https://example.com/clean.git', 'third-party', '2026-01-01T00:00:00Z'), \
+             ('acme', '{ACME_URL}', 'third-party', '2026-01-01T00:00:00Z')"
+        ),
+    );
+
+    let check_rows = |rows: &[serde_json::Value], source: &str, root_suffix: &str| {
+        for (name, _, expected_url, secret, added_as, problem, command) in entries {
+            let row = rows
+                .iter()
+                .find(|row| row["name"] == name)
+                .unwrap_or_else(|| panic!("{source}: missing row {name}"));
+            let expected_command = if command.is_empty() {
+                String::new()
+            } else {
+                format!("{command}{root_suffix}")
+            };
+            assert_eq!(row["url"], expected_url, "{source}: {name}");
+            assert_eq!(row["added_as"].as_str(), added_as, "{source}: {name}");
+            assert_eq!(row["problem"].as_str(), problem, "{source}: {name}");
+            assert_eq!(row["command"], expected_command, "{source}: {name}");
+            if let Some(secret) = secret {
+                assert!(
+                    !row.to_string().contains(secret),
+                    "{source}: {name} leaked secret: {row}"
+                );
+            }
+        }
+        let spoof = rows
+            .iter()
+            .find(|row| row["name"] == "official")
+            .unwrap_or_else(|| panic!("{source}: missing row official"));
+        assert_eq!(
+            spoof["url"], "https://example.com/official.git",
+            "{source}: official"
+        );
+        assert_eq!(spoof["command"], "", "{source}: official");
+        let spoof_problem = spoof["problem"].as_str().expect("official problem");
+        assert!(spoof_problem.contains("the name official belongs to the built-in catalog"));
+        assert!(spoof_problem.contains(&credential_reason));
+        assert!(!spoof.to_string().contains("offpass"));
+    };
+
+    let text = String::from_utf8(fx.ok(&["catalog", "list", "--listed"]).stdout).unwrap();
+    for (_, _, expected_url, secret, ..) in entries {
+        assert!(
+            text.contains(expected_url),
+            "text missing {expected_url}: {text}"
+        );
+        if let Some(secret) = secret {
+            assert!(!text.contains(secret), "text leaked secret: {text}");
+        }
+    }
+    assert!(text.contains("https://example.com/official.git"));
+    assert!(!text.contains("offpass"));
+
+    let report = json(&fx.ok(&["catalog", "list", "--listed", "--json"]).stdout);
+    check_rows(report["listed"].as_array().unwrap(), "cli-json", "");
+
+    let home = fx.home();
+    let env = constellation_core::Env::from_vars([("HOME", home.as_os_str())]);
+    let runtime = constellation_core::start(&env, Some(&fx.root())).unwrap();
+    let mut harness =
+        cw_mcp::testing::Harness::start(constellation::mcp_server(runtime).unwrap()).unwrap();
+    harness.initialize("catalog-test").unwrap();
+    let reply = harness
+        .request(&json_value!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "catalog_list", "arguments": { "listed": true } }
+        }))
+        .unwrap();
+    harness.close().unwrap().unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    let reply_text = reply.to_string();
+    for secret in ["secret", "httpspass", "tokvalue", "sshpass", "offpass"] {
+        assert!(
+            !reply_text.contains(secret),
+            "mcp leaked secret {secret}: {reply_text}"
+        );
+    }
+    let mcp_payload: serde_json::Value =
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let mcp_suffix = format!(" --root {}", fx.root().display());
+    check_rows(
+        mcp_payload["listed"].as_array().unwrap(),
+        "mcp",
+        &mcp_suffix,
+    );
+}
+
+#[test]
 fn catalog_rejects_embedded_credentials() {
     let fx = Fixture::new();
     fx.ok(&["init"]);

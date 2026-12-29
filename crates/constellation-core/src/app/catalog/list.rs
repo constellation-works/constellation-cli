@@ -2,8 +2,9 @@
 //! read from the registry and the fetched objects. Reads only.
 //!
 //! Internal lookups retain saved addresses for identity checks and fetch
-//! validation. The list and show commands call `CatalogStatus::into_report`
-//! before returning their results.
+//! validation. The list, listed-directory and show commands call
+//! `CatalogStatus::into_report` or `ListedRow::into_report` before returning
+//! their results.
 
 use constellation_store::contract::{CatalogName, CatalogOrigin};
 use constellation_store::tree::Entry;
