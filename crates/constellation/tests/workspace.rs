@@ -233,12 +233,14 @@ fn hub_init_tracks_artifacts_and_ignores_scratch_only_at_the_root() {
     let guide = read(&hub.join("AGENTS.md"));
     assert!(guide.contains(r"## Where files go
 
-- `artifacts/<subject>/`: finished results worth keeping, one folder per subject. Tracked in Git, so no secrets.
+- `artifacts/<yyyy-mm-dd or group>/<subject>/`: finished results worth keeping, and proposals put to the Hub's owner for a decision. Tracked in Git, so no secrets.
 - `tmp/`: drafts, logs and build output. Ignored by Git. Delete yours when the work is done.
 - `worktrees/<task>/`: one Git worktree per piece of work, so two agents never share a checkout. Ignored by Git. Remove yours once the work has landed.
 
 Nothing that matters may exist only in `tmp/` or `worktrees/`."));
     let readme = read(&hub.join("artifacts/README.md"));
+    assert!(readme.contains("artifacts/<yyyy-mm-dd or group>/<subject>/"));
+    assert!(readme.contains("proposal"));
     assert!(readme.contains("public"));
     assert!(readme.contains("secrets"));
 
