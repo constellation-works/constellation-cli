@@ -1233,6 +1233,200 @@ fn check_plugin_plan(registry: Option<&str>) {
     }
 }
 
+/// The words a POSIX shell reads from `line`, as exact byte strings.
+#[cfg(unix)]
+fn shell_word_bytes(fx: &Fixture, line: &str) -> Vec<Vec<u8>> {
+    let script = format!("set -- {line}; printf '%s\\n' \"$@\"");
+    let out = fx
+        .command("/bin/sh")
+        .args(["-c", &script])
+        .output_with_deadline()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "a shell cannot read `{line}`: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut words: Vec<Vec<u8>> = out
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect();
+    assert_eq!(words.pop(), Some(Vec::new()), "one word per line: `{line}`");
+    words
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_plans_preserve_the_exact_bytes_of_a_scoped_registry() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+    // UTF-8 with a space and an apostrophe, a lone invalid byte, valid
+    // multibyte UTF-8 mixed with invalid bytes, a leading invalid byte, and
+    // an incomplete sequence at the end.
+    let names: [Vec<u8>; 5] = [
+        b"team's registry".to_vec(),
+        b"registry-\xff".to_vec(),
+        b"caf\xc3\xa9 team's-\xff\x80 registry".to_vec(),
+        b"\xff-registry".to_vec(),
+        b"registry-\xe2\x82".to_vec(),
+    ];
+    let mut tested = 0usize;
+    for name in &names {
+        let fx = Fixture::new();
+        fx.publish_catalogs();
+        let state = fx.stub_orbit("0.60.0");
+        let root = fx.private_folder("team's data");
+        let registry = root.join(std::ffi::OsString::from_vec(name.clone()));
+        if let Err(err) = fs::create_dir_all(&registry) {
+            // macOS APFS rejects invalid UTF-8 bytes in filenames with EILSEQ (92);
+            // the unit test in constellation-core still verifies exact byte round-trip
+            // through /bin/sh on macOS, while Linux exercises every spelling here.
+            #[cfg(target_os = "macos")]
+            if std::str::from_utf8(name).is_err() && err.raw_os_error() == Some(92) {
+                continue;
+            }
+            panic!("create registry {name:?}: {err}");
+        }
+        tested += 1;
+        let ok = |args: &[&str]| {
+            let out = fx
+                .cmd(&[])
+                .env_remove("CONSTELLATION_ROOT")
+                .env("CONSTELLATION_ROOT", &root)
+                .env("ORBIT_ROOT", &registry)
+                .args(args)
+                .output_with_deadline()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            out
+        };
+        let plugin = "acme/release-notes";
+        ok(&["init"]);
+        init_orbit(&registry);
+        ok(&["catalog", "add", "acme", ACME_URL]);
+        let registry_bytes = registry.as_os_str().as_bytes().to_vec();
+        let confirmed_roots = |state: &Path| {
+            fs::read(state.join("roots.log"))
+                .unwrap_or_default()
+                .split(|byte| *byte == b'\n')
+                .any(|root| root == registry_bytes.as_slice())
+        };
+
+        let staged = root.join("staging/acme/release-notes/1.2.0");
+        let add = planned_handoff(&ok, "install", plugin);
+        assert!(!add.contains('\u{fffd}'), "lossy registry in `{add}`");
+        assert_eq!(
+            shell_word_bytes(&fx, &add),
+            [
+                b"orbit".to_vec(),
+                b"--root".to_vec(),
+                registry_bytes.clone(),
+                b"plugin".to_vec(),
+                b"add".to_vec(),
+                staged.as_os_str().as_bytes().to_vec(),
+            ],
+            "install plan registry identity for {name:?}"
+        );
+        let shown = json(&ok(&["plugin", "show", plugin, "--json"]).stdout);
+        let digest = shown["digest"].as_str().unwrap().to_owned();
+        let installed = json(
+            &ok(&[
+                "plugin",
+                "install",
+                plugin,
+                "--digest",
+                digest.as_str(),
+                "--confirm",
+                "--json",
+            ])
+            .stdout,
+        );
+        assert!(
+            confirmed_roots(&state),
+            "confirmed install did not run in the registry for {name:?}"
+        );
+        // The follow-ups name the same registry as `ORBIT_ROOT=...`.
+        let next = installed["next"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("then ")
+            .unwrap();
+        let (show, enable) = next.split_once(", and ").unwrap();
+        let enable = enable.strip_suffix(" with the grants you choose").unwrap();
+        let mut root_word = b"ORBIT_ROOT=".to_vec();
+        root_word.extend_from_slice(&registry_bytes);
+        for (line, action) in [(show, b"show".as_slice()), (enable, b"enable".as_slice())] {
+            assert_eq!(
+                shell_word_bytes(&fx, line),
+                [
+                    root_word.clone(),
+                    b"orbit".to_vec(),
+                    b"plugin".to_vec(),
+                    action.to_vec(),
+                    b"release-notes".to_vec(),
+                ],
+                "follow-up registry identity for {name:?}"
+            );
+        }
+
+        let (source, revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+        let next_digest = fx.digest_of(&source, &revision);
+        let next = entry(
+            "release-notes",
+            "Draft release notes",
+            &[("1.3.0", &source, &revision, &next_digest)],
+        );
+        fx.repository(
+            &fx.elsewhere("catalogs/acme"),
+            &[("plugins/release-notes.toml", &next, false)],
+        );
+        ok(&["catalog", "fetch", "acme"]);
+        let staged = root.join("staging/acme/release-notes/1.3.0");
+        let upgrade = planned_handoff(&ok, "upgrade", plugin);
+        assert!(
+            !upgrade.contains('\u{fffd}'),
+            "lossy registry in `{upgrade}`"
+        );
+        assert_eq!(
+            shell_word_bytes(&fx, &upgrade),
+            [
+                b"orbit".to_vec(),
+                b"--root".to_vec(),
+                registry_bytes.clone(),
+                b"plugin".to_vec(),
+                b"upgrade".to_vec(),
+                b"release-notes".to_vec(),
+                staged.as_os_str().as_bytes().to_vec(),
+            ],
+            "upgrade plan registry identity for {name:?}"
+        );
+        ok(&[
+            "plugin",
+            "upgrade",
+            plugin,
+            "--digest",
+            next_digest.as_str(),
+            "--confirm",
+        ]);
+        assert!(
+            confirmed_roots(&state),
+            "confirmed upgrade did not run in the registry for {name:?}"
+        );
+    }
+    assert!(tested >= 1, "at least the UTF-8 registry spelling must run");
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        tested,
+        names.len(),
+        "all non-UTF-8 registry spellings must run on Linux"
+    );
+}
+
 #[test]
 fn a_scoped_upgrade_plan_prints_its_root_as_one_argument_the_shell_reads_back() {
     let fx = Fixture::new();

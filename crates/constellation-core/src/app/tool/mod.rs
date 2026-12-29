@@ -14,6 +14,69 @@ pub mod rule;
 mod uninstall;
 mod upgrade;
 
+#[cfg(all(test, unix))]
+mod tests {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use super::orbit_command;
+
+    #[test]
+    fn shell_quote_path_preserves_non_utf8_bytes_through_sh() {
+        let spellings: [Vec<u8>; 5] = [
+            b"/tmp/team's registry".to_vec(),
+            b"/tmp/registry-\xff".to_vec(),
+            b"/tmp/caf\xc3\xa9 team's-\xff\x80 registry".to_vec(),
+            b"/tmp/\xff-registry".to_vec(),
+            b"/tmp/registry-\xe2\x82".to_vec(),
+        ];
+        for raw in spellings {
+            let path = PathBuf::from(OsString::from_vec(raw.clone()));
+            let cmd = orbit_command(Some(&path), "plugin add '/tmp/staged'");
+            assert!(!cmd.contains('\u{fffd}'), "lossy command: {cmd}");
+            let script = format!("set -- {cmd}; printf '%s\\n' \"$@\"");
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", &script]);
+            let outcome = cw_supervise::Run::new(command, Duration::from_secs(10))
+                .combined(cw_supervise::Cap::truncate(64 << 10))
+                .run()
+                .unwrap();
+            assert!(
+                matches!(outcome.end, cw_supervise::End::Exited(status) if status.success()),
+                "sh failed for `{cmd}`: {:?}\n{}",
+                outcome.end,
+                String::from_utf8_lossy(&outcome.stdout.bytes)
+            );
+            let mut words: Vec<Vec<u8>> = outcome
+                .stdout
+                .bytes
+                .split(|byte| *byte == b'\n')
+                .map(<[u8]>::to_vec)
+                .collect();
+            assert_eq!(
+                words.pop(),
+                Some(Vec::new()),
+                "trailing newline for `{cmd}`"
+            );
+            assert_eq!(
+                words,
+                [
+                    b"orbit".to_vec(),
+                    b"--root".to_vec(),
+                    raw,
+                    b"plugin".to_vec(),
+                    b"add".to_vec(),
+                    b"/tmp/staged".to_vec(),
+                ],
+                "argv mismatch for `{cmd}`"
+            );
+        }
+    }
+}
+
 use constellation_store::contract::{Tool, Version};
 use constellation_store::tree::Entry;
 use constellation_system::{Call, Reply};
@@ -755,11 +818,68 @@ pub(crate) fn orbit_scope<'a>(host: &Host, root: Option<&'a Path>) -> Option<&'a
 /// `--root`, shell-quoted, when there is one.
 pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
     match scope {
-        Some(root) => format!(
-            "orbit --root {} {args}",
-            shell_quote(&root.display().to_string())
-        ),
+        Some(root) => format!("orbit --root {} {args}", shell_quote_path(root)),
         None => format!("orbit {args}"),
+    }
+}
+
+/// `path` as one POSIX shell word. A UTF-8 path is quoted as before; a path
+/// that is not UTF-8 (a supported Unix spelling) keeps its exact bytes, so
+/// `Path::display` never replaces a byte with U+FFFD in a command the user
+/// is told to run (STD-05 R28).
+pub(crate) fn shell_quote_path(path: &Path) -> String {
+    match path.to_str() {
+        Some(text) => shell_quote(text),
+        None => shell_quote_non_utf8_path(path),
+    }
+}
+
+/// The non-UTF-8 spelling of `path` as one shell word: each run of valid
+/// UTF-8 is shell-quoted and each invalid byte is a `printf` octal escape in
+/// a command substitution, so a POSIX shell reads back the exact bytes. The
+/// escapes hold only digits and backslashes, and the valid runs are quoted,
+/// so no byte of the path reaches the shell unquoted.
+#[cfg(unix)]
+fn shell_quote_non_utf8_path(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+
+    let bytes = path.as_os_str().as_bytes();
+    let mut word = String::new();
+    let mut segment_start = 0;
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let Err(error) = std::str::from_utf8(&bytes[offset..]) else {
+            break;
+        };
+        let valid_end = offset + error.valid_up_to();
+        push_shell_quoted(&mut word, &bytes[segment_start..valid_end]);
+        let invalid_end = valid_end + error.error_len().unwrap_or(bytes.len() - valid_end);
+        word.push_str("\"$(printf '");
+        for byte in &bytes[valid_end..invalid_end] {
+            word.push_str(&format!("\\{byte:03o}"));
+        }
+        word.push_str("')\"");
+        offset = invalid_end;
+        segment_start = offset;
+    }
+    push_shell_quoted(&mut word, &bytes[segment_start..]);
+    word
+}
+
+/// Off Unix there is no byte spelling to preserve here; keep the lossy
+/// display, as before.
+#[cfg(not(unix))]
+fn shell_quote_non_utf8_path(path: &Path) -> String {
+    shell_quote(&path.display().to_string())
+}
+
+/// Append the valid UTF-8 segment `valid` quoted as one shell word fragment.
+fn push_shell_quoted(word: &mut String, valid: &[u8]) {
+    let Ok(text) = std::str::from_utf8(valid) else {
+        return;
+    };
+    if !text.is_empty() {
+        word.push_str(&shell_quote(text));
     }
 }
 
