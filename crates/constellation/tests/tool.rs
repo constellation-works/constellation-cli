@@ -756,6 +756,52 @@ fn an_external_removal_command_names_its_path_as_one_literal_operand() {
 }
 
 #[cfg(unix)]
+#[test]
+fn the_removal_command_for_a_cargo_program_removes_it_however_it_got_there() {
+    for linked in [false, true] {
+        let fx = Fixture::new();
+        // The owner is judged from the resolved path, so the home is too.
+        let home = std::fs::canonicalize(fx.home()).unwrap();
+        let cargo_bin = home.join(".cargo/bin");
+        std::fs::create_dir_all(&cargo_bin).unwrap();
+        // Copied there, as `make install` does: Cargo has no record of it.
+        let program = cargo_bin.join("orbit");
+        support::write_executable(&program, "#!/bin/sh\necho 'orbit 0.58.0'\n");
+        let found = if linked {
+            let dir = fx.private_folder("linked");
+            std::os::unix::fs::symlink(&program, dir.join("orbit")).unwrap();
+            dir
+        } else {
+            cargo_bin
+        };
+
+        let path = format!("{}:{}", fx.bin().display(), found.display());
+        let out = fx
+            .cmd(&["tool", "uninstall", "orbit", "--confirm", "--json"])
+            .env("HOME", &home)
+            .env("PATH", path)
+            .output_with_deadline()
+            .unwrap();
+        let err = json(&out.stderr);
+        assert_eq!(err["code"], "tool_external", "{err}");
+        let message = err["error"].as_str().unwrap();
+        assert!(message.contains("installed by cargo"), "{message}");
+        let command = message
+            .rsplit_once("run `")
+            .and_then(|(_, rest)| rest.strip_suffix('`'))
+            .expect("the refusal ends in its command");
+
+        let ran = fx.posix_sh(command);
+        assert!(
+            ran.status.success(),
+            "`{command}`: {}",
+            support::text(&ran.stderr)
+        );
+        assert!(!present(&program), "`{command}` left the program");
+    }
+}
+
+#[cfg(unix)]
 fn assert_path_occupied(out: &std::process::Output, expected: &std::path::Path, label: &str) {
     assert!(!out.status.success(), "{label}: expected refusal");
     let err = json(&out.stderr);

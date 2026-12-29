@@ -24,7 +24,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use support::{CommandDeadline, Fixture};
+use support::{CommandDeadline, Fixture, needs_a_shell_comment};
 
 /// Chained links that each stay inside a tree by their spelling, and
 /// together leave it: `sub/up` is the root, so `docs` is the root's parent.
@@ -2262,11 +2262,11 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
             String::from_utf8_lossy(&made.stderr)
         );
         let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
-        let mcp = format!("orbit --root {quoted} workspace init --mcp    # in ");
+        let mcp = format!("&& orbit --root {quoted} workspace init --mcp");
         assert!(
             next_commands(&made)
                 .iter()
-                .any(|command| command.starts_with(&mcp)),
+                .any(|command| command.starts_with("cd ") && command.ends_with(&mcp)),
             "{:?}",
             next_commands(&made)
         );
@@ -2280,7 +2280,7 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
         assert!(
             next_commands(&node)
                 .iter()
-                .any(|command| command.starts_with(&mcp))
+                .any(|command| command.starts_with("cd ") && command.ends_with(&mcp))
         );
         let roots = world.fx.orbit_roots(&world.orbit);
         assert!(
@@ -2335,7 +2335,8 @@ fn unscoped_orbit_setup_remedy_stays_bare() {
     assert!(
         next_commands(&made)
             .iter()
-            .any(|command| command.starts_with("orbit workspace init --mcp    # in "))
+            .any(|command| command.starts_with("cd ")
+                && command.ends_with("&& orbit workspace init --mcp"))
     );
 }
 
@@ -3261,11 +3262,11 @@ fn scoped_update_validates_the_pending_orbit_registry() {
                 } else {
                     registry.display().to_string()
                 };
-                let expected = format!("orbit --root {quoted} workspace init --mcp    # in ");
+                let expected = format!("&& orbit --root {quoted} workspace init --mcp");
                 assert!(
                     next_commands(&report)
                         .iter()
-                        .any(|command| command.starts_with(&expected)),
+                        .any(|command| command.ends_with(&expected)),
                     "{report}"
                 );
             } else {
@@ -4852,4 +4853,108 @@ fn corrupt_template_remedy_retains_selected_home() {
         );
     }
     assert!(!world.fx.root().join("templates").exists());
+}
+
+/// Every command a tool's recipe and owners can give as advice.
+fn tool_advice() -> Vec<String> {
+    use constellation_core::app::tool::rule::{Owner, recipe};
+    use constellation_core::contract::Tool;
+
+    let mut commands = Vec::new();
+    for tool in [Tool::Orbit, Tool::Canon, Tool::Scribe, Tool::Formation] {
+        let recipe = recipe(tool);
+        commands.push(recipe.own_install());
+        commands.push(recipe.first_run.to_owned());
+        commands.extend(recipe.follow_ups.iter().map(|line| (*line).to_owned()));
+        for owner in [
+            Owner::Npm,
+            Owner::Homebrew,
+            Owner::Cargo,
+            Owner::Installer,
+            Owner::Other,
+        ] {
+            commands.push(owner.upgrade_command(&recipe));
+            commands.push(owner.remove_command(&recipe, Path::new("/opt/a #b/it's")));
+        }
+    }
+    commands
+}
+
+#[test]
+fn no_printed_command_needs_a_shell_comment_and_workspace_steps_run_as_written() {
+    let world = World::new();
+    let log = world.fx.elsewhere("canon-log/calls");
+    fs::create_dir_all(world.fx.bin()).unwrap();
+    for tool in ["scribe", "canon", "formation"] {
+        support::write_executable(
+            &world.fx.bin().join(tool),
+            format!(
+                "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '{tool} 1.0.0'; exit 0; }}\n\
+                 printf '%s: %s\\n' \"$PWD\" \"$*\" >> '{}'\n",
+                log.display()
+            ),
+        );
+    }
+    let place = world.fx.private_folder("my #work").join("workshop");
+    let mut reports = vec![world.ok(&["status"])];
+    reports.push(world.ok(&[
+        "hub",
+        "init",
+        "workshop",
+        "--path",
+        place.to_str().unwrap(),
+        "--tool",
+        "scribe",
+        "--tool",
+        "canon",
+        "--tool",
+        "formation",
+    ]));
+    reports.push(world.ok(&["node", "init", "child", "--hub", "workshop"]));
+    for args in [
+        &["hub", "update", "workshop", "--description", "Changed"][..],
+        &["node", "update", "child", "--description", "Changed"],
+        &["hub", "show", "workshop"],
+        &["node", "show", "child"],
+        &["status"],
+    ] {
+        reports.push(world.ok(args));
+    }
+    let steps: Vec<String> = reports
+        .iter()
+        .filter(|report| report["next"].is_array())
+        .flat_map(next_commands)
+        .collect();
+    for command in steps.iter().chain(&tool_advice()) {
+        assert!(!needs_a_shell_comment(command), "{command}");
+    }
+
+    let step = |part: &str| {
+        steps
+            .iter()
+            .find(|command| command.contains(part))
+            .unwrap_or_else(|| panic!("no {part} step in {steps:?}"))
+    };
+    let orbit = step("workspace init --mcp");
+    let ran = world.fx.posix_sh(orbit);
+    assert!(
+        ran.status.success(),
+        "`{orbit}`: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let canon = step("canon adopt")
+        .replace("<ids>", "STD-01")
+        .replace("<url>", "canon-url");
+    let ran = world.fx.posix_sh(&canon);
+    assert!(
+        ran.status.success(),
+        "`{canon}`: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let place = fs::canonicalize(&place).unwrap();
+    let expected: String = ["adopt STD-01 --canon-url canon-url", "sync", "check"]
+        .iter()
+        .map(|args| format!("{}: {args}\n", place.display()))
+        .collect();
+    assert_eq!(fs::read_to_string(&log).unwrap(), expected, "`{canon}`");
 }

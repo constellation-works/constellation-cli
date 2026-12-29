@@ -227,17 +227,19 @@ pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
     }
 }
 
-/// The command that does a tool's workspace step, for the user.
+/// The command that does a tool's workspace step, for the user. It runs as
+/// written in a shell that reads no comments: a step that must run in the
+/// workspace enters it first.
 ///
 /// `orbit_mcp` is Orbit's `workspace init --mcp` as it reaches the registry
 /// the run selects.
 pub(super) fn tool_command(tool: Tool, path: &Path, update: &str, orbit_mcp: &str) -> String {
     let place = shell_quote(&path.display().to_string());
     match tool {
-        Tool::Orbit => format!("{orbit_mcp}    # in {place}"),
+        Tool::Orbit => format!("cd {place} && {orbit_mcp}"),
         Tool::Scribe => format!("scribe init --provider <claude-code|codex> --target {place}"),
         Tool::Canon => format!(
-            "canon adopt <ids> --canon-url <url>    # in {place}, then canon sync and canon check"
+            "cd {place} && canon adopt <ids> --canon-url <url> && canon sync && canon check"
         ),
         Tool::Formation => update.to_owned(),
     }

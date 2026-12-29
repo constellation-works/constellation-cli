@@ -39,6 +39,18 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_constellation");
 /// fixture's data root.
 pub const PREFIX: &str = "CONSTELLATION";
 
+/// The `--json` fields that hold a command, or a list of them, for the user.
+const COMMAND_FIELDS: [&str; 8] = [
+    "command",
+    "fetch",
+    "first_run",
+    "follow_ups",
+    "install",
+    "next",
+    "refresh_command",
+    "validate",
+];
+
 /// Root and folder names that carry what a POSIX shell would expand or
 /// split (STD-05 R28): a space, each quote, a command substitution, a
 /// backquoted command, a backslash and a parameter. A substitution that
@@ -164,7 +176,12 @@ impl CommandDeadline for Command {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        Ok(ChildGuard::new(child).finish())
+        let output = ChildGuard::new(child).finish();
+        if self.get_program() == BIN {
+            assert_printed_commands_paste(&output.stdout);
+            assert_printed_commands_paste(&output.stderr);
+        }
+        Ok(output)
     }
 }
 
@@ -271,6 +288,94 @@ fn reap(child: &mut Child) {
             Ok(None) => return,
         }
     }
+}
+
+/// Whether `line` means something else to a shell that reads no comments, as
+/// interactive zsh does by default: an unquoted word in it starts with `#`.
+pub fn needs_a_shell_comment(line: &str) -> bool {
+    let (mut single, mut double, mut escaped, mut starts) = (false, false, false, true);
+    for ch in line.chars() {
+        if escaped {
+            escaped = false;
+            starts = false;
+            continue;
+        }
+        match ch {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '#' if starts => return true,
+            _ => {}
+        }
+        starts = !single && !double && (ch.is_whitespace() || ";&|()".contains(ch));
+    }
+    false
+}
+
+/// Every run of the binary in a test is looked through: no command it prints
+/// in a JSON document, as a next step or as advice in a failure, needs a
+/// shell comment.
+fn assert_printed_commands_paste(stream: &[u8]) {
+    if let Ok(document) = serde_json::from_slice(stream) {
+        for command in printed_commands(&document) {
+            assert!(!needs_a_shell_comment(&command), "{command}");
+        }
+    }
+}
+
+/// The commands a JSON document holds: its command fields at any depth, and
+/// what a failure's message or hint quotes in backticks. A step from a
+/// template's own `next` is left out: it is the template author's line,
+/// printed as written.
+fn printed_commands(value: &serde_json::Value) -> Vec<String> {
+    use serde_json::Value;
+
+    match value {
+        Value::Array(items) => items.iter().flat_map(printed_commands).collect(),
+        Value::Object(fields) if is_template_step(fields) => Vec::new(),
+        Value::Object(fields) => fields
+            .iter()
+            .flat_map(|(key, field)| field_commands(key, field))
+            .collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
+    }
+}
+
+/// The commands the field `key` of a JSON document holds.
+fn field_commands(key: &str, field: &serde_json::Value) -> Vec<String> {
+    let holds_commands = COMMAND_FIELDS.contains(&key);
+    if let Some(text) = field.as_str() {
+        if key == "error" || key == "hint" {
+            return text
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect();
+        }
+        return holds_commands
+            .then(|| text.to_owned())
+            .into_iter()
+            .collect();
+    }
+    if holds_commands && let Some(items) = field.as_array() {
+        return items
+            .iter()
+            .flat_map(|item| {
+                item.as_str()
+                    .map_or_else(|| printed_commands(item), |text| vec![text.to_owned()])
+            })
+            .collect();
+    }
+    printed_commands(field)
+}
+
+/// Whether a `next` entry is one a template declared, as its reason says.
+fn is_template_step(fields: &serde_json::Map<String, serde_json::Value>) -> bool {
+    fields
+        .get("why")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|why| why.contains("'s own setup, run in "))
 }
 
 /// Publish an executable without ever opening its inode for writing in the

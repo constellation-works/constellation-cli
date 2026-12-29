@@ -2072,22 +2072,28 @@ fn an_external_install_is_reported_and_never_touched() {
 #[test]
 fn an_external_install_is_upgraded_from_a_source_of_this_project() {
     let cargo = |tool: Tool| {
-        format!(
-            "make install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\"    \
-             # in your checkout of https://github.com/constellation-works/{tool}"
+        (
+            String::from("make -C <checkout> install INSTALL_BIN_DIR=\"$HOME/.cargo/bin\""),
+            Some(format!(
+                "<checkout> is your clone of https://github.com/constellation-works/{tool}"
+            )),
         )
     };
     let brew = |tool: Tool| match tool {
-        Tool::Orbit => String::from("brew upgrade constellation-works/tap/orbit"),
-        Tool::Canon | Tool::Scribe | Tool::Formation => {
-            format!("brew upgrade <formula>    # constellation-works publishes none for {tool}")
-        }
+        Tool::Orbit => (
+            String::from("brew upgrade constellation-works/tap/orbit"),
+            None,
+        ),
+        Tool::Canon | Tool::Scribe | Tool::Formation => (
+            String::from("brew upgrade <formula>"),
+            Some(format!("constellation-works publishes none for {tool}")),
+        ),
     };
     for tool in [Tool::Orbit, Tool::Canon, Tool::Scribe, Tool::Formation] {
         let world = World::new();
         let cargo_bin = world.user_home.join(".cargo/bin").join(tool.name());
         let cellar = PathBuf::from("/opt/homebrew/Cellar/tool/1.0.0/bin").join(tool.name());
-        for (program, owner, expected) in [
+        for (program, owner, (command, note)) in [
             (cargo_bin, "cargo", cargo(tool)),
             (cellar, "homebrew", brew(tool)),
         ] {
@@ -2106,12 +2112,36 @@ fn an_external_install_is_upgraded_from_a_source_of_this_project() {
                 item.action,
                 UpgradeAction::SkippedExternal {
                     owner,
-                    command: expected,
+                    command,
+                    note,
                 },
                 "{tool} from {owner}"
             );
         }
     }
+}
+
+#[test]
+fn orbit_from_homebrew_is_removed_by_its_full_formula_name() {
+    let world = World::new();
+    let cellar = PathBuf::from("/opt/homebrew/Cellar/orbit/1.0.0/bin/orbit");
+    world.put_program(&cellar, Some(&world.path_dir.join("orbit")), "orbit 0.5.0");
+
+    let refusal = run(
+        &world,
+        Command::Uninstall {
+            tool: Tool::Orbit,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert!(
+        refusal.ends_with("run `brew uninstall constellation-works/tap/orbit`"),
+        "{refusal}"
+    );
 }
 
 fn refused_text_names_owner(text: &str) -> bool {
