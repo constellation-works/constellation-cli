@@ -97,6 +97,10 @@ write. It restores missing sidecars and rebuilds a log it can open.
 `init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 
+Paths in suggested commands are quoted for a POSIX shell and retain their
+original bytes on Unix. If a path cannot be represented, the suggestion
+reports the path and fails before running the intended command.
+
 `init` deletes nothing under the guide skill's directory, and no step reports
 `removed`. A file, folder or link this binary does not ship is left in place,
 whether you added it or an older version wrote it; when its name can be

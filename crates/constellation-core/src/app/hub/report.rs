@@ -17,7 +17,7 @@ use super::{
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::{Next, Rank, shell_quote};
+use crate::next::{Next, Rank, render_path_command, shell_quote, shell_quote_path};
 
 /// Every Hub with its nodes, every workspace in no Hub, and the steps they
 /// suggest.
@@ -520,19 +520,16 @@ fn absent_node(
         Some(place) => host.tree().entry(place)? == TreeEntry::Dir,
         None => false,
     };
-    let register = |path: &Path| {
-        host.machine().command(&format!(
-            "node add {} --hub {}",
-            shell_quote(&path.display().to_string()),
-            hub.name
-        ))
+    let register = |place: &str| {
+        host.machine()
+            .try_command(&format!("node add {place} --hub {}", hub.name))
     };
     let remote_problem = node.remote.as_deref().and_then(rule::remote_problem);
     let remote = node.remote.as_deref().filter(|_| remote_problem.is_none());
     match (&place, present, remote) {
         (Some(place), true, _) => next.push(Next::new(
             Rank::Missing,
-            register(place),
+            render_path_command(shell_quote_path(place).and_then(|place| register(&place))),
             format!(
                 "{}'s manifest lists {}, which is here but not registered",
                 hub.name, node.name
@@ -540,12 +537,13 @@ fn absent_node(
         )),
         (Some(place), false, Some(remote)) => next.push(Next::new(
             Rank::Missing,
-            format!(
-                "git clone -- {} {} && {}",
-                shell_quote(remote),
-                shell_quote(&place.display().to_string()),
-                register(place)
-            ),
+            render_path_command(shell_quote_path(place).and_then(|place| {
+                let register = register(&place)?;
+                Ok(format!(
+                    "git clone -- {} {place} && {register}",
+                    shell_quote(remote)
+                ))
+            })),
             format!(
                 "{}'s manifest lists {}, which is not on this machine",
                 hub.name, node.name

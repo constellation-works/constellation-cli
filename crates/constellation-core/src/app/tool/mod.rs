@@ -32,7 +32,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
-use crate::next::{Next, Rank, shell_quote_path};
+use crate::next::{Next, Rank, render_path_command, shell_quote_path};
 use install::Mode;
 use rule::Owner;
 
@@ -780,7 +780,9 @@ pub(crate) fn orbit_scope<'a>(host: &Host, root: Option<&'a Path>) -> Option<&'a
 /// `--root`, shell-quoted, when there is one.
 pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
     match scope {
-        Some(root) => format!("orbit --root {} {args}", shell_quote_path(root)),
+        Some(root) => render_path_command(
+            shell_quote_path(root).map(|root| format!("orbit --root {root} {args}")),
+        ),
         None => format!("orbit {args}"),
     }
 }

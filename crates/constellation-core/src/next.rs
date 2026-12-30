@@ -128,12 +128,32 @@ fn escapes_in_error(ch: char) -> bool {
 /// `path` as one POSIX shell word. A UTF-8 path is quoted as before; a path
 /// that is not UTF-8 (a supported Unix spelling) keeps its exact bytes, so
 /// `Path::display` never replaces a byte with U+FFFD in a command the user
-/// is told to run (STD-05 R28).
-pub(crate) fn shell_quote_path(path: &Path) -> String {
-    match path.to_str() {
-        Some(text) => shell_quote(text),
-        None => shell_quote_non_utf8_path(path),
+/// is told to run (STD-05 R28). Off Unix, return an unrepresentable path
+/// separately so the caller can withhold the command.
+pub(crate) fn shell_quote_path(path: &Path) -> Result<String, &Path> {
+    if let Some(text) = path.to_str() {
+        return Ok(shell_quote(text));
     }
+    #[cfg(unix)]
+    {
+        Ok(shell_quote_non_utf8_path(path))
+    }
+    #[cfg(not(unix))]
+    {
+        Err(path)
+    }
+}
+
+/// Finish a command after quoting its paths. When a path cannot be
+/// represented, show its diagnostic spelling and fail without running
+/// any part of the requested command.
+pub(crate) fn render_path_command(command: Result<String, &Path>) -> String {
+    command.unwrap_or_else(|path| {
+        let message = shell_quote(&format!(
+            "Cannot render a POSIX shell command for path {path:?}"
+        ));
+        one_line_command(format!("printf '%s\\n' {message} >&2 && false"))
+    })
 }
 
 /// The non-UTF-8 spelling of `path` as one shell word: each run of valid
@@ -168,14 +188,8 @@ fn shell_quote_non_utf8_path(path: &Path) -> String {
     word
 }
 
-/// Off Unix there is no byte spelling to preserve here; keep the lossy
-/// display, as before.
-#[cfg(not(unix))]
-fn shell_quote_non_utf8_path(path: &Path) -> String {
-    shell_quote(&path.display().to_string())
-}
-
 /// Append the valid UTF-8 segment `valid` quoted as one shell word fragment.
+#[cfg(unix)]
 fn push_shell_quoted(word: &mut String, valid: &[u8]) {
     let Ok(text) = std::str::from_utf8(valid) else {
         return;

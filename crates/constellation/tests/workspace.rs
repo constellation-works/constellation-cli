@@ -1569,6 +1569,74 @@ fn listed_template(name: &str, source: &str, revision: &str, subdir: &str) -> St
     )
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn manifest_node_commands_keep_the_exact_physical_path() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let hub = world.path("workshop");
+    let physical = hub.join(OsStr::from_bytes(b"team's \xff $(touch PWNED)"));
+    fs::create_dir_all(physical.join("present")).unwrap();
+    symlink(&physical, hub.join("alias")).unwrap();
+    let manifest = hub.join("constellation.toml");
+    let remote = "https://example.com/node.git";
+    fs::write(
+        &manifest,
+        format!(
+            "{}{}{}",
+            read(&manifest),
+            ghost_node("AA", "present", remote).replace("codebases/", "alias/"),
+            ghost_node("AB", "missing", remote).replace("codebases/", "alias/"),
+        ),
+    )
+    .unwrap();
+    let steps = next_commands(&world.ok(&["status"]));
+    let recorder = b"#!/bin/sh\nprintf '%s\\0' \"$@\"\n";
+    support::write_executable(&world.fx.bin().join("git"), recorder);
+    support::write_executable(&world.fx.bin().join("constellation"), recorder);
+
+    for (node, clones) in [("present", false), ("missing", true)] {
+        let step = steps
+            .iter()
+            .find(|step| step.contains("node add") && step.contains(node))
+            .unwrap_or_else(|| panic!("no registration command for {node}: {steps:?}"));
+        let target = physical.join(node);
+        let target = target.as_os_str().as_bytes();
+        let mut want = Vec::new();
+        if clones {
+            want.extend([b"clone".as_slice(), b"--", remote.as_bytes(), target]);
+        }
+        let root = world.fx.root();
+        want.extend([
+            b"node".as_slice(),
+            b"add",
+            target,
+            b"--hub",
+            b"workshop",
+            b"--root",
+            root.as_os_str().as_bytes(),
+        ]);
+        let result = world.fx.posix_sh(step);
+        assert!(
+            result.status.success(),
+            "`{step}`: {}",
+            support::text(&result.stderr)
+        );
+        let words: Vec<_> = result
+            .stdout
+            .strip_suffix(b"\0")
+            .unwrap()
+            .split(|byte| *byte == 0)
+            .collect();
+        assert_eq!(words, want, "`{step}`");
+        assert!(!world.fx.elsewhere("sh-cwd/PWNED").exists());
+    }
+}
+
 #[test]
 fn manifest_values_reach_a_next_command_only_checked_and_quoted() {
     let world = World::new();

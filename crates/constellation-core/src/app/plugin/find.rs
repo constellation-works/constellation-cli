@@ -11,7 +11,7 @@ use super::{
 };
 use crate::app::catalog::{self, CatalogState, CatalogStatus};
 use crate::host::Host;
-use crate::next::{shell_quote, shell_quote_path};
+use crate::next::{render_path_command, shell_quote_path};
 
 /// What a plugin is resolved against: its catalog as fetched, its entry,
 /// and the tool on this machine.
@@ -171,14 +171,18 @@ pub(super) fn detail(
         "plugin install {plugin} --version {} --digest {} --confirm",
         version.version, version.digest
     ));
-    let prefix = match (host.machine().scoped(), orbit::orbit_root(host)?) {
-        (true, Some(root)) => format!("ORBIT_ROOT={} ", shell_quote_path(&root)),
-        _ => String::new(),
+    let follow_up = |prefix: &str| {
+        format!(
+            "{prefix}orbit plugin show {ns}, and {prefix}orbit plugin enable {ns} with the grants you choose",
+            ns = entry.namespace
+        )
     };
-    let then = format!(
-        "{prefix}orbit plugin show {ns}, and {prefix}orbit plugin enable {ns} with the grants you choose",
-        ns = entry.namespace
-    );
+    let then = match (host.machine().scoped(), orbit::orbit_root(host)?) {
+        (true, Some(root)) => render_path_command(
+            shell_quote_path(&root).map(|root| follow_up(&format!("ORBIT_ROOT={root} "))),
+        ),
+        _ => follow_up(""),
+    };
     Ok(Detail {
         plugin: plugin.clone(),
         origin: resolved.catalog.origin,
@@ -304,9 +308,8 @@ fn check_source(host: &Host, detail: &Detail) -> Result<SourceCheck, Error> {
         ),
     };
     let matches = fetched.digest == detail.version.digest;
-    let validate_command = format!(
-        "orbit plugin validate {} --render",
-        shell_quote(&staged.display().to_string())
+    let validate_command = render_path_command(
+        shell_quote_path(&staged).map(|place| format!("orbit plugin validate {place} --render")),
     );
     Ok(SourceCheck {
         staged,

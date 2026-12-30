@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::app::tool::orbit_command;
+use crate::next::render_path_command;
 
 #[test]
 fn shell_quote_path_preserves_non_utf8_bytes_through_sh() {
@@ -56,4 +57,23 @@ fn shell_quote_path_preserves_non_utf8_bytes_through_sh() {
             "argv mismatch for `{cmd}`"
         );
     }
+}
+
+#[test]
+fn an_unrepresentable_path_only_prints_a_refusal() {
+    let temp = cw_testkit::TempRoot::new("CONSTELLATION").unwrap();
+    let path = std::path::Path::new("team's `false` $(printf expanded)");
+    let refusal = render_path_command(Err(path));
+    let mut command = temp.command("/bin/sh");
+    command.args(["-c", &format!("{refusal} && printf ran")]);
+    let result = cw_supervise::Run::new(command, Duration::from_secs(10))
+        .combined(cw_supervise::Cap::truncate(64 << 10))
+        .run()
+        .unwrap();
+
+    assert!(matches!(result.end, cw_supervise::End::Exited(status) if status.code() == Some(1)));
+    assert_eq!(
+        result.stdout.bytes,
+        format!("Cannot render a POSIX shell command for path {path:?}\n").as_bytes()
+    );
 }
