@@ -59,6 +59,11 @@ prediction of which remote jobs CI will select: run all of them locally
 before handing a change over even when you expect CI to run only the prose
 checks.
 
+The documentation check caps new or growing guide paragraphs at 80 visible
+words. CI compares against the pull request base or the previous push tip.
+Locally the comparison starts at `HEAD`. Set `DOCS_BASE` to a base ref when
+running `make docs-check` to include committed edits.
+
 After an intended help or output change, run `make goldens UPDATE=1`
 and review the diff. After a design stage or next step changes, run
 `make feature-board` and include the updated board. After adding,

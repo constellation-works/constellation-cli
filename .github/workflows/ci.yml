@@ -72,6 +72,8 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - name: Check documentation and policies (skip compilation and tests)
         if: env.DOCS_ONLY == 'true'
+        env:
+          DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make docs-check standards-check private-task-ids
       - name: Read the pinned toolchain
         if: env.DOCS_ONLY != 'true'
@@ -88,6 +90,7 @@ jobs:
       - run: make ci
         if: env.DOCS_ONLY != 'true'
         env:
+          DOCS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           NEXTEST_TEST_THREADS: "6"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.DOCS_ONLY != 'true'
