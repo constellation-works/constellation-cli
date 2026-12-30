@@ -1239,3 +1239,20 @@ fn altered_tool_recovery_commands_target_the_selected_home() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn install_refuses_symlinked_tool_parent_before_publishing_version() {
+    let fx = Fixture::new();
+    fx.ok(&["init"]);
+    fx.publish_orbit("0.60.0");
+    let outside = fx.elsewhere("linked-tool/sentinel");
+    std::fs::write(&outside, "keep").unwrap();
+    let parent = fx.root().join("tools/orbit");
+    std::fs::create_dir_all(parent.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(outside.parent().unwrap(), &parent).unwrap();
+    let out = fx.run(&["tool", "install", "orbit", "--json"]);
+    assert_path_occupied(&out, &parent, "linked tool parent");
+    assert!(!outside.parent().unwrap().join("0.60.0").exists());
+    assert_eq!(std::fs::read_to_string(outside).unwrap(), "keep");
+}

@@ -347,7 +347,7 @@ pub fn remove_tree(dir: &Path) -> std::result::Result<Change, cw_base::Error> {
 ///
 /// # Errors
 ///
-/// `path_occupied` when anything is at `dest`; `io_error`.
+/// `path_occupied` when anything is at `dest` or its parent is a link; `io_error`.
 pub fn publish_dir(staged: &Path, dest: &Path) -> std::result::Result<Change, cw_base::Error> {
     match inspect(dest)? {
         Entry::Missing => {}
@@ -355,12 +355,24 @@ pub fn publish_dir(staged: &Path, dest: &Path) -> std::result::Result<Change, cw
             return Err(occupied(dest, &found).into());
         }
     }
+    refuse_linked_parent(dest)?;
     sync_tree_dirs(staged)?;
     #[cfg(test)]
     record_rename(staged, dest);
     fs::rename(staged, dest).map_err(|source| io_error("rename", dest, source))?;
     sync_parent_dir(dest)?;
     Ok(Change::Created)
+}
+
+/// Refuse a symbolic-link parent before publishing anything into it.
+pub(crate) fn refuse_linked_parent(dest: &Path) -> Result<()> {
+    if let Some(parent) = dest.parent().filter(|path| !path.as_os_str().is_empty()) {
+        let found = inspect(parent)?;
+        if matches!(found, Entry::Link { .. }) {
+            return Err(occupied(parent, &found));
+        }
+    }
+    Ok(())
 }
 
 /// The names in the directory `dir`, sorted; empty when it is missing.
