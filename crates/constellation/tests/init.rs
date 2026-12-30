@@ -425,28 +425,44 @@ fn a_zero_byte_registry_without_sidecars_dry_runs_a_plan() {
     );
 }
 
-/// A damaged main file keeps `store_corrupt` when the sidecars are gone.
-/// The dry run prints no plan and creates nothing (STD-04 R13).
+/// A damaged main file with both sidecars gone reads differently by the
+/// rollback journal beside it. Without a `registry.db-journal` the damage
+/// check classifies the main file and reports `store_corrupt`. With one, the
+/// check does not run, since the journal may restore the file, and the
+/// missing sidecars report `store_wal_unavailable`. Each dry run prints no
+/// plan and changes nothing (STD-04 R13, STD-01 R31).
 #[test]
-fn a_damaged_registry_without_sidecars_keeps_store_corrupt_on_dry_run() {
-    let fx = Fixture::new();
-    let root = fx.root();
-    let root_arg = root.to_str().unwrap();
-    fx.ok(&["--root", root_arg, "init", "--json"]);
-    support::corrupt_store(&root);
-    assert!(!present(&root.join("registry.db-wal")));
-    assert!(!present(&root.join("registry.db-shm")));
+fn a_damaged_registry_without_sidecars_reads_by_rollback_journal() {
+    for (journal, code) in [(false, "store_corrupt"), (true, "store_wal_unavailable")] {
+        let fx = Fixture::new();
+        let root = fx.root();
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&["--root", root_arg, "init", "--json"]);
+        support::corrupt_store(&root);
+        if journal {
+            let path = root.join("registry.db-journal");
+            std::fs::write(&path, b"fixture").unwrap();
+            support::make_private(&path);
+        }
+        assert!(!present(&root.join("registry.db-wal")));
+        assert!(!present(&root.join("registry.db-shm")));
 
-    let before = support::state_of(&root);
-    let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
-    assert_eq!(out.status.code(), Some(1), "{}", support::text(&out.stderr));
-    assert!(out.stdout.is_empty());
-    assert_eq!(json(&out.stderr)["code"], "store_corrupt");
-    assert_eq!(
-        support::state_of(&root),
-        before,
-        "a dry run changed the damaged registry"
-    );
+        let before = support::state_of(&root);
+        let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "journal = {journal}: {}",
+            support::text(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "journal = {journal}");
+        assert_eq!(json(&out.stderr)["code"], code, "journal = {journal}");
+        assert_eq!(
+            support::state_of(&root),
+            before,
+            "journal = {journal}: a dry run changed the damaged registry"
+        );
+    }
 }
 
 /// Both sidecars exist, but the WAL cannot be read. The strict read still

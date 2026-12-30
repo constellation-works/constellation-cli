@@ -37,6 +37,9 @@ store_wal_unavailable and print no plan. Make an unreadable sidecar readable
 again. Leave any registry.db-journal intact: without one, or with clean
 journal residue, an ordinary same-home `constellation init` restores missing
 sidecars and rebuilds a log it can open; with a hot registry.db-journal,
-recover it first before retrying init. A damaged registry.db fails with
-store_corrupt instead, including when the sidecars are absent.
+recover it first before retrying init. The damage check runs only when a
+sidecar is missing. Then a damaged registry.db fails with store_corrupt,
+including when both sidecars are absent, unless a registry.db-journal sits
+beside it: the journal may restore the file, so the check does not run, and
+a missing sidecar fails with store_wal_unavailable.
 Under --root the guide is linked only into --skill-dir.
