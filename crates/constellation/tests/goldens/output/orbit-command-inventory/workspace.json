@@ -1,0 +1,42 @@
+{
+  "Failed post-init lookup": {
+    "role": "Diagnostic label",
+    "selector": "bare",
+    "example": "orbit workspace init"
+  },
+  "Failed workspace discovery": {
+    "role": "Diagnostic label",
+    "selector": "bare",
+    "example": "orbit workspace list --json"
+  },
+  "Failed workspace init action": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <orbit-root> workspace init --name workshop --base-branch main"
+  },
+  "Hub and node setup remedy": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <orbit-root> init --non-interactive --machine-name <name> --task-prefix <ABC>"
+  },
+  "Hub setup MCP step": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "cd <workspace> && orbit --root <orbit-root> workspace init --mcp"
+  },
+  "Node setup MCP step": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "cd <workspace> && orbit --root <orbit-root> workspace init --mcp"
+  },
+  "Scoped setup dry-run Orbit step": {
+    "role": "Display-only detail",
+    "selector": "--root",
+    "example": "orbit --root <orbit-root> workspace init --name workshop --base-branch main"
+  },
+  "Workspace name collision remedy": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <orbit-root> workspace init --name <other>"
+  }
+}

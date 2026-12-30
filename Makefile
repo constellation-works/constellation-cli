@@ -128,17 +128,24 @@ test:
 	fi
 	$(CARGO) test --workspace --doc $(LOCKED)
 
-# Goldens of the shipped surface (STD-01 R24): captured from the built binary
-# and the MCP server's `tools/list`.
+# Goldens of the shipped surface (STD-01 R24): captured from the built binary,
+# including the Orbit inventory, and the MCP server's `tools/list`.
 goldens:
 	@set -e; if $(CARGO) nextest --version >/dev/null 2>&1; then \
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) nextest run -p $(BINARY) --test golden $(LOCKED) --no-tests=fail; \
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) nextest run -p $(BINARY) --test mcp tools_list_matches_its_golden $(LOCKED) --no-tests=fail; \
+		for fixture in workspace plugin tool; do \
+			UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) nextest run -p $(BINARY) --test $$fixture orbit_command_inventory_matches_golden $(LOCKED) --no-tests=fail; \
+		done; \
 	else \
 		$(call missing_tool,cargo-nextest,the zero-test check); \
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) test -p $(BINARY) --test golden $(LOCKED); \
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) test -p $(BINARY) --test mcp tools_list_matches_its_golden $(LOCKED); \
+		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) test -p $(BINARY) --test workspace --test plugin --test tool orbit_command_inventory_matches_golden $(LOCKED); \
 	fi
+ifneq ($(UPDATE),)
+	python3 scripts/generate-orbit-command-inventory.py
+endif
 
 install:
 	$(CARGO) build --release --bin $(BINARY) $(LOCKED)

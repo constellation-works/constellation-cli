@@ -2463,7 +2463,18 @@ fn failed_orbit_action(message: &str) -> &str {
 }
 
 #[test]
-fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry() {
+fn orbit_command_inventory_matches_golden() {
+    let mut inventory = orbit_inventory::Inventory::default();
+    scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(&mut inventory);
+    a_scoped_retry_registers_the_directory_it_runs_in(&mut inventory);
+    scoped_name_taken_remedy_names_the_selected_registry(&mut inventory);
+    missing_post_init_registration_is_a_diagnostic_label(&mut inventory);
+    orbit_inventory::check("workspace", &inventory);
+}
+
+fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     for flag in [false, true] {
         let world = World::new();
         let scope = world.fx.private_folder("scope dir").join("my root");
@@ -2500,7 +2511,7 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
                 "orbit --root {quoted} init --non-interactive --machine-name <name> --task-prefix <ABC>"
             )
         );
-        orbit_inventory::check(
+        inventory.record(
             "Hub and node setup remedy",
             "Runnable command",
             &orbit_inventory::normalize_path(&remedy, &registry, "<orbit-root>"),
@@ -2540,7 +2551,7 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
             .expect("the dry-run Orbit step");
         assert_eq!(orbit["result"], "would do");
         assert!(world.calls("workspace init").is_empty());
-        orbit_inventory::check(
+        inventory.record(
             "Scoped setup dry-run Orbit step",
             "Display-only detail",
             &orbit_inventory::normalize_path(
@@ -2572,7 +2583,7 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
                 .unwrap_or_else(|| panic!("no scoped Orbit MCP command in {report}"));
             let workspace = Path::new(report["path"].as_str().unwrap());
             let normalized = orbit_inventory::normalize_path(&command, workspace, "<workspace>");
-            orbit_inventory::check(
+            inventory.record(
                 surface,
                 "Runnable command",
                 &orbit_inventory::normalize_path(&normalized, &registry, "<orbit-root>"),
@@ -2740,8 +2751,7 @@ fn unscoped_recovery_uses_the_effective_absolute_registry() {
     }
 }
 
-#[test]
-fn a_scoped_retry_registers_the_directory_it_runs_in() {
+fn a_scoped_retry_registers_the_directory_it_runs_in(inventory: &mut orbit_inventory::Inventory) {
     let world = World::new();
     let registry = world.fx.root().join("orbit");
     let registry_text = registry.to_str().unwrap().to_owned();
@@ -2804,7 +2814,7 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
         "{:?}",
         roots()
     );
-    orbit_inventory::check(
+    inventory.record(
         "Failed workspace init action",
         "Runnable command",
         &orbit_inventory::normalize_path(action, &registry, "<orbit-root>"),
@@ -2866,7 +2876,7 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     assert_eq!(blocked["code"], "orbit_failed");
     let blocked = blocked["error"].as_str().unwrap();
     let label = failed_orbit_action(blocked);
-    orbit_inventory::check("Failed workspace discovery", "Diagnostic label", label);
+    inventory.record("Failed workspace discovery", "Diagnostic label", label);
     let retry = blocked
         .split('`')
         .nth(1)
@@ -3009,8 +3019,9 @@ fn a_copied_scoped_retry_reapplies_both_selectors() {
     assert!(scoped_list().contains("\"ready\""), "{}", scoped_list());
 }
 
-#[test]
-fn scoped_name_taken_remedy_names_the_selected_registry() {
+fn scoped_name_taken_remedy_names_the_selected_registry(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     let world = World::new();
     fs::write(world.orbit.join("workspaces.tsv"), "workshop\t/elsewhere\n").unwrap();
     let out = world.run(&["--json", "hub", "init", "workshop"]);
@@ -3025,15 +3036,16 @@ fn scoped_name_taken_remedy_names_the_selected_registry() {
             registry.display()
         )
     );
-    orbit_inventory::check(
+    inventory.record(
         "Workspace name collision remedy",
         "Runnable command",
         &orbit_inventory::normalize_path(&remedy, &registry, "<orbit-root>"),
     );
 }
 
-#[test]
-fn missing_post_init_registration_is_a_diagnostic_label() {
+fn missing_post_init_registration_is_a_diagnostic_label(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     let world = World::new();
     fs::write(world.orbit.join("init-without-registration"), "").unwrap();
     let out = world.run(&["--json", "hub", "init", "workshop"]);
@@ -3043,7 +3055,7 @@ fn missing_post_init_registration_is_a_diagnostic_label() {
     let error = error["error"].as_str().unwrap();
     assert!(error.contains("it succeeded, but Orbit lists no workspace"));
     let label = failed_orbit_action(error);
-    orbit_inventory::check("Failed post-init lookup", "Diagnostic label", label);
+    inventory.record("Failed post-init lookup", "Diagnostic label", label);
 }
 
 #[test]

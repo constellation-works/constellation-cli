@@ -997,7 +997,20 @@ fn shell_words(fx: &Fixture, line: &str) -> Vec<String> {
 }
 
 #[test]
-fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_characters() {
+fn orbit_command_inventory_matches_golden() {
+    let mut inventory = orbit_inventory::Inventory::default();
+    source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_characters(
+        &mut inventory,
+    );
+    scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word(&mut inventory);
+    check_plugin_plan(Some("team's registry"), Some(&mut inventory));
+    uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations(&mut inventory);
+    orbit_inventory::check("plugin", &inventory);
+}
+
+fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_characters(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     let fx = Fixture::new();
     fx.publish_catalogs();
     fx.stub_orbit("0.60.0");
@@ -1055,7 +1068,7 @@ fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_c
         "the printed command failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    orbit_inventory::check(
+    inventory.record(
         "Plugin source validation",
         "Runnable command",
         &orbit_inventory::normalize_path(validate, &staged, "<staged-plugin>"),
@@ -1175,8 +1188,9 @@ fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
     assert!(!fx.elsewhere("sh-cwd/PWNED").exists());
 }
 
-#[test]
-fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
+fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     for explicit in [false, true] {
         let fx = Fixture::new();
         fx.publish_catalogs();
@@ -1255,7 +1269,7 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
                 ("Plugin detail show follow-up", show),
                 ("Plugin detail enable follow-up", enable),
             ] {
-                orbit_inventory::check(
+                inventory.record(
                     surface,
                     "Runnable command",
                     &orbit_inventory::normalize_path(line, &orbit_root, "<custom-orbit-root>"),
@@ -1292,20 +1306,15 @@ fn planned_handoff(
 
 #[test]
 fn plugin_plans_keep_the_staging_path_as_one_shell_argument() {
-    check_plugin_plan(Some("orbit"));
-}
-
-#[test]
-fn plugin_plans_keep_the_explicit_scoped_registry() {
-    check_plugin_plan(Some("team's registry"));
+    check_plugin_plan(Some("orbit"), None);
 }
 
 #[test]
 fn plugin_plans_keep_unscoped_orbit_commands_bare() {
-    check_plugin_plan(None);
+    check_plugin_plan(None, None);
 }
 
-fn check_plugin_plan(registry: Option<&str>) {
+fn check_plugin_plan(registry: Option<&str>, inventory: Option<&mut orbit_inventory::Inventory>) {
     let fx = Fixture::new();
     fx.publish_catalogs();
     let state = fx.stub_orbit("0.60.0");
@@ -1393,13 +1402,13 @@ fn check_plugin_plan(registry: Option<&str>) {
                 .any(|(call, root)| call.starts_with(verb) && root == expected_root)
         );
     }
-    if registry == Some("team's registry") {
+    if let Some(inventory) = inventory {
         for (surface, command, staging) in [
             ("Plugin install plan handoff", add, staged_install),
             ("Plugin upgrade plan handoff", upgrade, staged),
         ] {
             let command = orbit_inventory::normalize_path(&command, &orbit, "<custom-orbit-root>");
-            orbit_inventory::check(
+            inventory.record(
                 surface,
                 "Runnable command",
                 &orbit_inventory::normalize_path(&command, &staging, "<staged-plugin>"),
@@ -2278,8 +2287,9 @@ fn catalog_rejects_embedded_credentials() {
     }
 }
 
-#[test]
-fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
+fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     let fx = Fixture::new();
     fx.publish_catalogs();
     let state = fx.stub_orbit("0.60.0");
@@ -2320,7 +2330,7 @@ fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
         )
     );
     let remedy = error["error"].as_str().unwrap().split('`').nth(1).unwrap();
-    orbit_inventory::check(
+    inventory.record(
         "Plugin setup remedy",
         "Runnable command",
         &orbit_inventory::normalize_path(remedy, &root.join("orbit"), "<orbit-root>"),
