@@ -2,7 +2,7 @@
 title: "Design: the Constellation CLI"
 owner: claude
 created_date: 2026-12-13
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 last_validated: 2026-12-13
 status: Accepted
 feature: constellation-cli
@@ -633,6 +633,8 @@ constellation tool upgrade --all --confirm
 constellation tool uninstall formation --confirm
 ```
 
+[Tools in the usage guide](../../usage.md#tools) owns the user-facing lifecycle of a managed tool: which command acts, in what order, what the user sees and what is safe to retry. This section holds the implementation and ownership rules behind it.
+
 ```text
 $ constellation tool list
 TOOL       STATE      VERSION  SOURCE          VERIFIED   NEXT
@@ -661,7 +663,7 @@ formation  absent     -        -               -          constellation tool ins
 7. Rename the whole version directory into an absent `tools/<tool>/<version>/`, then switch `bin/<tool>` by renaming a new link over the old one.
 8. Record the registry row, prune superseded versions, and write the completion scripts.
 
-If a step fails before the link switch in step 7 succeeds, the previous version remains active. A later failure while recording the installation, pruning old versions, or writing completion scripts is reported but leaves the new version linked. After clearing the cause of a completion-write failure, rerun `constellation tool upgrade <tool>` to reconcile completions with the active version; the tool may report that its version is unchanged.
+The link switch in step 7 is the activation point. Before it, an attempt writes only to its private directory and an absent version directory. After it, step 8 brings records and derived files up to date with a version that is already active, and does not switch the link back. The outcome and retry on each side are in [Install and upgrade](../../usage.md#install-and-upgrade).
 
 | Tool | Platform asset | Signed checksum list |
 |---|---|---|
@@ -674,18 +676,20 @@ Each list has a detached `.sig` file. The CLI trusts only the keys for the reque
 
 ### Ownership
 
-A matching binary receipt identifies a managed executable. Pruning and uninstalling a version directory require a complete matching payload inventory as well. Old receipts, unreadable or altered trees, and abandoned attempts are kept and reported. An occupied destination without a matching receipt blocks installation. Ordinary failures clean up only the current attempt. After a hard stop a fresh attempt bypasses leftover stages. After publication a retry can relink the verified version.
+A matching binary receipt identifies a managed executable. Pruning and uninstalling a version directory require a complete matching payload inventory as well. Old receipts, unreadable or altered trees, and abandoned attempts are kept and reported. An occupied destination without a matching receipt blocks installation. Ordinary failures clean up only the current attempt, and no attempt reclaims an earlier stage.
 
-| Found on the machine | Shown as | `install` | `upgrade` and `uninstall` |
-|---|---|---|---|
-| A binary under `tools/` with a matching receipt | `managed` | Reports `unchanged`, or installs the requested other version beside it | Act on it |
-| A binary under `tools/` whose digest no longer matches its receipt | `managed, altered` | Refused until the user uninstalls the managed link. If an external installation remains on `PATH` after unlink, `install` refuses with `tool_external` before resolving the version or checking the retained directory; follow the `tool_external` row below. When a managed install is allowed (no external installation remains), a reinstall of the altered version is refused (`path_occupied`) until the retained directory is moved aside; an install of another version goes to its own directory and leaves the retained one in place | `uninstall` removes the managed link and keeps the altered version. `upgrade` is refused |
-| A binary elsewhere: npm, Homebrew, cargo, `~/.orbit/bin`, `~/.local/bin` | `external (npm)` and so on, from its resolved path | All four tools are manageable, so no manageability refusal applies here: with only an external install, `tool_external` names the path, version and owner. It already satisfies every prerequisite | A named upgrade refuses the same way (`tool_external`); `upgrade --all` lists it with its owner's command and skips it. Uninstall checks dependencies first and can return `tool_needed`; if no dependency blocks it, a pure external install returns `tool_external` with the owner's command. If a confirmed managed uninstall removed the link but failed to remove its tree, a valid version marker lets a retry recheck each remaining version and finish registry cleanup, even when the registry row is missing or still names another version, while preserving an external replacement. A registry row without that marker cannot authorize deleting a surviving tree. If the tree is already gone and only the row remains, uninstall retries completion cleanup and deletes the row while preserving the external install |
-| Both a managed and an external binary | Both, with the one `PATH` picks marked | Nothing to do | Act on the managed one only. `status` says which one runs |
+| Found on the machine | Shown as | What the CLI may change |
+|---|---|---|
+| A binary under `tools/` with a matching receipt | `managed` | The managed link, and version directories as the rules above allow |
+| A binary under `tools/` whose digest no longer matches its receipt | `managed, altered` | Only through `uninstall`, which retains the altered version directory |
+| A binary elsewhere: npm, Homebrew, cargo, `~/.orbit/bin`, `~/.local/bin` | `external (npm)` and so on, from its resolved path | Nothing. It already satisfies every prerequisite |
+| Both a managed and an external binary | Both, with the one `PATH` picks marked | The managed one only |
 
-**External installs are respected.** The CLI never moves, replaces, upgrades or removes a binary it did not install, including one installed with npm. It uses whichever binary `PATH` resolves, so the CLI and the user's shell always run the same program. A user who wants the managed install instead removes the external one with its owner's command and runs `tool install`.
+The refusal codes and their precedence are in [Which install a command acts on](../../usage.md#which-install-a-command-acts-on).
 
-Versions before #268 were different for three tools: Canon, Scribe and Formation were not yet manageable, so `tool install` and a named `tool upgrade` for them returned `tool_not_manageable` with the tool's own install command. Since #268 every recipe is manageable, and an external-only install of any of the four tools is refused as `tool_external` instead.
+**External installs are respected.** The CLI never moves, replaces, upgrades or removes a binary it did not install, including one installed with npm. It uses whichever binary `PATH` resolves, so the CLI and the user's shell always run the same program.
+
+Versions before #268 were different for three tools: Canon, Scribe and Formation were not yet manageable, so `tool install` and a named `tool upgrade` for them returned `tool_not_manageable` with the tool's own install command. Since #268 every recipe is manageable, and an external-only install of any of the four tools is [treated as external](../../usage.md#which-install-a-command-acts-on).
 
 | Owner of an external install | Its own upgrade command |
 |---|---|
@@ -706,11 +710,10 @@ A printed command carries no `#` note, because interactive zsh does not read one
 
 ### Safe upgrade and removal
 
-- **Upgrade** uses the eight install steps for the new version. The previous version's directory is kept, and `tool_install.previous_version` records it. `tool install <tool> --version <previous>` points the link back after checking that receipt. Prune older versions only when the entire tree matches a complete receipt. Report unverified versions and abandoned attempts as `kept`.
-- **A rollback changes the binary only.** A tool may have migrated its own data on first run of the newer version. The command says so and names the tool's own guidance.
-- **After an upgrade** the CLI prints the tool's follow-ups, such as `orbit workspace sync --all` and `orbit clock repair`. It does not run them.
-- **Uninstall** first refuses while another installed tool needs the one being removed, as Formation needs Orbit. It removes the tool's completion scripts, writes a version marker, removes the managed link, removes only verified version directories and their empty parent, deletes the registry row, and clears the marker. A completion-removal failure leaves the managed binary available for a retry. If unlinking succeeds but tree removal fails, the marker lets a confirmed retry check ownership again and finish removing verified versions and the row, even when the registry row is missing or still names another version, without touching a replacement external link. Neither a marker nor a row proves ownership of a surviving tree. Dry runs and confirmed removals report uncertain versions, abandoned attempts and unrelated entries as `kept`. A partial removal can leave a version whose receipt no longer matches. A retry preserves that remainder. If an older uninstall already removed the managed link and tree but left the row, a retry removes the leftover completions and row without touching a replacement external link. If removing the marker itself fails after the row is gone, the command reports the error and a confirmed retry clears the marker. An install or upgrade that fetches a new version clears a leftover marker after verifying the download and before staging the payload inside the private `.incoming-<id>/` directory, so a marker from a finished uninstall never authorizes removing a later installation's tree. On the already-current and kept-receipt paths, which place no tree, it clears the marker before recording, pruning, or writing completions instead. Download and signature-verification failures happen before that clearance and leave the marker in place; a failure during placement itself, such as staging or publishing the tree, happens after it, so the marker is already cleared and no partial version tree remains. It never deletes a tool's data directory.
-- **`upgrade --all`** lists what it would change and applies it only with `--confirm`. External installs are listed with their owner's command and skipped.
+- **Upgrade** uses the eight install steps for the new version. The previous version's directory is kept, and `tool_install.previous_version` records it. A version other than the new one and the one linked before is pruned only when its entire tree matches a complete receipt. Linking a retained version again checks its receipt first. See [Retained versions and reinstall](../../usage.md#retained-versions-and-reinstall).
+- **Uninstall** runs in a fixed order: the dependency check (Formation needs Orbit), completion scripts, version marker, managed link, verified version directories and their empty parent, registry row, marker. See [Uninstall](../../usage.md#uninstall).
+- **The marker records an unfinished removal, not ownership.** It is read only when `bin/<tool>` is no longer a managed link, and only a regular file holding a canonical version counts. Every pass verifies each surviving version again. A registry row without the marker cannot authorize deleting a surviving tree; when the tool's directory is already gone, a matching row authorizes only the cleanup of completion scripts and the row. An install clears a leftover marker before it can leave a new version tree behind, so a marker from a finished uninstall never authorizes removing a later installation. See [Resume an unfinished uninstall](../../usage.md#resume-an-unfinished-uninstall).
+- Uninstall never deletes a tool's data directory.
 
 ### Where the CLI stops
 
@@ -934,8 +937,7 @@ An author checks a catalog before publishing with `constellation catalog add <na
 | Two commands at once | The second waits ten seconds for the home directory's lock, then fails with `busy` |
 | `registry.db` is lost | `init`, then `hub add` on each Hub. Hub ids, dependencies and tools come back from the manifests, tool ownership from the receipts, and templates from the snapshots. Nodes come back under the rule in the row above: a contained directory that exists is restored by `hub add`, and a pathless node needs `constellation node add <path> --hub <hub>` once its clone's sanitized `origin` (credentials removed, as step 2 defines) matches its `remote` |
 | A manifest names a node that is not on this machine | The node is reported as `missing` and not written, whether it has no `path`, a refused one, or a directory that is not there. Nothing is cloned ([what waits](#what-waits)) |
-| A download fails its signature or its checksum | The download is deleted and nothing is installed. The version in use is unchanged |
-| A new tool version will not start or reports another version | Nothing is published or installed: the staged attempt is removed and the failure is reported. The version in use is unchanged |
+| A tool install or upgrade fails, including a signature, checksum or version check | See [Install and upgrade](../../usage.md#install-and-upgrade) |
 | A plugin's fetched bytes do not match its digest | The fetch is deleted. The tool is never called |
 | A template snapshot no longer matches its digest | `init` refuses with `template_corrupt` and names `--refresh` |
 | A program the CLI calls hangs | It is stopped at its deadline: five minutes for a download, thirty seconds otherwise |

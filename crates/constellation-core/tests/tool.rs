@@ -2118,6 +2118,53 @@ fn install_skips_and_reports_completions_when_tool_version_lacks_command() {
 }
 
 #[test]
+fn an_unfinished_uninstall_survives_a_failed_download_but_not_a_failed_placement() {
+    for (failure, resumable) in [("signature", true), ("publish", false)] {
+        let (world, _fail_unlink, fail_tree, _fail_marker) = world_with_failing_removals();
+        world.publish("0.60.0");
+        install(&world, None).unwrap();
+        fail_tree.store(true, Ordering::Relaxed);
+        assert_eq!(confirmed_uninstall(&world).unwrap_err().code(), "io_error");
+        fail_tree.store(false, Ordering::Relaxed);
+
+        world.publish("0.61.0");
+        let code = if resumable {
+            world.tamper("0.61.0", "orbit-checksums.txt.sig");
+            "signature_invalid"
+        } else {
+            world.runtime.state().interrupt_once(failure);
+            "interrupted_step"
+        };
+        assert_eq!(
+            install(&world, Some("0.61.0")).unwrap_err().code(),
+            code,
+            "{failure}"
+        );
+        let root = world.home.join("tools/orbit");
+        let marker = world.home.join("tools/.orbit.uninstalling");
+        assert_eq!(
+            world.fakes.tree.file(&marker).is_some(),
+            resumable,
+            "{failure}"
+        );
+
+        let Outcome::Uninstalled(report) = confirmed_uninstall(&world).unwrap() else {
+            panic!()
+        };
+        assert_eq!(report.removed, resumable, "{failure}");
+        if !resumable {
+            assert_eq!(report.kept, std::slice::from_ref(&root));
+            assert_ne!(world.rows(), "[]");
+            // Installing again makes the tool removable.
+            install(&world, Some("0.61.0")).unwrap();
+            confirmed_uninstall(&world).unwrap();
+        }
+        assert_eq!(world.rows(), "[]", "{failure}");
+        assert_eq!(world.fakes.tree.entry(&root).unwrap(), Entry::Missing);
+    }
+}
+
+#[test]
 fn an_external_install_is_reported_and_never_touched() {
     let world = World::new();
     world.publish("0.60.0");

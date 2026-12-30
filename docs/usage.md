@@ -19,6 +19,11 @@ global flags, or add `--help` after a command for its arguments and examples.
 - [The home directory](#the-home-directory)
 - [Status](#status)
 - [Tools](#tools)
+  - [Which install a command acts on](#which-install-a-command-acts-on)
+  - [Install and upgrade](#install-and-upgrade)
+  - [Retained versions and reinstall](#retained-versions-and-reinstall)
+  - [Uninstall](#uninstall)
+  - [Resume an unfinished uninstall](#resume-an-unfinished-uninstall)
 - [Shell completions](#shell-completions)
 - [Hubs, nodes and templates](#hubs-nodes-and-templates)
 - [Plugins and catalogs](#plugins-and-catalogs)
@@ -165,67 +170,123 @@ A tool is `absent`, `installed` (its program runs) or `ready` (its own
 first-run setup is done). `SOURCE` is `managed` for a binary this CLI
 installed under `tools/<tool>/<version>/` whose `receipt.json` matches it,
 or `external (<owner>)` for one npm, Homebrew, cargo or an installer put on
-`PATH`. The CLI never changes an external install. If a tool is
-installed only through another channel, a named `install` or `upgrade`
-returns `tool_external` with the owner's command. `upgrade --all` lists external
-tools with their owner's command and skips them.
+`PATH`. The CLI never changes an external install.
 
-`uninstall` checks first whether another installed tool
-depends on the target and can return `tool_needed`; when no dependent blocks it,
-a pure external install returns `tool_external` with the owner's command. A
-confirmed uninstall writes a version marker before removing the managed link.
-It removes a version directory only when the complete receipt matches the
-binary and the entire payload. An older binary-only receipt, an extra file,
-a link or an unreadable entry leaves the whole version in place. Other files
-and abandoned attempts also stay. The CLI lists these paths under `KEPT`
-(`kept` in JSON and MCP). If it cannot list a directory or represent a name,
-it reports the parent directory. Use `--dry-run` to preview without changes.
+The rest of this section describes the lifecycle of a managed tool: Orbit,
+Canon, Scribe and Formation. `tool install`, `tool upgrade` and
+`tool uninstall` each take `--dry-run`, which previews without changes.
 
-The managed command, completion scripts and registry row are removed even
-when files stay. Inspect retained files before moving them aside if they
-block a reinstall. If removal fails after unlinking, retry with `--confirm`.
-The version marker lets the CLI resume even with a stale or missing row.
-Every retry checks each remaining version again and leaves a replacement
-external link alone. Neither the marker nor a registry row proves ownership.
-If both the link and tree are already gone but the row remains, retrying uninstall removes the leftover
-completion scripts and row while preserving a replacement external link. If the
-final removal of the marker itself fails, a confirmed retry clears it. An
-install or upgrade that fetches a new version clears a leftover marker
-after verifying the download and before staging the payload. An install
-that reuses a version clears the marker before recording that version.
-A failed download or signature check leaves the marker in place.
+### Which install a command acts on
 
-`tool install` and `tool upgrade` manage Orbit, Canon, Scribe and Formation.
+`tool install` and a named `tool upgrade` check what is on the machine before
+they look up a release:
+
+| Found | Outcome | Next step |
+|---|---|---|
+| A managed install whose binary no longer matches its receipt, or whose receipt is unusable | `tool_altered`, even if an external install is also present | Run `tool uninstall <tool> --confirm`, inspect what it keeps, then install again |
+| Only an external install | `tool_external`, with the owner's command. Nothing is downloaded, and a version directory left under `tools/` is not used | Use the owner's command. To switch to a managed install, remove the external one that way, then run `tool install <tool>` |
+| A managed install, alone or beside an external one | The command acts on the managed install only | `status` says which one runs |
+| Neither | `install` goes on. `upgrade` returns `tool_not_installed` | Run `tool install <tool>` |
+
+`upgrade --all` lists each external-only tool with its owner's command and
+skips it. `uninstall` checks first whether another installed tool depends on
+the target and can return `tool_needed`. When no dependent blocks it, a pure
+external install returns `tool_external` with the owner's removal command.
+
+### Install and upgrade
+
+`install` takes `--version <v>`, else the latest release. `upgrade` moves a
+managed tool to a newer latest release and never to an older one. If the
+selected version is already linked, its version stays unchanged and its
+record and completion scripts are brought up to date. A version directory
+that matches its receipt is linked without a download (see
+[Retained versions and reinstall](#retained-versions-and-reinstall)).
+Otherwise the version is staged and then activated.
+
 Each attempt uses a fresh private `tools/<tool>/.incoming-<id>/` directory.
 The CLI downloads the platform asset, checksum list and signature with
 `curl`. It verifies the list with the tool's compiled-in release key and
 checks the asset's SHA-256. It unpacks Orbit or writes the standalone
 executable in that directory, runs `--version` there and writes a receipt
 covering the entire payload. It renames the completed directory to
-`tools/<tool>/<version>/` and only then
-points `bin/<tool>` at it. If a step fails before that switch succeeds, the
-previous version remains active. A later failure while recording the
-installation, pruning old versions or writing completion scripts is reported
-but does not switch the active link back. After clearing the cause of a
-completion-write failure, rerun `constellation tool upgrade <tool>` to
-reconcile completions with the active version; the tool may report that its
-version is unchanged.
+`tools/<tool>/<version>/` and only then points `bin/<tool>` at it, which
+activates the version.
 
-An occupied destination without a matching receipt stops installation with
-`path_occupied`. Inspect the named directory and move it aside yourself
-before retrying. An abandoned download can stay where it is. A new attempt
-uses a different directory. The CLI lists leftover attempts and superseded
-versions it could not verify as `kept` paths. In JSON and MCP, `kept` is
-an array of paths on the install result and each upgrade item. Review them
-before removing anything. Older binary-only receipts still support rollback
-but cannot authorize automatic pruning.
+| Where it fails | What you have | Safe retry |
+|---|---|---|
+| Before the link switch: release lookup, download, checksum, signature, unpacking, version check, receipt or publication | The previous version, if any, stays active | Clear the cause and rerun the same command. A version already published is linked without another download |
+| After the link switch: recording the installation, pruning old versions or writing completion scripts | The error is reported and the new version stays active | Clear the cause and rerun `tool upgrade <tool>`, which may report the version unchanged or move to a newer release. To stay on the active version, run `tool install <tool> --version <active>` |
 
-`install --version <previous>` links a kept earlier version again. `upgrade`
-keeps the previous version and prints the tool's
-follow-up commands without running them; `upgrade --all` prints its plan
-and applies it only with `--confirm`. The plan also reports when confirming
-would rewrite completion scripts at the same version. `uninstall` needs
-`--confirm` and never deletes a tool's own data directory.
+`upgrade` prints the tool's follow-up commands without running them.
+`upgrade --all` prints its plan and applies it only with `--confirm`. The plan
+also reports when confirming would rewrite completion scripts at the same
+version.
+
+### Retained versions and reinstall
+
+An `install` or `upgrade` that switches versions keeps the one linked
+before. It prunes any other version only when its complete receipt matches.
+The CLI lists leftover attempts and superseded versions it could not verify
+as `kept` paths. In JSON and MCP,
+`kept` is an array of paths on the install result and each upgrade item.
+Review them before removing anything. An abandoned download can stay where
+it is, because a new attempt uses a different directory.
+
+| `install --version <v>` selects | Outcome |
+|---|---|
+| A retained version whose directory matches its receipt | Links it again without a download. A rollback changes the binary only: if the newer version migrated the tool's data, follow the tool's own guidance |
+| A retained version whose directory does not match | `path_occupied`, and nothing is installed. Inspect the named directory and move it aside yourself before retrying |
+| A different version with no directory yet | Installs into its own directory. A retained directory that cannot be verified stays in place and is listed under `kept` |
+
+The checks under
+[Which install a command acts on](#which-install-a-command-acts-on) come
+first, so with only an external install every version returns
+`tool_external`. Older binary-only receipts still support rollback but cannot
+authorize automatic pruning.
+
+### Uninstall
+
+`uninstall` needs `--confirm` and never deletes a tool's own data directory.
+After the dependency check, it removes the tool's completion scripts, writes
+a version marker, removes the managed link, removes the version directories
+it can verify, deletes the registry row and clears the marker.
+
+It removes a version directory only when the complete receipt matches the
+binary and the entire payload. An older binary-only receipt, an extra file,
+a link or an unreadable entry leaves the whole version in place. Other files
+and abandoned attempts also stay. The CLI lists these paths under `KEPT`
+(`kept` in JSON and MCP). If it cannot list a directory or represent a name,
+it reports the parent directory. The managed command, completion scripts and
+registry row are removed even when files stay. Inspect retained files before
+moving them aside if they block a reinstall.
+
+### Resume an unfinished uninstall
+
+When a confirmed uninstall fails, clear the cause and run
+`tool uninstall <tool> --confirm` again:
+
+| What failed | What you have | What the retry does |
+|---|---|---|
+| On the first attempt, removing a completion script or the managed link | The tool is still linked | Runs the whole uninstall |
+| Removing a version directory or the registry row | The link is gone and the marker remains | Resumes from the marker, even if the registry row is missing or names another version |
+| Clearing the marker | The link and row are gone | Clears the marker |
+
+Every retry checks each remaining version again and leaves a replacement
+external link alone. A partly removed version that no longer matches its
+receipt is kept. Neither the marker nor a registry row proves ownership of
+files. If both the link and the tool's directory are already gone but the row
+remains, retrying removes the leftover completion scripts and row.
+
+You can install the tool again instead. When the install has to fetch the
+version, how far it gets decides whether the uninstall can still be resumed:
+
+| Install attempt | Marker | Safe retry |
+|---|---|---|
+| Fails at release lookup, download, checksum or signature | Stays | Rerun the install, or rerun `uninstall --confirm` to finish the removal |
+| Fails later: unpacking, version check, receipt, publication or the link switch | Already cleared. `uninstall --confirm` now removes nothing: it lists the tool's directory under `KEPT`, or returns `tool_external` if an external install is on `PATH` | Rerun the install. Once it succeeds, uninstall again if you still want the tool removed |
+
+An install that reuses a version directory clears the marker only after it
+switches the link, before it records the version.
 
 ## Shell completions
 
