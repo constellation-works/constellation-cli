@@ -21,6 +21,7 @@ mod support;
 
 use support::CommandDeadline;
 use support::Fixture;
+use support::orbit_inventory;
 use support::release::{present, target};
 
 #[cfg(unix)]
@@ -103,9 +104,10 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(report["version"], "0.60.0");
     assert_eq!(report["verified_by"], "test-release-key");
     assert_eq!(report["completions"], "installed");
-    assert_eq!(
-        report["first_run"],
-        "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>"
+    orbit_inventory::check(
+        "Orbit tool first-run recipe",
+        "Runnable command",
+        report["first_run"].as_str().unwrap(),
     );
     let notice = support::text(&out.stderr);
     assert!(notice.contains("installed orbit 0.60.0 to "), "{notice}");
@@ -135,6 +137,11 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(shown["source"], "managed");
     assert_eq!(shown["verified"], "signature");
     assert_eq!(shown["managed"]["runs"], true);
+    orbit_inventory::check(
+        "Orbit tool first-run recipe",
+        "Runnable command",
+        shown["next"].as_str().unwrap(),
+    );
 }
 
 #[test]

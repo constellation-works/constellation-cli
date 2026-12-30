@@ -20,6 +20,7 @@
 )]
 
 pub(crate) mod catalog;
+pub(crate) mod orbit_inventory;
 pub(crate) mod release;
 pub(crate) mod script;
 

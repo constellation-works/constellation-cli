@@ -196,6 +196,7 @@ docs-check:
 	python3 scripts/check-doc-links.py
 	python3 scripts/generate-doc-index.py --check
 	python3 scripts/generate-registry-recovery.py --check
+	python3 scripts/generate-orbit-command-inventory.py --check
 
 feature-board:
 	python3 scripts/generate-feature-board.py
