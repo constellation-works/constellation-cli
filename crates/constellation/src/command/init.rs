@@ -28,11 +28,18 @@ file stays in place, and each blocked shipped file gets a kept step naming
 the obstruction. An entry whose name cannot be listed gets no step, and a
 scoped run without --skill-dir reports its guide link skipped.
 A successful --dry-run reports each step and writes nothing, including audit
-records. If an existing registry lacks registry.db-wal or registry.db-shm,
-a --dry-run fails with store_wal_unavailable and prints no plan. Leave any
-registry.db-journal intact: without one, or with clean journal residue, an
-ordinary same-home `constellation init` restores the missing sidecars; with
-a hot registry.db-journal, recover it first before retrying init.
+records. A zero-byte registry.db with no nonempty registry.db-wal is an empty
+store: --dry-run prints a plan even when the WAL sidecars are absent. A
+nonempty write-ahead log beside a registry shorter than two bytes is damage
+and fails with store_corrupt. A healthy registry that lacks registry.db-wal
+or registry.db-shm, and a registry whose sidecars both exist but whose
+write-ahead log cannot be read without recovery, fail --dry-run with
+store_wal_unavailable and print no plan. Make an unreadable sidecar readable
+again. Leave any registry.db-journal intact: without one, or with clean
+journal residue, an ordinary same-home `constellation init` restores missing
+sidecars and rebuilds a log it can open; with a hot registry.db-journal,
+recover it first before retrying init. A damaged registry.db fails with
+store_corrupt instead, including when the sidecars are absent.
 Under --root the guide is linked only into --skill-dir.";
 
 /// Arguments to `init`, and the `init` tool's input.
