@@ -2,7 +2,7 @@
 type: guide
 summary: Detailed agent rules for changes, tests, architecture and CLI boundaries.
 created_date: 2026-12-08
-updated_date: 2026-12-28
+updated_date: 2026-12-30
 ---
 
 # Detailed agent rules
@@ -20,7 +20,7 @@ These rules are part of the [agent guide](../AGENTS.md).
 - Tests never touch real host state: a private temp root is `cw_testkit::TempRoot`; every child runs through `TempRoot::command` (its environment cleared to `HOME`, `PATH`, `CONSTELLATION_ROOT` and `GIT_CEILING_DIRECTORIES`), with only named variables added, including the script-specific integration tests under `crates/constellation/tests/`; goldens compare through `cw_testkit::Goldens` ([test support](../crates/constellation/tests/support/mod.rs); STD-03 R20). `cw-testkit` is a dev-dependency only.
 - Outside the constellation umbrella the standards are plain vendored files that `docs/standards/check.sh` only verifies.
 
-On a pull request or an `agent-main` push, the Linux CI job runs documentation, standards and private task ID policy checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary.
+On a pull request or an `agent-main` push, the Linux CI job runs documentation, standards and private task ID policy checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. `ci (macos-latest)` runs only on a pull request carrying the `mac-ci` label, on manual `workflow_dispatch`, or on a release tag push via `release.yml`; on ordinary pull requests and branch pushes it reports as skipped under its exact static job name. Because `pull_request` does not trigger on `labeled`, adding `mac-ci` takes effect on the next push or reopen (or run `gh workflow run ci.yml --ref <branch>` to run at once), and unrelated labels do not re-run Linux/MSRV or emit skipped checks. Manual runs keep full coverage. A skipped macOS check never counts as green for a release: before tagging, dispatch `ci.yml` on the exact release commit and wait for `ci (macos-latest)` to pass.
 
 ## Security review checklist
 
@@ -42,7 +42,7 @@ For each item, a confirmed defect needs a regression test through the real entry
 
 - `make ci-fast` (no compile; `make help` lists its checks), `make ci-lint` and `make goldens` must pass before a task moves to review.
 - After an intended change to help or output, run `make goldens UPDATE=1` and review the diff as a contract change.
-- `make ci` (everything, including tests and doctests) runs in CI on Linux and macOS.
+- `make ci` (everything, including tests and doctests) runs in CI on Linux, and on macOS when triggered by the `mac-ci` label, manual dispatch, or a release tag.
 
 ## Code
 

@@ -95,12 +95,15 @@ jobs:
         if: env.DOCS_ONLY != 'true'
   macos:
     # Native file handling and process behavior differ from Linux.
+    # Runs only on PRs carrying the `mac-ci` label (read on open, push, or
+    # reopen), manual dispatch, or release tags via release.yml
+    # (`workflow_call`). Ordinary PRs and branch pushes keep the exact static
+    # job name and report as skipped.
     name: ci (macos-latest)
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.portable != 'true') && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
-    # Coalesce only branch pushes. Keep Linux per commit and isolate release runs.
+    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mac-ci'))) }}
+    # Isolate each macOS run.
     concurrency:
-      group: native-ci-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || github.run_id }}
+      group: native-ci-${{ github.run_id }}
       cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 30
