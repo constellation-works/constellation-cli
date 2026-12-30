@@ -2,7 +2,7 @@
 type: guide
 summary: Prepare the public repository and release the Constellation CLI on GitHub and npm.
 created_date: 2026-12-13
-updated_date: 2026-12-21
+updated_date: 2026-12-30
 ---
 
 # Releasing the Constellation CLI
@@ -17,7 +17,9 @@ updated_date: 2026-12-21
 3. Confirm the public pull request checks match the contexts in [.github/rulesets](.github/rulesets).
    Activate the saved `agent-main` ruleset in Settings → Rules → Rulesets.
    It blocks deletion and force pushes, requires a squash PR, resolved discussions and passing Linux,
-   macOS and minimum Rust jobs. No approval count is required. The JSON files capture the initial
+   macOS and minimum Rust jobs (macOS reports as skipped unless the pull request carries the `mac-ci`
+   label; a skipped macOS check never counts as green for a release). No approval count is required.
+   The JSON files capture the initial
    disabled state. Reapplying them after launch would turn enforcement off.
 4. Keep development on `agent-main`. Bootstrap `main` at the first verified release tag,
    then activate its ruleset. Promote later verified tags through a merge PR to `main`.
@@ -25,8 +27,14 @@ updated_date: 2026-12-21
 ## GitHub release
 
 Prepare one stable version in Cargo.toml, Cargo.lock, npm/package.json, README.md and
-[CHANGELOG.md](CHANGELOG.md). Merge the preparation PR and wait for all checks on the merged commit.
-Before pushing the tag, the release owner must check the target version's notes on that commit with
+[CHANGELOG.md](CHANGELOG.md), and add the `mac-ci` label to the preparation PR so `ci (macos-latest)`
+runs before merge. Merge the preparation PR and wait for the Linux and minimum Rust checks on the
+merged commit. Branch pushes skip `ci (macos-latest)`, and a skipped macOS check never counts as
+green for a release. Before pushing the tag, dispatch [ci.yml](.github/workflows/ci.yml) on the exact
+release commit (`gh workflow run ci.yml --ref agent-main` while `agent-main` points at that commit,
+confirming the run's `headSha` matches the commit to be tagged) and wait for `ci (macos-latest)` to
+pass (STD-16 R2, STD-04 R32). Before pushing the tag, the release owner must also check the target
+version's notes on that commit with
 `bash scripts/check-release-notes.sh X.Y.Z` (replace `X.Y.Z` with the stable version). This check
 needs only `CHANGELOG.md`; it names a missing, empty or over-limit section without requiring a tag
 or release artifacts. Only the release owner should push the corresponding `vX.Y.Z` tag after this
