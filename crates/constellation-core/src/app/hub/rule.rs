@@ -231,11 +231,17 @@ pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
 /// written in a shell that reads no comments: a step that must run in the
 /// workspace enters it first.
 ///
-/// `orbit_mcp` is Orbit's `workspace init --mcp` as it reaches the registry
-/// the run selects.
-pub(super) fn tool_command(tool: Tool, path: &Path, update: &str, orbit_mcp: &str) -> String {
+/// `orbit_mcp` is Orbit's `workspace init --mcp` for the registry the run
+/// selects, or the unrepresentable scope path that prevented rendering it.
+pub(super) fn tool_command(
+    tool: Tool,
+    path: &Path,
+    update: &str,
+    orbit_mcp: Result<&str, &Path>,
+) -> String {
     let command = match tool {
-        Tool::Orbit => shell_quote_path(path).map(|place| format!("cd {place} && {orbit_mcp}")),
+        Tool::Orbit => shell_quote_path(path)
+            .and_then(|place| orbit_mcp.map(|command| format!("cd {place} && {command}"))),
         Tool::Scribe => shell_quote_path(path)
             .map(|place| format!("scribe init --provider <claude-code|codex> --target {place}")),
         Tool::Canon => shell_quote_path(path).map(|place| {

@@ -287,11 +287,17 @@ pub fn exec(runtime: &Runtime, origin: &Origin, command: Command) -> Finished<Ou
 }
 
 /// The line that adds `<home>/bin` to `PATH`. The folder is quoted for a
-/// POSIX shell, so it stays literal; `$PATH` is still expanded (STD-05 R28).
+/// POSIX shell, so it stays literal; `$PATH` is still expanded without a
+/// trailing separator when empty or unset (STD-05 R28). A folder that
+/// contains the platform `PATH` separator cannot be placed in `PATH` and
+/// fails before exporting.
 fn path_line(host: &Host) -> String {
+    let bin_dir = host.machine().bin_dir();
+    if std::env::join_paths([&bin_dir]).is_err() {
+        return render_path_command(Err(&bin_dir));
+    }
     render_path_command(
-        shell_quote_path(&host.machine().bin_dir())
-            .map(|bin| format!("export PATH={bin}:\"$PATH\"")),
+        shell_quote_path(&bin_dir).map(|bin| format!("export PATH={bin}${{PATH:+\":$PATH\"}}")),
     )
 }
 

@@ -104,8 +104,11 @@ write. It restores missing sidecars and rebuilds a log it can open.
 line that puts `bin/` on `PATH`.
 
 Paths in suggested commands are quoted for a POSIX shell and retain their
-original bytes on Unix. If a path cannot be represented, the suggestion
-reports the path and fails before running the intended command.
+original bytes on Unix. If a path cannot be represented (for example, a NUL
+byte, a non-UTF-8 path off Unix, or the platform `PATH` separator in a
+`PATH` line), a shell command suggestion reports the path and fails before
+running the intended command, and a prose follow-up reports the path
+separately.
 
 `init` deletes nothing under the guide skill's directory, and no step reports
 `removed`. A file, folder or link this binary does not ship is left in place,

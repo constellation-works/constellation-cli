@@ -196,18 +196,26 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 }
 
 /// The steps, as the plan prints them.
-fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool) -> Vec<String> {
+pub(super) fn steps(
+    detail: &Detail,
+    staged: &Path,
+    scope: Option<&Path>,
+    use_upgrade: bool,
+) -> Vec<String> {
     let version = &detail.version;
-    let hand = render_path_command(shell_quote_path(staged).map(|place| {
-        if use_upgrade {
-            let args = format!("plugin upgrade {} {place}", detail.entry.namespace);
-            let command = tool::orbit_command(scope, &args);
-            format!("run `{command}`; Orbit disables it if it asks for more")
+    let command = render_path_command(shell_quote_path(staged).and_then(|place| {
+        let args = if use_upgrade {
+            format!("plugin upgrade {} {place}", detail.entry.namespace)
         } else {
-            let command = tool::orbit_command(scope, &format!("plugin add {place}"));
-            format!("run `{command}`")
-        }
+            format!("plugin add {place}")
+        };
+        tool::try_orbit_command(scope, &args)
     }));
+    let hand = if use_upgrade {
+        format!("run `{command}`; Orbit disables it if it asks for more")
+    } else {
+        format!("run `{command}`")
+    };
     vec![
         format!(
             "check the --digest you give equals the entry's {}",
@@ -227,13 +235,17 @@ fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool
 }
 
 /// A report of `detail`.
-fn report(
+pub(super) fn report(
     detail: Detail,
     result: ChangeResult,
     steps: Vec<String>,
     from: Option<constellation_store::contract::Version>,
 ) -> ChangeReport {
-    let next = format!("then {}", detail.then);
+    let next = if detail.then.starts_with(find::CANNOT_RENDER_PREFIX) {
+        detail.then.clone()
+    } else {
+        format!("then {}", detail.then)
+    };
     ChangeReport {
         detail,
         result,

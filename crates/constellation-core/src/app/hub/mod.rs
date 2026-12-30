@@ -17,6 +17,8 @@ mod remove;
 mod report;
 mod rule;
 mod setup;
+#[cfg(test)]
+mod tests;
 mod update;
 
 /// The engine `node` runs its commands through.

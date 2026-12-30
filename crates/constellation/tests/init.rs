@@ -669,6 +669,81 @@ fn the_path_line_keeps_a_hostile_root_literal_in_posix_sh() {
                 [bin.as_os_str().as_bytes(), b":", &inherited].concat(),
                 "{name:?}: `{line}`"
             );
+            for clear in ["PATH=\"\"", "unset PATH"] {
+                let out = fx.posix_sh(&format!("{clear}\n{line}\nprintf '%s' \"$PATH\""));
+                assert!(
+                    out.status.success(),
+                    "{name:?} ({clear}): sh rejected `{line}`: {}",
+                    support::text(&out.stderr)
+                );
+                assert_eq!(
+                    out.stdout,
+                    bin.as_os_str().as_bytes(),
+                    "{name:?} ({clear}): `{line}` left a trailing separator or altered bin"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_root_containing_a_path_separator_refuses_to_export_path() {
+    use support::CommandDeadline;
+
+    for name in ["a:b", "a::b"] {
+        let fx = Fixture::new();
+        let root = fx.private_folder("private").join(name);
+        let bin = root.join("bin");
+
+        let report = |verb| {
+            let mut command = fx.cmd(&["--json", verb, "--root"]);
+            command.arg(&root);
+            if verb == "init" {
+                command.arg("--dry-run");
+            }
+            let out = command.output_with_deadline().unwrap();
+            assert!(
+                out.status.success(),
+                "{verb}: {}",
+                support::text(&out.stderr)
+            );
+            json(&out.stdout)
+        };
+        let status = report("status");
+        let init = report("init");
+        let status_line = status["next"]
+            .as_array()
+            .expect("next steps")
+            .iter()
+            .find(|next| {
+                next["why"]
+                    .as_str()
+                    .is_some_and(|why| why.contains("not on PATH"))
+            })
+            .expect("status suggests the PATH step")["command"]
+            .as_str()
+            .expect("command string")
+            .to_owned();
+        let init_line = init["path_line"].as_str().unwrap().to_owned();
+        for line in [status_line, init_line] {
+            assert!(!line.contains("export PATH="), "{name}: `{line}`");
+            let out = fx.posix_sh(&format!("{line} && printf exported"));
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{name}: `{line}` should fail before exporting"
+            );
+            assert!(
+                out.stdout.is_empty(),
+                "{name}: `{line}` wrote stdout: {}",
+                support::text(&out.stdout)
+            );
+            assert_eq!(
+                support::text(&out.stderr),
+                format!("Cannot render a POSIX shell command for path {bin:?}\n"),
+                "{name}: `{line}`"
+            );
         }
     }
 }
