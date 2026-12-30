@@ -8,6 +8,7 @@ Match the `code` field of the error (`--json` puts it on stderr) to a row, and r
 - [Tool installs](#tool-installs)
 - [Catalogs and plugins](#catalogs-and-plugins)
 - [Hubs and nodes](#hubs-and-nodes)
+- [Workspace Orbit retries](#workspace-orbit-retries)
 - [Templates](#templates)
 - [Programs the CLI runs](#programs-the-cli-runs)
 - [Command line, output and MCP](#command-line-output-and-mcp)
@@ -48,23 +49,17 @@ Tool install codes are in [`recovery-tool-installs.md`](recovery-tool-installs.m
 | `plugin_namespace_taken` | Another plugin holds the namespace in Orbit | Show the user who holds it; only one can be installed |
 | `plugin_installed` | Another version is installed | Use `plugin upgrade` |
 | `plugin_not_installed` | `plugin upgrade` named a plugin this CLI did not install | Use `plugin install` |
-| `orbit_failed` | Orbit refused or failed a command. A newly reserved Hub or node stays `pending` with its id; an interrupted retry preserves the row's state, which may be `ready` | Show the user Orbit's error. Once what it names is fixed (often the base branch), re-run the scoped `orbit --root ...` command from that workspace's directory, keeping `--root`, or re-run the `constellation` command with its scope reapplied (see Hubs and nodes). For an unscoped `orbit workspace init ...`, retry the `constellation` command, or run the full command in that workspace directory as `ORBIT_ROOT='<dir>' orbit workspace init --name ... --base-branch ...`, `<dir>` being the original effective absolute registry (absolute `ORBIT_ROOT`, else `$HOME/.orbit`). A bare command uses the retry shell's `ORBIT_ROOT`, or `~/.orbit`. Bare `orbit workspace list --json` and `orbit workspace init` are labels, not commands (see Hubs and nodes) |
+| `orbit_failed` | Orbit refused or failed a command. A newly reserved Hub or node stays `pending` with its id; an interrupted retry preserves the row's state, which may be `ready` | Show the user Orbit's error and fix what it names (often the base branch), then follow [workspace Orbit retries](#workspace-orbit-retries) |
 
 Successful Hub or node setup marks the row `ready` with an Orbit binding. Without one it stays `pending` until a later setup binds it, such as a workspace set up with `--without-orbit`.
 
 ## Hubs and nodes
 
-- A scoped run's Orbit remedies (the `orbit_not_ready` and `orbit_name_taken` commands, and the scoped `orbit_failed` command) name their registry with `--root '<registry>'`. Orbit takes its root from `--root`, then the shell's `ORBIT_ROOT`, then `~/.orbit`.
-- Without `--root`, a remedy acts on that other registry, not the one this run binds in, so the retry can fail the same way. `init` may set up the user's own Orbit, whose machine name and task prefix are permanent; `workspace init` may register the workspace there.
-- Keep `--root` on an actionable remedy, and run it as printed; run `workspace init` from that workspace's directory.
-- A failed step's printed `constellation ...` retry carries `--root '<home>'` in any scoped run, whether `--root` or `CONSTELLATION_ROOT` named the home. Reapply only the selectors the printed command does not carry: `ORBIT_ROOT='<registry>'` if it was set (use its original absolute path). For an unscoped run with only `ORBIT_ROOT`, reapply only that variable. Without `ORBIT_ROOT`, the default is `<home>/orbit` when scoped, `~/.orbit` when unscoped.
-- Two bare Orbit labels stay without `--root` in a scoped run and are not commands to rerun: `orbit workspace list --json` names the failed listing step, and `orbit workspace init` names the lookup after an init that listed no workspace at the path. Running either addresses the shell's Orbit registry. Fix what the error's detail names and re-run the `constellation` command instead.
-
 | Code | Meaning | Fix |
 |---|---|---|
 | `orbit_absent` | Orbit is not installed, and a Hub or node needs it to operate | `constellation tool install orbit` with the user's yes, or re-run with `--without-orbit` and bind later |
-| `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and a task prefix (both permanent), then run the command the error names. In a `--root` or `CONSTELLATION_ROOT` run it is `orbit --root '<home>/orbit' init --non-interactive --machine-name <name> --task-prefix <ABC>` (or the run's `ORBIT_ROOT`), never bare `orbit init`, which sets up the shell's registry and leaves the retry blocked; unscoped it is `orbit init ...` |
-| `orbit_name_taken` | Orbit uses the name at another path | Run the command the error names (`orbit workspace init --name <other>`, with the same `--root '<registry>'` in a scoped run, never bare) in the workspace, then re-run; the CLI adopts it |
+| `orbit_not_ready` | Orbit is installed but its first run has not happened in the registry this run binds in | Ask the user for a machine name and task prefix (both permanent), then follow [workspace Orbit retries](#workspace-orbit-retries) |
+| `orbit_name_taken` | Orbit uses the name at another path | Ask the user for another name, then follow [workspace Orbit retries](#workspace-orbit-retries); the CLI adopts the workspace on retry |
 | `tool_absent` | A tool named in `--tool` is not installed | Install it first, with the user's yes |
 | `name_required` | `init` was given no name | Pass the name, as the error shows (`<role> init <name>`) |
 | `name_unreadable` | `add` could not tell the workspace's name from its path | Pass `--name` |
@@ -86,6 +81,20 @@ Successful Hub or node setup marks the row `ready` with an Orbit binding. Withou
 | `template_differs` | A resumed `init` names a template other than the one its workspace was started from | Run the same `init` again without `--template`, or with the name it was started from; another template cannot take its place |
 
 An `init` rerun that refuses a malformed or foreign manifest preserves the manifest, tree and registry rows. Without `--dry-run` it can still append its audit start and failure.
+
+## Workspace Orbit retries
+
+After fixing the reported problem, prefer the applicable command printed by the CLI. Keep its arguments and quoting, including an Orbit `--root` or a Constellation `--root`; ask the user for each placeholder and any approval required by the skill's Rules before running it. An Orbit command uses Orbit's syntax, while a `constellation` retry uses Constellation's syntax. Tool-native `next` steps keep their own syntax and approval rules.
+
+Choose the original registry and working directory for the retry:
+
+1. A run scoped by Constellation `--root` or `CONSTELLATION_ROOT` uses an absolute `ORBIT_ROOT` inside the selected home if supplied, otherwise `<home>/orbit`. Scoped Orbit remedies print that registry as `orbit --root ...`; retain it. A printed Constellation retry already carries `--root <home>` for either home selector. Reapply an original absolute `ORBIT_ROOT` if the command does not carry it, including for a scoped Constellation retry.
+2. An unscoped run uses the original absolute `ORBIT_ROOT`, or `$HOME/.orbit` if it was unset or relative. An unscoped printed command can be bare: ensure its environment selects that original effective registry, rather than inheriting a different retry shell's `ORBIT_ROOT`. For a Constellation retry keep it unscoped as well; do not introduce `--root` or `CONSTELLATION_ROOT`.
+3. Run an actionable `orbit workspace init ...` from the target workspace directory, where it registers that directory. Run the Constellation retry from the original invocation directory so its path arguments retain their meaning. After an Orbit remedy, re-run the Constellation command with the same selectors.
+
+The bare strings `orbit workspace list --json` and `orbit workspace init` in failure details are diagnostic labels, not commands to rerun: the first names a failed listing, the second a lookup after an init found no workspace at the path. Fix the detail and retry the printed Constellation command using the selector and directory rules above.
+
+For an actionable unscoped `orbit workspace init --name ... --base-branch ...`, an alternative is to run the full printed command from the target directory with `ORBIT_ROOT` set to the original effective absolute registry. A bare Orbit command instead takes the retry shell's `ORBIT_ROOT`, then `~/.orbit`.
 
 ## Templates
 
