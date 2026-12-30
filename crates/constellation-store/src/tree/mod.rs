@@ -349,13 +349,13 @@ pub fn remove_tree(dir: &Path) -> std::result::Result<Change, cw_base::Error> {
 ///
 /// `path_occupied` when anything is at `dest` or its parent is a link; `io_error`.
 pub fn publish_dir(staged: &Path, dest: &Path) -> std::result::Result<Change, cw_base::Error> {
+    refuse_linked_parent(dest)?;
     match inspect(dest)? {
         Entry::Missing => {}
         found @ (Entry::File { .. } | Entry::Dir | Entry::Link { .. } | Entry::Other) => {
             return Err(occupied(dest, &found).into());
         }
     }
-    refuse_linked_parent(dest)?;
     sync_tree_dirs(staged)?;
     #[cfg(test)]
     record_rename(staged, dest);
