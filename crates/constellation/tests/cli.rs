@@ -381,7 +381,7 @@ fn a_relative_data_directory_is_read_against_the_directory_the_command_started_i
     let stderr = support::text(&out.stderr);
     assert!(out.status.success(), "{stderr}");
     assert!(
-        stderr.contains(&format!("export PATH={expected}/bin:")),
+        stderr.contains(&format!("export PATH={expected}/bin${{PATH:+\":$PATH\"}}")),
         "{stderr}"
     );
     assert!(cwd.join("data/registry.db").is_file());

@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::Error;
 use crate::app::tool::{self, ToolState};
 use crate::host::Host;
-use crate::next::{one_line_command, shell_quote};
+use crate::next::shell_quote;
 
 /// How long an Orbit command may take.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -73,7 +73,12 @@ impl Orbit {
     /// `orbit <args>` as the user would type it to reach the registry this
     /// run binds in (`tool::orbit_command` over this run's scope).
     pub(super) fn command(&self, args: &str) -> String {
-        one_line_command(tool::orbit_command(self.scope.as_deref(), args))
+        tool::orbit_command(self.scope.as_deref(), args)
+    }
+
+    /// Keep a scope-quoting refusal available to callers composing commands.
+    pub(super) fn try_command(&self, args: &str) -> Result<String, &Path> {
+        tool::try_orbit_command(self.scope.as_deref(), args)
     }
 
     /// Every workspace Orbit knows; `Err` with a reason when it cannot say.
@@ -135,11 +140,10 @@ impl Orbit {
     }
 }
 
-/// `orbit <args>` for the registry this run selects, as `Orbit::command`
-/// spells it, for a step that holds no `Orbit` (the `Host` suffices).
-pub(super) fn command(host: &Host, args: &str) -> String {
-    let scope = host.machine().scoped().then(|| tool::scoped_root(host));
-    tool::orbit_command(scope.as_deref(), args)
+/// The scope a printed Orbit command names for `host`, for a step that
+/// holds no `Orbit`.
+pub(super) fn scope(host: &Host) -> Option<PathBuf> {
+    host.machine().scoped().then(|| tool::scoped_root(host))
 }
 
 /// The Orbit workspace at `path` among `known`, comparing real paths.

@@ -1087,7 +1087,7 @@ fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
 
     let fx = Fixture::new();
     fx.publish_catalogs();
-    fx.stub_orbit("0.60.0");
+    let state = fx.stub_orbit("0.60.0");
     let root = fx
         .private_folder("scoped")
         .join(OsStr::from_bytes(b"team's \xff $(touch PWNED)"));
@@ -1131,23 +1131,28 @@ fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
     }) else {
         panic!("expected source report");
     };
-    let (show, _) = shown.then.split_once(", and ").unwrap();
-    let follow_up = fx.posix_sh(&format!(
-        "orbit() {{ printf '%s\\0' \"$ORBIT_ROOT\" \"$@\"; }}\n{show}"
-    ));
-    assert!(
-        follow_up.status.success(),
-        "`{show}`: {}",
-        support::text(&follow_up.stderr)
-    );
-    assert_eq!(
-        follow_up.stdout,
-        [
-            orbit.as_os_str().as_bytes(),
-            b"\0plugin\0show\0release-notes\0",
-        ]
-        .concat(),
-    );
+    let (show, enable) = shown.then.split_once(", and ").unwrap();
+    let enable = enable.strip_suffix(" with the grants you choose").unwrap();
+    for (line, action) in [(show, b"show".as_slice()), (enable, b"enable".as_slice())] {
+        let follow_up = fx.posix_sh(&format!(
+            "orbit() {{ printf '%s\\0' \"$ORBIT_ROOT\" \"$@\"; }}\n{line}"
+        ));
+        assert!(
+            follow_up.status.success(),
+            "`{line}`: {}",
+            support::text(&follow_up.stderr)
+        );
+        assert_eq!(
+            follow_up.stdout,
+            [
+                orbit.as_os_str().as_bytes(),
+                b"\0plugin\0",
+                action,
+                b"\0release-notes\0",
+            ]
+            .concat(),
+        );
+    }
     let staged = root.join("staging/acme/release-notes/1.2.0");
     let staged = staged.as_os_str().as_bytes();
     let validate = shown.source.unwrap().validate_command;
@@ -1162,7 +1167,7 @@ fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
         ]
     );
     let plugin::Outcome::Changed(plan) = run(plugin::Command::Install(plugin::Change {
-        plugin,
+        plugin: plugin.clone(),
         version: None,
         digest: None,
         confirm: false,
@@ -1183,6 +1188,79 @@ fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
             b"plugin",
             b"add",
             staged,
+        ]
+    );
+    run(plugin::Command::Install(plugin::Change {
+        plugin: plugin.clone(),
+        version: None,
+        digest: Some(shown.version.digest.clone()),
+        confirm: true,
+    }));
+    // Replace the shell stub's raw non-UTF-8 source bytes with valid UTF-8
+    // JSON matching what Orbit returns from `plugin list --json`.
+    let installed_source = root
+        .join("staging/acme/release-notes/1.2.0")
+        .display()
+        .to_string();
+    fs::write(
+        state.join("plugins.json"),
+        serde_json::to_vec(&serde_json::json!([{
+            "name": "release-notes",
+            "version": "1.2.0",
+            "source": installed_source,
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    let (next_source, next_revision) = fx.plugin_source("new-notes", "release-notes", "1.3.0");
+    let next_digest = fx.digest_of(&next_source, &next_revision);
+    let next_entry = entry(
+        "release-notes",
+        "Draft release notes",
+        &[("1.3.0", &next_source, &next_revision, &next_digest)],
+    );
+    fx.repository(
+        &fx.elsewhere("catalogs/acme"),
+        &[("plugins/release-notes.toml", &next_entry, false)],
+    );
+    catalog::exec(
+        &runtime,
+        &origin,
+        catalog::Command::Fetch {
+            name: Some("acme".parse().unwrap()),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap();
+    let plugin::Outcome::Changed(upgrade_plan) = run(plugin::Command::Upgrade(plugin::Change {
+        plugin,
+        version: None,
+        digest: None,
+        confirm: false,
+    })) else {
+        panic!("expected upgrade plan");
+    };
+    let upgrade = upgrade_plan
+        .steps
+        .iter()
+        .find_map(|step| {
+            step.strip_prefix("run `")?
+                .strip_suffix("`; Orbit disables it if it asks for more")
+        })
+        .unwrap();
+    let next_staged = root.join("staging/acme/release-notes/1.3.0");
+    assert_eq!(
+        shell_word_bytes(&fx, upgrade),
+        [
+            b"orbit".as_slice(),
+            b"--root",
+            orbit.as_os_str().as_bytes(),
+            b"plugin",
+            b"upgrade",
+            b"release-notes",
+            next_staged.as_os_str().as_bytes(),
         ]
     );
     assert!(!fx.elsewhere("sh-cwd/PWNED").exists());
@@ -1420,7 +1498,7 @@ fn check_plugin_plan(registry: Option<&str>, inventory: Option<&mut orbit_invent
 /// The words a POSIX shell reads from `line`, as exact byte strings.
 #[cfg(unix)]
 fn shell_word_bytes(fx: &Fixture, line: &str) -> Vec<Vec<u8>> {
-    let script = format!("set -- {line}; printf '%s\\n' \"$@\"");
+    let script = format!("set -- {line}; printf '%s\\0' \"$@\"");
     let out = fx
         .command("/bin/sh")
         .args(["-c", &script])
@@ -1433,10 +1511,10 @@ fn shell_word_bytes(fx: &Fixture, line: &str) -> Vec<Vec<u8>> {
     );
     let mut words: Vec<Vec<u8>> = out
         .stdout
-        .split(|byte| *byte == b'\n')
+        .split(|byte| *byte == 0)
         .map(<[u8]>::to_vec)
         .collect();
-    assert_eq!(words.pop(), Some(Vec::new()), "one word per line: `{line}`");
+    assert_eq!(words.pop(), Some(Vec::new()), "one word per NUL: `{line}`");
     words
 }
 

@@ -4,6 +4,7 @@
 
 use constellation_store::catalog::{MANIFEST_FILE, PLUGIN_ROOT, parse_manifest};
 use constellation_store::contract::{CatalogName, EntryVersion, PluginEntry, PluginRef, Version};
+use std::path::Path;
 
 use super::orbit::{self, HeldPlugin, Orbit};
 use super::{
@@ -12,6 +13,10 @@ use super::{
 use crate::app::catalog::{self, CatalogState, CatalogStatus};
 use crate::host::Host;
 use crate::next::{render_path_command, shell_quote_path};
+
+/// Prefix of the prose refusal emitted when `ORBIT_ROOT` cannot be rendered
+/// in the follow-up commands.
+pub(super) const CANNOT_RENDER_PREFIX: &str = "cannot render a POSIX shell command for path ";
 
 /// What a plugin is resolved against: its catalog as fetched, its entry,
 /// and the tool on this machine.
@@ -178,9 +183,10 @@ pub(super) fn detail(
         )
     };
     let then = match (host.machine().scoped(), orbit::orbit_root(host)?) {
-        (true, Some(root)) => render_path_command(
-            shell_quote_path(&root).map(|root| follow_up(&format!("ORBIT_ROOT={root} "))),
-        ),
+        (true, Some(root)) => match shell_quote_path(&root) {
+            Ok(root) => follow_up(&format!("ORBIT_ROOT={root} ")),
+            Err(path) => follow_up_refusal(path, entry.namespace.as_str()),
+        },
         _ => follow_up(""),
     };
     Ok(Detail {
@@ -199,6 +205,15 @@ pub(super) fn detail(
         then,
         source: None,
     })
+}
+
+/// Prose follow-up refusal when an `ORBIT_ROOT` path cannot be rendered as
+/// a POSIX shell word, keeping the path separate from any command (STD-05 R28).
+pub(super) fn follow_up_refusal(path: &Path, namespace: &str) -> String {
+    format!(
+        "{CANNOT_RENDER_PREFIX}{path:?}; run orbit plugin show {namespace} and \
+         orbit plugin enable {namespace} with the grants you choose after setting ORBIT_ROOT"
+    )
 }
 
 /// The version meant, or `plugin_version_unknown`.

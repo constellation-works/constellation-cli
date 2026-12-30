@@ -354,13 +354,15 @@ fn detail(
                 if is_hub { "hub" } else { "node" },
                 row.name
             ));
+            let orbit_scope = orbit::scope(host);
+            let orbit_mcp = tool::try_orbit_command(orbit_scope.as_deref(), "workspace init --mcp");
             next.push(Next::new(
                 Rank::WorkspaceTool,
                 rule::tool_command(
                     found.tool,
                     &row.path,
                     &update,
-                    &orbit::command(host, "workspace init --mcp"),
+                    orbit_mcp.as_deref().map_err(|path| *path),
                 ),
                 format!("{}'s step in {} is not done", found.tool, row.name),
             ));

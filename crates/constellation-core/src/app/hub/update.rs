@@ -259,18 +259,18 @@ pub(crate) fn update(
     };
     // A pending Orbit step will be reported below. Validate its registry
     // before writing anything, using the same checks as workspace binding.
-    let orbit_mcp = if !request.dry_run
+    let orbit_root = if !request.dry_run
         && extras
             .tools
             .iter()
             .any(|entry| entry.tool == Tool::Orbit && entry.state == StepState::Pending)
     {
-        let root = tool::orbit_root(host).map_err(cw_base::Error::from)?;
-        let scope = tool::orbit_scope(host, root.as_deref());
-        tool::orbit_command(scope, "workspace init --mcp")
+        tool::orbit_root(host).map_err(cw_base::Error::from)?
     } else {
-        String::new()
+        None
     };
+    let orbit_scope = tool::orbit_scope(host, orbit_root.as_deref());
+    let orbit_mcp = tool::try_orbit_command(orbit_scope, "workspace init --mcp");
     // Check every affected manifest before writing any of them.
     if !request.dry_run {
         write_files(ctx, &book, &row, &plan, true)?;
@@ -289,7 +289,12 @@ pub(crate) fn update(
             if found.state == StepState::Pending && found.tool != Tool::Formation {
                 next.push(Next::new(
                     Rank::WorkspaceTool,
-                    rule::tool_command(found.tool, &plan.row.path, "", &orbit_mcp),
+                    rule::tool_command(
+                        found.tool,
+                        &plan.row.path,
+                        "",
+                        orbit_mcp.as_deref().map_err(|path| *path),
+                    ),
                     format!("{}'s step in {} is not done", found.tool, plan.row.name),
                 ));
             }

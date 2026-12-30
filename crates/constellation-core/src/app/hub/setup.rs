@@ -1631,15 +1631,12 @@ fn next_steps(
             format!("{} is identified; this binds Orbit and finishes", plan.name),
         ));
     }
+    let orbit_mcp = plan.orbit.try_command("workspace init --mcp");
+    let orbit_mcp = orbit_mcp.as_deref().map_err(|path| *path);
     if binding == Binding::Made {
         next.push(Next::new(
             Rank::WorkspaceTool,
-            rule::tool_command(
-                Tool::Orbit,
-                &plan.path,
-                "",
-                &plan.orbit.command("workspace init --mcp"),
-            ),
+            rule::tool_command(Tool::Orbit, &plan.path, "", orbit_mcp),
             "gives agents Orbit's tools here; it edits client files you should review",
         ));
     }
@@ -1652,12 +1649,7 @@ fn next_steps(
         if row.state == StepState::Pending {
             next.push(Next::new(
                 Rank::WorkspaceTool,
-                rule::tool_command(
-                    row.tool,
-                    &plan.path,
-                    &update,
-                    &plan.orbit.command("workspace init --mcp"),
-                ),
+                rule::tool_command(row.tool, &plan.path, &update, orbit_mcp),
                 format!("{}'s step in {} is not done", row.tool, plan.name),
             ));
         }

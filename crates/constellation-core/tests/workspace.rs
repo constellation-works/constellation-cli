@@ -2205,3 +2205,116 @@ fn an_oversized_hub_manifest_on_fakes_is_refused_as_file_too_large() {
     .unwrap_err();
     assert_eq!(err.code(), "file_too_large", "got {err}");
 }
+
+#[test]
+fn hub_init_and_show_emit_orbit_tool_command_when_orbit_is_ready() {
+    let world = World::with_machine(|machine| machine.with_cwd(Path::new("/work")));
+    world.ready_orbit();
+    let made = init_workshop(&world.runtime, false).unwrap();
+    let orbit_step = made
+        .next
+        .iter()
+        .find(|step| step.command.contains("workspace init --mcp"))
+        .unwrap_or_else(|| panic!("missing Orbit next step: {:?}", made.next));
+    assert!(
+        orbit_step.command.starts_with("cd ") && orbit_step.command.contains(" && orbit "),
+        "unexpected Orbit step: {}",
+        orbit_step.command
+    );
+
+    // Seed a pending Tool::Orbit row so hub update and status exercise their
+    // tool_command callers for Tool::Orbit as well.
+    world
+        .runtime
+        .state()
+        .store()
+        .write(|tx| {
+            tx.workspaces().put_tool(
+                &made.id,
+                constellation_store::contract::WorkspaceTool {
+                    tool: Tool::Orbit,
+                    state: constellation_store::contract::StepState::Pending,
+                },
+            )
+        })
+        .unwrap();
+
+    let status::Outcome::Shown(status_report) =
+        status::exec(&world.runtime, &World::origin(), status::Command::Show)
+            .settle()
+            .0
+            .unwrap();
+    assert!(
+        status_report
+            .next
+            .iter()
+            .any(|step| step.command.contains("workspace init --mcp")),
+        "missing Orbit step in status report: {:?}",
+        status_report.next
+    );
+
+    let hub::Outcome::Updated(updated) = hub::exec(
+        &world.runtime,
+        &World::origin(),
+        hub::Command::Update(Box::new(hub::UpdateRequest {
+            workspace: String::from("workshop"),
+            description: Some(String::from("updated")),
+            ..Default::default()
+        })),
+    )
+    .settle()
+    .0
+    .unwrap() else {
+        panic!("hub update did not return updated report");
+    };
+    let update_step = updated
+        .next
+        .iter()
+        .find(|step| step.command.contains("workspace init --mcp"))
+        .unwrap_or_else(|| panic!("missing Orbit step in hub update: {:?}", updated.next));
+    assert!(
+        update_step.command.starts_with("cd ") && update_step.command.contains(" && orbit "),
+        "unexpected Orbit update step: {}",
+        update_step.command
+    );
+}
+
+#[test]
+fn hub_init_with_scoped_orbit_escapes_backticks_and_newlines() {
+    let world = World::new();
+    world.put_program(&world.path_dir.join("orbit"), None, "orbit 0.60.0");
+
+    let hostile_home = world.home.join("tick`id`\nroot");
+    let hostile_orbit = hostile_home.join("orbit");
+    world
+        .fakes
+        .tree
+        .put_file(&hostile_orbit.join("config.toml"), b"", false);
+    let mut ports = world.fakes.ports();
+    ports.entropy = Arc::new(fake::FixedEntropy([7; 10]));
+    let machine = Machine::new(
+        &hostile_home,
+        Some(&world.user_home),
+        vec![world.path_dir.clone()],
+    )
+    .with_cwd(Path::new("/work"))
+    .with_root_flag();
+    let runtime = Runtime::new(
+        &hostile_home,
+        Host::new(Store::open(&hostile_home), machine, ports),
+    )
+    .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)));
+    let made = init_workshop(&runtime, false).unwrap();
+    let orbit_step = made
+        .next
+        .iter()
+        .find(|step| {
+            step.command.contains("workspace init --mcp") || step.command.contains("sh -c")
+        })
+        .unwrap_or_else(|| panic!("missing Orbit next step: {:?}", made.next));
+    assert!(
+        !orbit_step.command.contains('`') && !orbit_step.command.chars().any(char::is_control),
+        "unescaped Orbit step: {}",
+        orbit_step.command
+    );
+}

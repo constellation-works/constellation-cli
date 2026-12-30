@@ -32,7 +32,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
-use crate::next::{Next, Rank, render_path_command, shell_quote_path};
+use crate::next::{Next, Rank, one_line_command, render_path_command, shell_quote_path};
 use install::Mode;
 use rule::Owner;
 
@@ -777,14 +777,25 @@ pub(crate) fn orbit_scope<'a>(host: &Host, root: Option<&'a Path>) -> Option<&'a
 }
 
 /// `orbit <args>` as the user would type it, naming `scope` as Orbit's
-/// `--root`, shell-quoted, when there is one.
+/// `--root`, shell-quoted and kept on one line, when there is one.
 pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
-    match scope {
-        Some(root) => render_path_command(
-            shell_quote_path(root).map(|root| format!("orbit --root {root} {args}")),
-        ),
+    render_path_command(try_orbit_command(scope, args))
+}
+
+/// Keep a scope-quoting refusal available to callers composing commands,
+/// and keep the rendered command on one line (STD-05 R28).
+pub(crate) fn try_orbit_command<'a>(
+    scope: Option<&'a Path>,
+    args: &str,
+) -> Result<String, &'a Path> {
+    let command = match scope {
+        Some(root) => {
+            let root = shell_quote_path(root)?;
+            format!("orbit --root {root} {args}")
+        }
         None => format!("orbit {args}"),
-    }
+    };
+    Ok(one_line_command(command))
 }
 
 /// Resolve the existing ancestor and retain missing suffixes; refuse dangling links.
