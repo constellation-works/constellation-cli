@@ -411,6 +411,10 @@ flags: `add` refuses a flag that disagrees with it. The exception is
 `--name` under `--new-id`, which may give the copy a name that differs from
 the copied file's. A conflicting description or label is still refused; a
 label conflicts when the copied file holds its key with another value.
+Omit the conflicting flag to adopt the manifest's value, or use the
+suggested `update` command to change a workspace already registered in
+that role. Recovery commands carry the selected `--root` when the run was
+scoped by `--root` or `CONSTELLATION_ROOT`.
 `--division` is a Hub-only `add` flag: `hub add` takes it, and
 `node add` refuses it as a usage error.
 

@@ -1,5 +1,6 @@
 //! Error and usage-error rendering through the kit's sink.
 
+use constellation_core::host::Machine;
 use constellation_core::{Env, Error, Kind};
 use cw_cli::{Exit, Format, Mode, Probe, Sink};
 use std::io::Write;
@@ -11,7 +12,7 @@ use crate::error;
 /// Report a failure that is not a command's outcome (a usage error the
 /// surface raises itself, the MCP server's own) and return its exit code.
 pub(crate) fn fail(sink: &mut Sink, err: &Error) -> ExitCode {
-    report(sink, err, None)
+    report(sink, err, None, None)
 }
 
 /// Report `err` on stderr, with its fix where this surface knows one: one
@@ -21,12 +22,13 @@ pub(super) fn report<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     err: &Error,
     migration: Option<&str>,
+    machine: Option<&Machine>,
 ) -> ExitCode {
     // In JSON mode stderr must remain one error document. Keep the
     // command's remedy and the migration warning together in its hint.
-    let hint = error::hint(err);
+    let hint = machine.and_then(|machine| error::hint(err, machine));
     let Some(message) = migration else {
-        return sink.report(err, hint).into();
+        return sink.report(err, hint.as_deref()).into();
     };
     let combined = match hint {
         Some(remedy) => format!("{remedy}. Warning: {message}"),
@@ -56,7 +58,7 @@ pub(crate) fn finish_parse_error(
 
         return match written {
             Ok(()) => ExitCode::SUCCESS,
-            Err(write_err) => report(&mut sink, &error::output_error(write_err), None),
+            Err(write_err) => report(&mut sink, &error::output_error(write_err), None, None),
         };
     }
 
@@ -66,7 +68,7 @@ pub(crate) fn finish_parse_error(
     let Some(message) = first.strip_prefix("error: ") else {
         // A missing subcommand: clap's help, on stderr, is the message.
         if sink.terminal().mode() == Mode::Json {
-            return report(&mut sink, &error::usage_error(first), None);
+            return report(&mut sink, &error::usage_error(first), None, None);
         }
         sink.notice_lines(rendered.lines());
         return Exit::of(Kind::Usage).into();
@@ -81,7 +83,7 @@ pub(crate) fn finish_parse_error(
         return sink.report(&err, hint).into();
     }
 
-    let exit = report(&mut sink, &error::usage_error(message), None);
+    let exit = report(&mut sink, &error::usage_error(message), None, None);
 
     // As text, clap's usage and tip follow the error line unchanged.
     let tail = tail.trim_end_matches('\n');

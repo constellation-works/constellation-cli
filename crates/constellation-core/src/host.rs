@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-use crate::next::shell_quote;
+use crate::next::{one_line_command, shell_quote_path};
 use crate::port::{
     Entropy, FileTree, LocalEntropy, LocalRepository, LocalRunner, LocalTree, LocalVerifier,
     Repository, Runner, Verifier,
@@ -551,14 +551,15 @@ impl Machine {
     /// Render a command with the selected home when this invocation is scoped.
     #[must_use]
     pub fn command(&self, args: &str) -> String {
-        if self.scoped {
+        let command = if self.scoped {
             format!(
                 "constellation {args} --root {}",
-                shell_quote(&self.home.display().to_string())
+                shell_quote_path(&self.home)
             )
         } else {
             format!("constellation {args}")
-        }
+        };
+        one_line_command(command)
     }
 }
 

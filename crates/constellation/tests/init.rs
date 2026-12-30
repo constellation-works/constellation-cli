@@ -495,7 +495,7 @@ fn an_unreadable_wal_with_both_sidecars_is_store_wal_unavailable() {
 #[test]
 fn hint_command_restores_missing_sidecars_and_unblocks_reads() {
     let fx = Fixture::new();
-    let root = fx.root();
+    let root = fx.private_folder("team's home");
     let root_arg = root.to_str().unwrap();
     fx.ok(&["--root", root_arg, "init", "--json"]);
     assert!(present(&root.join("registry.db-wal")));
@@ -538,17 +538,9 @@ fn hint_command_restores_missing_sidecars_and_unblocks_reads() {
         .split('`')
         .nth(1)
         .unwrap_or_else(|| panic!("expected a backtick-quoted command in hint: {hint}"));
-    let mut parts = quoted_command.split_whitespace();
-    assert_eq!(
-        parts.next(),
-        Some("constellation"),
-        "expected a constellation command in hint: {hint}"
-    );
-    let mut args = vec!["--root", root_arg];
-    args.extend(parts);
-    args.push("--json");
-
-    fx.ok(&args);
+    std::os::unix::fs::symlink(support::BIN, fx.bin().join("constellation")).unwrap();
+    let ran = fx.posix_sh(&format!("{quoted_command} --json"));
+    assert!(ran.status.success(), "{}", support::text(&ran.stderr));
     assert!(present(&root.join("registry.db-wal")));
     assert!(present(&root.join("registry.db-shm")));
 

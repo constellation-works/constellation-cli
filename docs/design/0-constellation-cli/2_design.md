@@ -374,10 +374,9 @@ A tool named in `--tool` must be installed, by this CLI or by any other means. I
 A Hub coordinates through Orbit, so a Hub without Orbit can be described but cannot run anything. The default is therefore to refuse, at step 1, before the registry or the disk changes.
 
 ```text
-$ constellation hub init workshop
+$ constellation --root /example/team-home hub init workshop
 error: Orbit is not installed, and a Hub needs it to operate
-  run: constellation tool install orbit
-  or:  pass --without-orbit to create the Hub now and bind Orbit later
+hint: constellation tool install orbit --root /example/team-home
 $ echo $?
 1
 ```

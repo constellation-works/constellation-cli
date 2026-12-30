@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::Error;
 use crate::app::tool::{self, ToolState};
 use crate::host::Host;
-use crate::next::shell_quote;
+use crate::next::{one_line_command, shell_quote};
 
 /// How long an Orbit command may take.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -73,7 +73,7 @@ impl Orbit {
     /// `orbit <args>` as the user would type it to reach the registry this
     /// run binds in (`tool::orbit_command` over this run's scope).
     pub(super) fn command(&self, args: &str) -> String {
-        tool::orbit_command(self.scope.as_deref(), args)
+        one_line_command(tool::orbit_command(self.scope.as_deref(), args))
     }
 
     /// Every workspace Orbit knows; `Err` with a reason when it cannot say.

@@ -5,6 +5,8 @@
 //! orders them so what unblocks the most comes first. A new subject adds
 //! a rank here and its steps in its own app, and `status` one line.
 
+use std::path::Path;
+
 /// One command to run next, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Next {
@@ -88,4 +90,97 @@ pub fn shell_quote(text: &str) -> String {
         return text.to_owned();
     }
     format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Keep an already shell-quoted command copyable through a single-line error
+/// renderer. The inner shell receives the original script, including any
+/// control characters in its quoted arguments. Additional options typed
+/// after the printed command are forwarded to it.
+pub(crate) fn one_line_command(command: String) -> String {
+    if !command.chars().any(escapes_in_error) {
+        return command;
+    }
+
+    let mut encoded = String::new();
+    for ch in command.chars() {
+        if escapes_in_error(ch) {
+            for byte in ch.encode_utf8(&mut [0; 4]).bytes() {
+                encoded.push_str(&format!("\\0{byte:03o}"));
+            }
+        } else if ch == '\\' {
+            encoded.push_str("\\\\");
+        } else {
+            encoded.push(ch);
+        }
+    }
+    encoded.push_str(" \"$@\"");
+    format!("sh -c \"$(printf '%b' {})\" sh", shell_quote(&encoded))
+}
+
+/// Characters escaped by the terminal's error renderer. Backticks also
+/// need encoding because they delimit commands in the diagnostic.
+fn escapes_in_error(ch: char) -> bool {
+    ch.is_control()
+        || matches!(ch, '`' | '\u{61c}' | '\u{200e}' | '\u{200f}')
+        || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `path` as one POSIX shell word. A UTF-8 path is quoted as before; a path
+/// that is not UTF-8 (a supported Unix spelling) keeps its exact bytes, so
+/// `Path::display` never replaces a byte with U+FFFD in a command the user
+/// is told to run (STD-05 R28).
+pub(crate) fn shell_quote_path(path: &Path) -> String {
+    match path.to_str() {
+        Some(text) => shell_quote(text),
+        None => shell_quote_non_utf8_path(path),
+    }
+}
+
+/// The non-UTF-8 spelling of `path` as one shell word: each run of valid
+/// UTF-8 is shell-quoted and each invalid byte is a `printf` octal escape in
+/// a command substitution, so a POSIX shell reads back the exact bytes. The
+/// escapes hold only digits and backslashes, and the valid runs are quoted,
+/// so no byte of the path reaches the shell unquoted.
+#[cfg(unix)]
+fn shell_quote_non_utf8_path(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+
+    let bytes = path.as_os_str().as_bytes();
+    let mut word = String::new();
+    let mut segment_start = 0;
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let Err(error) = std::str::from_utf8(&bytes[offset..]) else {
+            break;
+        };
+        let valid_end = offset + error.valid_up_to();
+        push_shell_quoted(&mut word, &bytes[segment_start..valid_end]);
+        let invalid_end = valid_end + error.error_len().unwrap_or(bytes.len() - valid_end);
+        word.push_str("\"$(printf '");
+        for byte in &bytes[valid_end..invalid_end] {
+            word.push_str(&format!("\\{byte:03o}"));
+        }
+        word.push_str("')\"");
+        offset = invalid_end;
+        segment_start = offset;
+    }
+    push_shell_quoted(&mut word, &bytes[segment_start..]);
+    word
+}
+
+/// Off Unix there is no byte spelling to preserve here; keep the lossy
+/// display, as before.
+#[cfg(not(unix))]
+fn shell_quote_non_utf8_path(path: &Path) -> String {
+    shell_quote(&path.display().to_string())
+}
+
+/// Append the valid UTF-8 segment `valid` quoted as one shell word fragment.
+fn push_shell_quoted(word: &mut String, valid: &[u8]) {
+    let Ok(text) = std::str::from_utf8(valid) else {
+        return;
+    };
+    if !text.is_empty() {
+        word.push_str(&shell_quote(text));
+    }
 }
