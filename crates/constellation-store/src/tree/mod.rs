@@ -692,15 +692,20 @@ fn injected_failure(step: &'static str, action: &'static str, path: &Path) -> Re
     Ok(())
 }
 
-/// Create one missing child directory inside `parent_dir`, bind its
-/// permission update to the validated directory descriptor, and return a
-/// descriptor for the child directory.
+/// Create one missing child directory inside `parent_dir` and return a
+/// descriptor for it. An existing child is opened without changing its mode.
 ///
-/// `mkdirat` returns no descriptor, and closing a race against another process
-/// of the same user replacing the new directory with another owner-only
-/// directory on the same device would require a helper process, which adds no
-/// boundary because another process of the same user can already change those
-/// files.
+/// A new child already at `0700` needs no mode update. Otherwise Linux changes
+/// the validated `O_PATH` descriptor through `/proc/self/fd`; macOS uses the
+/// validated `O_SEARCH` descriptor, or the fallback described below when it
+/// cannot search the child. Other Unix targets use an opened read descriptor
+/// when permissions allow it. The child is then reopened and its device,
+/// inode and mode checked.
+///
+/// `mkdirat` returns no descriptor, so a replacement before validation can be
+/// mistaken for the new directory. The macOS name-based fallback also permits
+/// a replacement between validation and the mode update; see
+/// `finish_macos_unsearchable_child`.
 fn create_or_open_private_child(
     parent_dir: &fs::File,
     name: &OsStr,
@@ -868,6 +873,13 @@ fn open_child_dir_for_identity(parent_fd: RawFd, name: &CStr) -> io::Result<fs::
 /// Handle a newly created directory on macOS when `O_SEARCH` returned `EACCES`
 /// because the umask cleared the owner execute bit (`0600`, `0400`, `0200`, or
 /// `0000`).
+///
+/// Readable children are validated and changed through an `O_RDONLY` descriptor.
+/// If opening also fails with permission denied, `fstatat` validates the name
+/// without following links and `fchmodat` changes that name without following
+/// links. A replacement between those calls can receive `0700`, even if it was
+/// not owner-only; the subsequent reopen and identity check detects a changed
+/// inode only after the mode update.
 #[cfg(target_os = "macos")]
 fn finish_macos_unsearchable_child(
     parent_fd: RawFd,
