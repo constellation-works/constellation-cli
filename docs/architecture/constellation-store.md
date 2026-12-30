@@ -62,7 +62,7 @@ this way is in the feature design docs listed on the
 
 The kit's `cw-base`, `cw-fs` (bounded reads and atomic writes) and
 `cw-sqlite` (the database, and `rusqlite` only through its re-export);
-`libc` for descriptor-bound private directory creation, `sha2`, `flate2`
+`libc` for private directory creation, `sha2`, `flate2`
 and `tar` for digests and archives, `toml` and `serde_json` for the TOML
 and JSON files, and `yaml_serde` for a plugin's manifest. It holds no rule of
 any app. The complete list is in its
@@ -152,3 +152,18 @@ test_support.rs      Provides raw SQL for tests behind a feature; imports driver
   refuses to follow a link where it reads or writes, writes files
   owner-only, and replaces a link by renaming a new one over it. Nothing
   else in the store names `std::fs`.
+- **Private directory modes.** For a newly created child, `mkdirat` requests
+  `0700`. If its validated mode is already `0700`, no update is needed.
+  Otherwise Linux changes the validated `O_PATH` descriptor through
+  `/proc/self/fd`; macOS changes an `O_SEARCH` descriptor. On macOS, when
+  a missing owner execute bit prevents `O_SEARCH`, a readable child (`0600`
+  or `0400`) is changed through an `O_RDONLY` descriptor. If that open also
+  fails with permission denied (as for `0200` or `0000`), the store validates
+  the name with `fstatat` and changes it with `fchmodat`, both without following
+  symlinks. A replacement between those calls can receive `0700` even if it
+  was not owner-only; the later identity check detects a changed inode only
+  after the update. Other Unix targets use a read descriptor when permissions
+  allow it. The store reopens the child and checks its device, inode and mode;
+  an existing child is opened without changing its mode. Since `mkdirat` returns
+  no descriptor, a replacement before validation can be mistaken for the new
+  directory.
