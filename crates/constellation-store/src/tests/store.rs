@@ -483,3 +483,42 @@ fn clean_persist_journal_restores_wal_without_hot_journal_recovery() {
     let snapshot = store.read().unwrap();
     assert_eq!(snapshot.format(), Some(crate::current_format()));
 }
+
+#[test]
+fn read_query_distinguishes_clean_persist_journal_beside_populated_and_zero_page_database() {
+    use cw_sqlite::rusqlite::Connection;
+
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+
+    // Populated registry: SQLite ignores the zero-header journal, so the
+    // read query leaves the clean PERSIST residue byte-for-byte in place.
+    let populated_dir = private_tempdir();
+    let (populated_store, journal_bytes) = setup_clean_persist_journal(populated_dir.path());
+    let populated_journal = populated_dir.path().join("registry.db-journal");
+    let conn = Connection::open(populated_store.path()).unwrap();
+    let _: i64 = conn
+        .query_row("PRAGMA user_version;", [], |row| row.get(0))
+        .unwrap();
+    drop(conn);
+    assert_eq!(
+        cw_fs::read(&populated_journal, cap).unwrap(),
+        journal_bytes,
+        "a read query should leave clean PERSIST residue beside a populated registry"
+    );
+
+    // Zero-page database: the identical remnant journal bytes are removed
+    // by the same read query.
+    let zero_dir = private_tempdir();
+    cw_fs::create_new(&zero_dir.path().join("registry.db"), b"").unwrap();
+    let zero_journal = zero_dir.path().join("registry.db-journal");
+    cw_fs::create_new(&zero_journal, &journal_bytes).unwrap();
+    let conn = Connection::open(zero_dir.path().join("registry.db")).unwrap();
+    let _: i64 = conn
+        .query_row("PRAGMA user_version;", [], |row| row.get(0))
+        .unwrap();
+    drop(conn);
+    assert!(
+        !cw_fs::inspect_file(&zero_journal).unwrap(),
+        "a read query should remove remnant journal bytes beside a zero-page database"
+    );
+}
