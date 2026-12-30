@@ -24,6 +24,20 @@ use std::path::Path;
 use support::Fixture;
 use support::release::present;
 
+/// Puts `path` back to owner-read/write if a test made it unreadable.
+#[cfg(unix)]
+struct RestoreMode {
+    path: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+    }
+}
+
 fn json(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).expect("one JSON document")
 }
@@ -380,6 +394,99 @@ fn a_dry_run_on_an_existing_home_changes_no_file() {
         before,
         "a dry run created the sidecars"
     );
+}
+
+/// A zero-byte registry is an empty store before sidecars are considered, so
+/// a dry run prints a plan and creates nothing (STD-04 R13).
+#[test]
+fn a_zero_byte_registry_without_sidecars_dry_runs_a_plan() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    std::fs::create_dir_all(&root).unwrap();
+    support::make_private(&root);
+    let db = root.join("registry.db");
+    std::fs::write(&db, b"").unwrap();
+    support::make_private(&db);
+    let root_arg = root.to_str().unwrap();
+
+    let before = support::state_of(&root);
+    let report = json(
+        &fx.ok(&["--root", root_arg, "init", "--dry-run", "--json"])
+            .stdout,
+    );
+    assert_eq!(report["dry_run"], true);
+    assert_eq!(result_at(&report, &db), "created");
+    assert!(!present(&root.join("registry.db-wal")));
+    assert!(!present(&root.join("registry.db-shm")));
+    assert_eq!(
+        support::state_of(&root),
+        before,
+        "a dry run changed the empty registry"
+    );
+}
+
+/// A damaged main file keeps `store_corrupt` when the sidecars are gone.
+/// The dry run prints no plan and creates nothing (STD-04 R13).
+#[test]
+fn a_damaged_registry_without_sidecars_keeps_store_corrupt_on_dry_run() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+    support::corrupt_store(&root);
+    assert!(!present(&root.join("registry.db-wal")));
+    assert!(!present(&root.join("registry.db-shm")));
+
+    let before = support::state_of(&root);
+    let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", support::text(&out.stderr));
+    assert!(out.stdout.is_empty());
+    assert_eq!(json(&out.stderr)["code"], "store_corrupt");
+    assert_eq!(
+        support::state_of(&root),
+        before,
+        "a dry run changed the damaged registry"
+    );
+}
+
+/// Both sidecars exist, but the WAL cannot be read. The strict read still
+/// reports `store_wal_unavailable` and writes nothing (STD-04 R13).
+#[cfg(unix)]
+#[test]
+fn an_unreadable_wal_with_both_sidecars_is_store_wal_unavailable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+    let wal = root.join("registry.db-wal");
+    let shm = root.join("registry.db-shm");
+    assert!(present(&wal) && present(&shm));
+    let wal_bytes = std::fs::read(&wal).unwrap();
+    let db_bytes = std::fs::read(root.join("registry.db")).unwrap();
+    let shm_bytes = std::fs::read(&shm).unwrap();
+
+    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let _restore = RestoreMode { path: wal.clone() };
+    assert!(
+        std::fs::File::open(&wal).is_err(),
+        "mode 000 did not make the WAL unreadable"
+    );
+
+    let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", support::text(&out.stderr));
+    assert!(out.stdout.is_empty());
+    assert_eq!(json(&out.stderr)["code"], "store_wal_unavailable");
+    assert!(present(&wal) && present(&shm));
+    assert_eq!(
+        usize::try_from(std::fs::metadata(&wal).unwrap().len()).unwrap(),
+        wal_bytes.len()
+    );
+    assert_eq!(std::fs::read(root.join("registry.db")).unwrap(), db_bytes);
+    assert_eq!(std::fs::read(&shm).unwrap(), shm_bytes);
+    drop(_restore);
+    assert_eq!(std::fs::read(&wal).unwrap(), wal_bytes);
 }
 
 /// The command named by the `store_wal_unavailable` hint restores the missing

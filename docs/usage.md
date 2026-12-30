@@ -4,7 +4,7 @@ summary: "How to run constellation: setting up the home directory, status, the f
 reader: a person using constellation day to day
 question: how do I set up the home directory, run each command, and set its options?
 created_date: 2026-11-22
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 ---
 
 # Using constellation
@@ -53,22 +53,42 @@ means something is left alone, such as an edited `config.toml`.
 A second run leaves the setup files and registry records unchanged and
 reports completed steps `unchanged`. Extra guide entries remain in place. A
 listable extra entry gets its own `kept` step only when it does not obstruct a
-shipped file. A file or link at a directory prefix of shipped files, such as
+shipped file.
+
+A file or link at a directory prefix of shipped files, such as
 `references`, has no separate extra-entry step; each blocked shipped file gets
 a `kept` step whose detail names the obstruction. A scoped run without
-`--skill-dir` reports its guide link `skipped`. It still
-appends a start and an outcome for that `init` to the audit log, `audit.jsonl`
-(see [Audit log](#audit-log)). A successful `--dry-run` reports the steps and
-writes nothing, not even an audit entry. If an existing registry lacks
-`registry.db-wal` or `registry.db-shm`, `init --dry-run` fails with
-`store_wal_unavailable` and prints no plan. Check for `registry.db-journal`
-first and leave it intact: without a rollback journal, or with clean journal
-residue (such as a zero-header journal left by a committed SQLite
-`PERSIST`-mode transaction), run an ordinary same-home `init` to restore the
-sidecars; with a hot `registry.db-journal`, recover it before retrying
-`init`, because normal `init` reads first and stops with `store_sqlite_error`
-before its write can recover the journal (see
-[Configuration](#configuration)).
+`--skill-dir` reports its guide link `skipped`.
+
+It still appends a start and an outcome for that `init` to the audit log,
+`audit.jsonl` (see [Audit log](#audit-log)). A successful `--dry-run` reports
+the steps and writes nothing, not even an audit entry.
+
+What that read does depends on the registry, not only on whether the sidecars
+are missing:
+
+| Registry | `init --dry-run` |
+|---|---|
+| Zero-byte `registry.db`, no nonempty `registry.db-wal` | Empty store. Prints a plan and writes nothing, even with both sidecars absent |
+| Nonempty `registry.db-wal` beside a file shorter than two bytes | Damage, so `store_corrupt`, and no plan |
+| Healthy `registry.db` missing `registry.db-wal` or `registry.db-shm` | `store_wal_unavailable`, and no plan |
+| Both sidecars exist, but the log cannot be read without recovery | `store_wal_unavailable`, and no plan. The main file is not served |
+| Damaged `registry.db`, including when both sidecars are absent | `store_corrupt`, and no plan. Do not delete `registry.db` without a yes |
+
+Check for `registry.db-journal` first and leave it intact. Without a rollback
+journal, or with clean journal residue (such as a zero-header journal left by
+a committed SQLite `PERSIST`-mode transaction), run an ordinary same-home
+`init` to restore the missing sidecars.
+
+With a hot `registry.db-journal`, recover it before retrying `init`. Normal
+`init` reads first and stops with `store_sqlite_error` before its write can
+recover the journal (see [Configuration](#configuration)).
+
+Both sidecars can exist while the log still cannot be read without recovery:
+its index does not match the log, or a sidecar cannot be read. Make an
+unreadable sidecar owner-readable again. An ordinary same-home `init` is a
+write. It restores missing sidecars and rebuilds a log it can open.
+
 `init` never edits a shell profile: it prints the `export PATH=...`
 line that puts `bin/` on `PATH`.
 
@@ -555,22 +575,44 @@ Records live in a SQLite database, `registry.db`, under the home directory,
 with SQLite's `registry.db-wal` and `registry.db-shm` beside it. A mutating
 command appends a start and outcome to the audit log,
 `audit.jsonl`; `.audit.lock` is its lock file. Every file is `0600` and the
-directory `0700` on Unix. Reading commands (`status`, `tool list`, `tool show`,
+directory `0700` on Unix.
+
+Reading commands (`status`, `tool list`, `tool show`,
 `init --dry-run` and their MCP tools) create, rebuild and change no file
 (STD-01 R31): not the audit log, not `registry.db-wal` or `registry.db-shm`, and
 not their contents or modification times, in a directory you can write and
-in one you cannot. A write keeps `registry.db-wal` and `registry.db-shm` after it
-ends, so a store this CLI wrote is readable. When the database exists but
-either file is missing (a copy of `registry.db` alone, or a tool that removed
-them, including when a `registry.db-journal` is also present), a strict read
-is refused with `store_wal_unavailable` and a hint to leave any
-`registry.db-journal` intact and run `constellation init` with the same home
-when no hot journal is present, because a writer may exist and the main file
-alone may lack
-committed records; it does not read around them, does not touch any
-`registry.db-journal`, and does not create the sidecars. Before running a
-write, check whether `registry.db-journal` sits beside `registry.db` and leave
-it intact:
+in one you cannot.
+
+A write keeps `registry.db-wal` and `registry.db-shm` after it
+ends, so a store this CLI wrote is readable. A strict read tells these
+registries apart, and it creates or changes no file in any of them:
+
+| Registry | Strict read |
+|---|---|
+| Zero-byte `registry.db`, no nonempty `registry.db-wal` | Empty store. The read does not look for sidecars. `init --dry-run` prints a plan |
+| Nonempty `registry.db-wal` beside a file shorter than two bytes | `store_corrupt`. The log holds data the main file lost |
+| Healthy registry missing `registry.db-wal` or `registry.db-shm` | `store_wal_unavailable`. The main file alone is not trusted |
+| Both sidecars exist, but the log cannot be used as it is | `store_wal_unavailable`. The main file is not served in place of the log |
+| Damaged `registry.db`, or a file that is not a database | `store_corrupt`, including when both sidecars are absent |
+
+A missing sidecar is a copy of `registry.db` alone, or one file a tool
+removed, including when a `registry.db-journal` is also present. A writer may
+exist, and the main file alone may lack committed records. The read does not
+read around the sidecars, does not touch any `registry.db-journal`, and does
+not create the sidecars.
+
+The error hints to leave any `registry.db-journal` intact and, when no hot
+journal is present, run `constellation init` with the same home.
+
+The log cannot be used as it is when its index needs recovery, or when a
+sidecar cannot be read. Nothing is created. Make an unreadable sidecar
+owner-readable. An ordinary `constellation init` with the same home is a
+write; it restores missing sidecars and rebuilds a log it can open.
+
+Do not delete a damaged `registry.db` without a yes.
+
+When the code is `store_wal_unavailable`, or a hot journal is present, check
+whether `registry.db-journal` sits beside `registry.db` and leave it intact:
 
 - **No `registry.db-journal`, or clean journal residue:** when no journal is
   present, or only clean residue remains (such as a zero-header journal left
@@ -620,26 +662,42 @@ and reports a warning on stderr.
 Exit status is 0 on success, 1 when a command fails and 2 on a usage error;
 the kit maps each kind of failure to its code.
 If a file cannot be found, check the resolved home directory (`status`
-prints it) and use `--root <DIR>` to select a different one. The guide's
-`references/recovery.md` and `references/recovery-store.md` list each error
-code with its fix; tool install codes are in
+prints it) and use `--root <DIR>` to select a different one.
+
+The guide's `references/recovery.md` and `references/recovery-store.md` list
+each error code with its fix. Tool install codes are in
 `references/recovery-tool-installs.md`, and template codes are in
-`references/recovery-templates.md`. If the CLI
-refuses a file's permissions, follow the remedy in the error. The store
-creates its own directories and files with owner-only modes on Unix. A read
-that fails with `store_wal_unavailable` found `registry.db` without its
-`registry.db-wal` or `registry.db-shm` (with or without a
-`registry.db-journal` beside it). Leave any `registry.db-journal` intact:
-without one, or with clean journal residue (such as a zero-header journal
-left by a committed SQLite `PERSIST`-mode transaction), an ordinary same-home
-`constellation init` (with the same `--root`, `CONSTELLATION_ROOT` or default
-`~/.constellation`) restores the missing sidecars, and you can retry the read;
-other writing commands may call the strict read first and refuse with
-`store_wal_unavailable`. With a hot `registry.db-journal`, recover it first
-(finish it with the tool that left it, run one read query on a read-write
-SQLite connection such as `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`
-— a bare open and close leaves the journal intact — or call `Store::write`
-with a no-op closure from Rust), because `init` stops with `store_sqlite_error`
-before its write can play back the journal; then retry same-home `init` and
-the read. See [Configuration](#configuration) and
-`references/recovery-store.md` for details.
+`references/recovery-templates.md`. If the CLI refuses a file's permissions,
+follow the remedy in the error. The store creates its own directories and
+files with owner-only modes on Unix.
+
+A strict read of the registry reports a different code for each of these
+states:
+
+| Registry | Strict read |
+|---|---|
+| Zero-byte `registry.db`, no nonempty write-ahead log | Empty store. `init --dry-run` prints a plan even with no sidecars |
+| Nonempty write-ahead log beside a registry shorter than two bytes | `store_corrupt` |
+| Healthy registry missing `registry.db-wal` or `registry.db-shm`, with or without a journal | `store_wal_unavailable`. This is not an empty or damaged registry |
+| Both sidecars exist, but the log cannot be read without recovery | `store_wal_unavailable`. The main file is not served |
+| Damaged `registry.db`, including when both sidecars are absent | `store_corrupt`. Do not delete `registry.db` without a yes |
+
+Make an unreadable sidecar owner-readable before retrying the read. Leave any
+`registry.db-journal` intact. Without one, or with clean journal residue
+(such as a zero-header journal left by a committed SQLite `PERSIST`-mode
+transaction), an ordinary same-home `constellation init` restores the missing
+sidecars, and you can retry the read.
+
+Use the same `--root`, `CONSTELLATION_ROOT` or default `~/.constellation` for
+that `init`. Other writing commands may call the strict read first and refuse
+with `store_wal_unavailable`.
+
+With a hot `registry.db-journal`, recover it first, then retry same-home
+`init` and the read. `init` stops with `store_sqlite_error` before its write
+can play back the journal. Finish the journal with the tool that left it, run
+one read query on a read-write SQLite connection such as
+`sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`, or call `Store::write`
+with a no-op closure from Rust.
+
+A bare open and close leaves the journal intact. See
+[Configuration](#configuration) and `references/recovery-store.md` for details.
