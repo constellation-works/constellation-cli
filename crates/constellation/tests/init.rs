@@ -572,7 +572,7 @@ fn a_home_that_cannot_be_written_fails_with_a_code_and_status_still_reads() {
 /// The `PATH` that POSIX `sh` holds after `line` runs in the fixture. A
 /// substitution that `line` runs leaves `PWNED` behind, which fails here.
 #[cfg(unix)]
-fn path_after(fx: &Fixture, line: &str) -> String {
+fn path_after(fx: &Fixture, line: &str) -> Vec<u8> {
     let out = fx.posix_sh(&format!("{line}\nprintf '%s' \"$PATH\""));
     assert!(
         out.status.success(),
@@ -583,7 +583,7 @@ fn path_after(fx: &Fixture, line: &str) -> String {
         !fx.elsewhere("sh-cwd/PWNED").exists(),
         "sh ran a substitution in `{line}`"
     );
-    support::text(&out.stdout)
+    out.stdout
 }
 
 /// The line `status` suggests for `PATH`, from its `next` steps.
@@ -602,15 +602,35 @@ fn status_path_line(status: &serde_json::Value) -> String {
 #[cfg(unix)]
 #[test]
 fn the_path_line_keeps_a_hostile_root_literal_in_posix_sh() {
-    for name in support::HOSTILE_NAMES {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use support::CommandDeadline;
+
+    for name in support::HOSTILE_NAMES.map(str::as_bytes).into_iter().chain(
+        // A filesystem on macOS can reject non-UTF-8 paths before init.
+        cfg!(target_os = "linux").then_some(b"team's \xff $(touch PWNED)".as_slice()),
+    ) {
         let fx = Fixture::new();
-        let root = fx.private_folder(name).join("home");
-        let root_arg = root.to_str().unwrap();
+        let root = fx.private_folder("private").join(OsStr::from_bytes(name));
         let bin = root.join("bin");
         let inherited = path_after(&fx, ":");
 
-        let status = json(&fx.ok(&["--root", root_arg, "status", "--json"]).stdout);
-        let init = json(&fx.ok(&["--root", root_arg, "init", "--json"]).stdout);
+        let report = |verb| {
+            let mut command = fx.cmd(&["--json", verb, "--root"]);
+            command.arg(&root);
+            if verb == "init" && root.to_str().is_none() {
+                command.arg("--dry-run");
+            }
+            let out = command.output_with_deadline().unwrap();
+            assert!(
+                out.status.success(),
+                "{verb}: {}",
+                support::text(&out.stderr)
+            );
+            json(&out.stdout)
+        };
+        let status = report("status");
+        let init = report("init");
         let lines = [
             status_path_line(&status),
             init["path_line"].as_str().unwrap().to_owned(),
@@ -618,8 +638,8 @@ fn the_path_line_keeps_a_hostile_root_literal_in_posix_sh() {
         for line in lines {
             assert_eq!(
                 path_after(&fx, &line),
-                format!("{}:{inherited}", bin.display()),
-                "{name}: `{line}`"
+                [bin.as_os_str().as_bytes(), b":", &inherited].concat(),
+                "{name:?}: `{line}`"
             );
         }
     }

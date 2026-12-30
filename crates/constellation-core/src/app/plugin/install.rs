@@ -19,7 +19,7 @@ use crate::app::catalog;
 use crate::app::tool;
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::shell_quote_path;
+use crate::next::{render_path_command, shell_quote_path};
 
 /// Which of the two commands runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,15 +198,16 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 /// The steps, as the plan prints them.
 fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool) -> Vec<String> {
     let version = &detail.version;
-    let place = shell_quote_path(staged);
-    let hand = if use_upgrade {
-        let args = format!("plugin upgrade {} {place}", detail.entry.namespace);
-        let command = tool::orbit_command(scope, &args);
-        format!("run `{command}`; Orbit disables it if it asks for more")
-    } else {
-        let command = tool::orbit_command(scope, &format!("plugin add {place}"));
-        format!("run `{command}`")
-    };
+    let hand = render_path_command(shell_quote_path(staged).map(|place| {
+        if use_upgrade {
+            let args = format!("plugin upgrade {} {place}", detail.entry.namespace);
+            let command = tool::orbit_command(scope, &args);
+            format!("run `{command}`; Orbit disables it if it asks for more")
+        } else {
+            let command = tool::orbit_command(scope, &format!("plugin add {place}"));
+            format!("run `{command}`")
+        }
+    }));
     vec![
         format!(
             "check the --digest you give equals the entry's {}",

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-use crate::next::{one_line_command, shell_quote_path};
+use crate::next::{one_line_command, render_path_command, shell_quote_path};
 use crate::port::{
     Entropy, FileTree, LocalEntropy, LocalRepository, LocalRunner, LocalTree, LocalVerifier,
     Repository, Runner, Verifier,
@@ -551,15 +551,18 @@ impl Machine {
     /// Render a command with the selected home when this invocation is scoped.
     #[must_use]
     pub fn command(&self, args: &str) -> String {
+        render_path_command(self.try_command(args))
+    }
+
+    /// Keep a scope-quoting refusal available to callers composing commands.
+    pub(crate) fn try_command(&self, args: &str) -> Result<String, &Path> {
         let command = if self.scoped {
-            format!(
-                "constellation {args} --root {}",
-                shell_quote_path(&self.home)
-            )
+            let root = shell_quote_path(&self.home)?;
+            format!("constellation {args} --root {root}")
         } else {
             format!("constellation {args}")
         };
-        one_line_command(command)
+        Ok(one_line_command(command))
     }
 }
 

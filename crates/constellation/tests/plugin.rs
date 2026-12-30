@@ -1057,6 +1057,119 @@ fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_c
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn plugin_source_and_plan_commands_keep_non_utf8_staging_paths() {
+    use constellation_core::app::{catalog, plugin};
+    use constellation_core::host::{Host, Machine, Ports};
+    use constellation_core::{Env, Origin, Runtime, Surface};
+    use constellation_store::Store;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let fx = Fixture::new();
+    fx.publish_catalogs();
+    fx.stub_orbit("0.60.0");
+    let root = fx
+        .private_folder("scoped")
+        .join(OsStr::from_bytes(b"team's \xff $(touch PWNED)"));
+    // The app accepts a native machine path independently of the SQLite URI.
+    let store = fx.root();
+    fx.ok(&["init"]);
+    let child = fx.cmd(&[]);
+    let env = Env::from_vars(
+        child
+            .get_envs()
+            .filter_map(|(key, value)| Some((key, value?))),
+    );
+    let machine = Machine::from_env(&env, &root, Some(&root));
+    let runtime = Runtime::new(
+        &store,
+        Host::new(Store::open(&store), machine, Ports::local(&env)),
+    );
+    let origin = Origin::new(Surface::CLI, None);
+    let orbit = root.join("orbit");
+    init_orbit(&orbit);
+    catalog::exec(
+        &runtime,
+        &origin,
+        catalog::Command::Add {
+            name: "acme".parse().unwrap(),
+            url: ACME_URL.to_owned(),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap();
+    let plugin = "acme/release-notes"
+        .parse::<constellation_core::contract::PluginRef>()
+        .unwrap();
+    let run = |command| plugin::exec(&runtime, &origin, command).settle().0.unwrap();
+    let plugin::Outcome::Shown(shown) = run(plugin::Command::Show {
+        plugin: plugin.clone(),
+        version: None,
+        source: true,
+    }) else {
+        panic!("expected source report");
+    };
+    let (show, _) = shown.then.split_once(", and ").unwrap();
+    let follow_up = fx.posix_sh(&format!(
+        "orbit() {{ printf '%s\\0' \"$ORBIT_ROOT\" \"$@\"; }}\n{show}"
+    ));
+    assert!(
+        follow_up.status.success(),
+        "`{show}`: {}",
+        support::text(&follow_up.stderr)
+    );
+    assert_eq!(
+        follow_up.stdout,
+        [
+            orbit.as_os_str().as_bytes(),
+            b"\0plugin\0show\0release-notes\0",
+        ]
+        .concat(),
+    );
+    let staged = root.join("staging/acme/release-notes/1.2.0");
+    let staged = staged.as_os_str().as_bytes();
+    let validate = shown.source.unwrap().validate_command;
+    assert_eq!(
+        shell_word_bytes(&fx, &validate),
+        [
+            b"orbit".as_slice(),
+            b"plugin",
+            b"validate",
+            staged,
+            b"--render"
+        ]
+    );
+    let plugin::Outcome::Changed(plan) = run(plugin::Command::Install(plugin::Change {
+        plugin,
+        version: None,
+        digest: None,
+        confirm: false,
+    })) else {
+        panic!("expected install plan");
+    };
+    let add = plan
+        .steps
+        .iter()
+        .find_map(|step| step.strip_prefix("run `")?.strip_suffix('`'))
+        .unwrap();
+    assert_eq!(
+        shell_word_bytes(&fx, add),
+        [
+            b"orbit".as_slice(),
+            b"--root",
+            orbit.as_os_str().as_bytes(),
+            b"plugin",
+            b"add",
+            staged,
+        ]
+    );
+    assert!(!fx.elsewhere("sh-cwd/PWNED").exists());
+}
+
 #[test]
 fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
     for explicit in [false, true] {

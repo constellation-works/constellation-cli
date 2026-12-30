@@ -6,7 +6,7 @@ use constellation_store::contract::{Dependency, ManifestNode, Membership, Tool, 
 use std::path::{Component, Path, PathBuf};
 
 use crate::app::template::{is_commit, subdir_ok};
-use crate::next::shell_quote;
+use crate::next::{render_path_command, shell_quote, shell_quote_path};
 use crate::remote::check_url;
 
 /// The line that opens `INDEX.md`'s generated block.
@@ -234,15 +234,18 @@ pub(super) fn done_markers(tool: Tool) -> &'static [&'static str] {
 /// `orbit_mcp` is Orbit's `workspace init --mcp` as it reaches the registry
 /// the run selects.
 pub(super) fn tool_command(tool: Tool, path: &Path, update: &str, orbit_mcp: &str) -> String {
-    let place = shell_quote(&path.display().to_string());
-    match tool {
-        Tool::Orbit => format!("cd {place} && {orbit_mcp}"),
-        Tool::Scribe => format!("scribe init --provider <claude-code|codex> --target {place}"),
-        Tool::Canon => format!(
-            "cd {place} && canon adopt <ids> --canon-url <url> && canon sync && canon check"
-        ),
-        Tool::Formation => update.to_owned(),
-    }
+    let command = match tool {
+        Tool::Orbit => shell_quote_path(path).map(|place| format!("cd {place} && {orbit_mcp}")),
+        Tool::Scribe => shell_quote_path(path)
+            .map(|place| format!("scribe init --provider <claude-code|codex> --target {place}")),
+        Tool::Canon => shell_quote_path(path).map(|place| {
+            format!(
+                "cd {place} && canon adopt <ids> --canon-url <url> && canon sync && canon check"
+            )
+        }),
+        Tool::Formation => return update.to_owned(),
+    };
+    render_path_command(command)
 }
 
 /// Why a manifest node's `remote` is not a Git address to clone from, or
@@ -256,7 +259,8 @@ pub(super) fn remote_problem(remote: &str) -> Option<String> {
 ///
 /// A `./` source is read relative to the Hub and may not leave it; any other
 /// source must be an address or an absolute path, the revision a full commit
-/// id, and the subdirectory a place inside the source.
+/// id, and the subdirectory a place inside the source. `template add`
+/// accepts a UTF-8 source, including when resolved relative to the Hub.
 pub(super) fn template_operands(
     hub: &Path,
     source: &str,
@@ -264,9 +268,11 @@ pub(super) fn template_operands(
     subdir: Option<&str>,
 ) -> Result<String, String> {
     let mut source = match source.strip_prefix("./") {
-        Some(relative) if relative.is_empty() || subdir_ok(relative) => {
-            hub.join(relative).display().to_string()
-        }
+        Some(relative) if relative.is_empty() || subdir_ok(relative) => hub
+            .join(relative)
+            .into_os_string()
+            .into_string()
+            .map_err(|path| format!("template add requires a UTF-8 source, found {path:?}"))?,
         Some(_) => return Err(String::from("its source leaves the Hub or is not a place")),
         None => match check_url(source) {
             Some(reason) => return Err(format!("its source is refused: {reason}")),

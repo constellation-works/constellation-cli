@@ -878,6 +878,114 @@ fn template_kind_mismatch_renders_on_one_line() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn setup_tool_and_commit_commands_keep_the_exact_workspace_path() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let cwd = Path::new(OsStr::from_bytes(b"/work/team's \xff $(uname)"));
+    let world = World::with_machine(|machine| machine.with_cwd(cwd));
+    for (name, version) in [("scribe", "scribe 1.0.0"), ("canon", "canon 1.0.0")] {
+        world.put_program(&world.path_dir.join(name), None, version);
+    }
+    let hub::Outcome::Set(report) = hub::exec(
+        &world.runtime,
+        &World::origin(),
+        hub::Command::Init(Box::new(hub::SetupRequest {
+            name: Some("workshop".parse().unwrap()),
+            tools: vec![Tool::Scribe, Tool::Canon],
+            without_orbit: true,
+            ..Default::default()
+        })),
+    )
+    .settle()
+    .0
+    .unwrap() else {
+        panic!("expected setup report");
+    };
+    let place = cwd.join("workshop");
+    let place = place.as_os_str().as_bytes();
+    let shell = r#"
+git() { printf '%s\0' "$@"; }
+scribe() { printf '%s\0' "$@"; }
+cd() { printf '%s\0' "$@"; }
+canon() { printf '%s\0' "$@"; }
+constellation() { printf '%s\0' "$@"; }
+"#;
+    for (prefix, args) in [
+        (
+            "git -C",
+            vec![
+                b"-C".as_slice(),
+                place,
+                b"add",
+                b"-A",
+                b"-C",
+                place,
+                b"commit",
+                b"-m",
+                b"Start workshop",
+            ],
+        ),
+        (
+            "scribe init",
+            vec![
+                b"init".as_slice(),
+                b"--provider",
+                b"codex",
+                b"--target",
+                place,
+            ],
+        ),
+        (
+            "cd ",
+            vec![
+                place,
+                b"adopt",
+                b"STD-01",
+                b"--canon-url",
+                b"canon-url",
+                b"sync",
+                b"check",
+            ],
+        ),
+        (
+            "constellation hub init",
+            vec![b"hub".as_slice(), b"init", b"workshop", b"--path", place],
+        ),
+    ] {
+        let step = report
+            .next
+            .iter()
+            .find(|step| step.command.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} command: {:?}", report.next));
+        let step = step
+            .command
+            .replace("<claude-code|codex>", "codex")
+            .replace("<ids>", "STD-01")
+            .replace("<url>", "canon-url");
+        let mut command = world.temp.command("/bin/sh");
+        command.args(["-c", &format!("{shell}\n{step}")]);
+        let output = cw_supervise::Run::new(command, Duration::from_secs(10))
+            .combined(cw_supervise::Cap::truncate(64 << 10))
+            .run()
+            .unwrap();
+        assert!(
+            matches!(output.end, cw_supervise::End::Exited(status) if status.success()),
+            "`{step}`: {output:?}"
+        );
+        let words: Vec<_> = output
+            .stdout
+            .bytes
+            .strip_suffix(b"\0")
+            .unwrap()
+            .split(|byte| *byte == 0)
+            .collect();
+        assert_eq!(words, args, "`{step}`");
+    }
+}
+
 /// The `hub` verb takes no `--hub`, so a pending Hub inside another Hub is
 /// resumed by the form that setup accepts, and `status` prints that one.
 #[test]

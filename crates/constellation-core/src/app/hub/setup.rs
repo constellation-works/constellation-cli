@@ -27,7 +27,7 @@ use crate::app::template::{self, Entry, Resolved, Values};
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::{Next, Rank, shell_quote, shell_quote_path};
+use crate::next::{Next, Rank, render_path_command, shell_quote, shell_quote_path};
 
 /// What step 5 may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -466,7 +466,6 @@ fn check(
             TreeEntry::Missing => {}
             TreeEntry::Dir if host.tree().list(&path)?.is_empty() => {}
             TreeEntry::Dir => {
-                let place = shell_quote_path(&path);
                 let hub = hub
                     .as_ref()
                     .map_or_else(String::new, |hub| format!(" --hub {}", hub.name));
@@ -475,9 +474,11 @@ fn check(
                 } else {
                     ""
                 };
-                let command = machine.command(&format!(
-                    "{role_name} add {place} --name {name}{hub}{skip_orbit}"
-                ));
+                let command = render_path_command(shell_quote_path(&path).and_then(|place| {
+                    machine.try_command(&format!(
+                        "{role_name} add {place} --name {name}{hub}{skip_orbit}"
+                    ))
+                }));
                 return Err(Error::TargetNotEmpty {
                     path,
                     remedy: format!("to adopt it run `{command}`"),
@@ -1087,12 +1088,13 @@ pub(super) fn rerun(
         Role::Node => hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name)),
         Role::Hub => String::new(),
     };
-    let place = shell_quote_path(path);
-    let args = match how {
-        How::Init => format!("{} init {name}{hub} --path {place}", role.as_str()),
-        How::Register => format!("{} add {place}{hub}", role.as_str()),
-    };
-    host.machine().command(&args)
+    render_path_command(shell_quote_path(path).and_then(|place| {
+        let args = match how {
+            How::Init => format!("{} init {name}{hub} --path {place}", role.as_str()),
+            How::Register => format!("{} add {place}{hub}", role.as_str()),
+        };
+        host.machine().try_command(&args)
+    }))
 }
 
 /// Step 2: the id, name and path reserved as a row, with the Hub,
@@ -1672,8 +1674,11 @@ fn next_steps(
 
 /// The command that commits a new tree.
 pub(super) fn commit_command(path: &Path, name: &WorkspaceName) -> String {
-    let place = crate::next::shell_quote(&path.display().to_string());
-    format!("git -C {place} add -A && git -C {place} commit -m \"Start {name}\"")
+    render_path_command(
+        shell_quote_path(path).map(|place| {
+            format!("git -C {place} add -A && git -C {place} commit -m \"Start {name}\"")
+        }),
+    )
 }
 
 /// The report of a dry run: what each step would do, and every file.
