@@ -1,6 +1,7 @@
 # Recovery: home directory and registry
 
-Codes from the home directory, the registry and the store's files.
+Use this reference to diagnose home directory and registry errors and recover
+the selected registry.
 
 ## Home directory and registry
 
@@ -44,7 +45,9 @@ and describe the planned recovery writes in the approval request.
 
 ## Hot rollback journal recovery
 
-A hot `registry.db-journal` holds an unfinished rollback transaction. Leave it intact and do not delete it. Commands that read first stop with `store_sqlite_error` until rollback recovery finishes.
+A hot `registry.db-journal` holds an unfinished rollback transaction. Leave
+it intact for SQLite. The [bundled SQLite observations](#bundled-sqlite-recovery-observations)
+show how the read error depends on the sidecars present before recovery.
 
 **Writes to the selected home.** For Rust callers of `constellation-store`, `Store::write` with a no-op closure replays the hot journal, switches back to WAL, and keeps both sidecars in one call.
 
@@ -53,9 +56,41 @@ From the shell:
 1. **Writes to the selected home.** Finish or recover the journal with the tool that left it, or trigger SQLite rollback recovery with a read query on a read-write connection (a bare open and close leaves the journal intact):
    - `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`
    - `python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA user_version").fetchone(); c.close()' "<home>/registry.db"`
-   - Both queries replay and remove the hot journal. Sidecar behavior depends on `registry.db-wal`:
-     - **Absent or empty (`0` bytes):** on Unix and Windows, SQLite treats a zero-length `-wal` as absent, so the query stays in `DELETE` mode, leaves missing sidecars absent, and leaves a zero-length `registry.db-wal` and any existing `registry.db-shm` untouched.
-     - **Nonempty:** on a nonempty database, SQLite opens the WAL file for the query (creating or opening `registry.db-shm` while the connection is open and reading any valid matching WAL frames), and when the sole connection closes without persistent WAL enabled it checkpoints and removes both `registry.db-wal` and `registry.db-shm`, leaving the database file in `DELETE` mode. On an empty database, SQLite deletes the nonempty `registry.db-wal` without opening WAL.
-     - After a nonempty `registry.db-wal`, whether `registry.db-wal` and `registry.db-shm` are removed or left in place on close depends on the SQLite build: standard builds without persistent WAL (such as Python's `sqlite3` module) remove both, while builds that keep WAL files on close (such as macOS's system `/usr/bin/sqlite3`) leave both in place. Wait for the command to finish so no connection remains open, then run step 2 in either case to ensure `WAL` mode and both sidecars are in place.
+
+   Wait for the tool or command to finish so its SQLite connection is closed
+   before running step 2.
 2. **Writes to the selected home.** Run `constellation --root "<home>" init` (or `constellation init` with the same `CONSTELLATION_ROOT` or default home) to restore WAL mode and both sidecars.
 3. Retry the strict read (e.g. `constellation --root "<home>" status --json`).
+
+With a nonempty WAL, an external SQLite build's persistent WAL setting can
+change what happens on close. Builds with persistent WAL disabled can remove
+both sidecars when the last connection closes. Builds that keep WAL files on
+close, such as macOS's system `/usr/bin/sqlite3`, can leave both in place. Run
+step 2 in either case.
+
+## Bundled SQLite recovery observations
+
+These fixtures use the SQLite bundled with Constellation and a populated
+registry. The nonempty WAL fixture contains residual bytes with no valid
+frames. The after-query column records the sidecars after the read-write
+`PRAGMA user_version` connection closes. The after-`init` column records the
+sidecars after the registry read and write that `init` uses. A strict read
+succeeded afterward in every fixture.
+
+The query on clean `PERSIST` residue is shown for comparison. Run the approved
+`init` step directly for clean residue.
+
+<!-- BEGIN GENERATED REGISTRY RECOVERY -->
+
+| Initial journal | Initial WAL / SHM | Strict read | Read before write | Rollback replay on `user_version` | WAL / SHM after query closes | WAL / SHM after `init` |
+|---|---|---|---|---|---|---|
+| Clean `PERSIST` residue | missing / missing | `store_wal_unavailable` | Reads current format | No | missing / missing | 0 bytes / nonempty |
+| Hot rollback journal | missing / missing | `store_wal_unavailable` | `store_sqlite_error` | Yes | missing / missing | 0 bytes / nonempty |
+| Hot rollback journal | missing / nonempty | `store_wal_unavailable` | `store_sqlite_error` | Yes | missing / nonempty | 0 bytes / nonempty |
+| Hot rollback journal | 0 bytes / 0 bytes | `store_sqlite_error` | `store_sqlite_error` | Yes | 0 bytes / 0 bytes | 0 bytes / nonempty |
+| Hot rollback journal | 0 bytes / nonempty | `store_sqlite_error` | `store_sqlite_error` | Yes | 0 bytes / nonempty | 0 bytes / nonempty |
+| Hot rollback journal | nonempty / missing | `store_wal_unavailable` | `store_sqlite_error` | Yes | missing / missing | 0 bytes / nonempty |
+| Hot rollback journal | nonempty / 0 bytes | `store_sqlite_error` | `store_sqlite_error` | Yes | missing / missing | 0 bytes / nonempty |
+| Hot rollback journal | nonempty / nonempty | `store_sqlite_error` | `store_sqlite_error` | Yes | missing / missing | 0 bytes / nonempty |
+
+<!-- END GENERATED REGISTRY RECOVERY -->

@@ -1,0 +1,74 @@
+[
+  {
+    "journal": "clean_persist",
+    "initial": {"wal": "missing", "shm": "missing"},
+    "strict_read": "store_wal_unavailable",
+    "read_before_write": "current_format",
+    "rollback_replay": "not_needed",
+    "after_query": {"wal": "missing", "shm": "missing"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "missing", "shm": "missing"},
+    "strict_read": "store_wal_unavailable",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "missing", "shm": "missing"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "missing", "shm": "nonempty"},
+    "strict_read": "store_wal_unavailable",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "missing", "shm": "nonempty"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "empty", "shm": "empty"},
+    "strict_read": "store_sqlite_error",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "empty", "shm": "empty"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "empty", "shm": "nonempty"},
+    "strict_read": "store_sqlite_error",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "empty", "shm": "nonempty"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "nonempty", "shm": "missing"},
+    "strict_read": "store_wal_unavailable",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "missing", "shm": "missing"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "nonempty", "shm": "empty"},
+    "strict_read": "store_sqlite_error",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "missing", "shm": "missing"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  },
+  {
+    "journal": "hot_rollback",
+    "initial": {"wal": "nonempty", "shm": "nonempty"},
+    "strict_read": "store_sqlite_error",
+    "read_before_write": "store_sqlite_error",
+    "rollback_replay": "replayed",
+    "after_query": {"wal": "missing", "shm": "missing"},
+    "after_recovery": {"wal": "empty", "shm": "nonempty"}
+  }
+]
