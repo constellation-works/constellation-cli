@@ -30,7 +30,7 @@ constellation status
 
 `init` creates the home directory (`~/.constellation` by default, or `--root <DIR>` / `$CONSTELLATION_ROOT`), sets up the registry and `config.toml`, writes the guide skill, writes the shell completion scripts for `bash`, `zsh` and `fish`, and prints a line adding `<root>/bin` to `PATH`. Add that line to your shell profile and open a new terminal. Add `--json` (or `--format json`) for machine-readable output; [Daily commands](#daily-commands) says which commands print JSON.
 
-`init` links the guide skill into your agents' skills folders as a `constellation-guide` link. It links into `~/.claude/skills` when Claude Code's folder exists (`CLAUDE_CONFIG_DIR`, default `~/.claude`), and into `~/.agents/skills` when Codex's folder exists (`CODEX_HOME`, default `~/.codex`). If neither folder exists, it skips the provider links. When `--root` or `CONSTELLATION_ROOT` is set, it links only into the folder named by `--skill-dir <DIR>`, and makes no link when you give none. Outside a scoped run, `[skill] link = false` in `config.toml` turns the provider links off; a `--skill-dir` link is still made.
+`init` links the guide skill into your agents' skills folders as a `constellation-guide` link. It links into `<CLAUDE_CONFIG_DIR>/skills` (default `~/.claude/skills`) when Claude Code's folder exists, and into `~/.agents/skills` when Codex's folder exists (`CODEX_HOME`, default `~/.codex`). If neither folder exists, it skips the provider links. When `--root` or `CONSTELLATION_ROOT` is set, it links only into the folder named by `--skill-dir <DIR>`, and makes no link when you give none. Outside a scoped run, `[skill] link = false` in `config.toml` turns the provider links off; a `--skill-dir` link is still made.
 
 ## The four tools
 
