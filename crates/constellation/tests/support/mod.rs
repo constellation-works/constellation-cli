@@ -131,16 +131,26 @@ impl Fixture {
     }
 
     /// An existing, empty folder `name` in the fixture's `elsewhere` tree,
-    /// owner-only at both levels: the binary refuses a `--root` whose
-    /// ancestor is not private (STD-05 R8).
+    /// owner-only at every level from the `elsewhere` tree down to it: the
+    /// binary refuses a `--root` whose ancestor is group- or other-writable
+    /// (STD-05 R8). Each level is set after it is made, so the umask cannot
+    /// leave one of them group-writable.
     pub fn private_folder(&self, name: &str) -> PathBuf {
         let folder = self
             .elsewhere(&format!("{name}/.keep"))
             .parent()
             .expect("the folder")
             .to_path_buf();
-        make_private(folder.parent().expect("the elsewhere tree"));
-        make_private(&folder);
+        let tree = self.temp.path().join("elsewhere");
+        make_private(&tree);
+        let mut level = tree.clone();
+        let relative = folder
+            .strip_prefix(&tree)
+            .expect("the folder is in the elsewhere tree");
+        for part in relative.components() {
+            level.push(part);
+            make_private(&level);
+        }
         folder
     }
 
