@@ -160,11 +160,10 @@ fn prepare_docs_check(temp: &TempRoot) {
         "skills/constellation-guide/references/recovery-store.md",
         "<!-- BEGIN GENERATED REGISTRY RECOVERY -->\n<!-- END GENERATED REGISTRY RECOVERY -->\n",
     );
-    write(
-        temp,
-        "crates/constellation/tests/goldens/output/orbit-command-inventory.json",
-        "{}",
-    );
+    let inventory = "crates/constellation/tests/goldens/output/orbit-command-inventory";
+    for fixture in ["workspace", "plugin", "tool"] {
+        write(temp, &format!("{inventory}/{fixture}.json"), "{}");
+    }
     write(
         temp,
         "docs/design/0-constellation-cli/references/build-notes.md",
