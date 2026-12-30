@@ -16,9 +16,11 @@ updated_date: 2026-12-30
    changes visibility. Enable GitHub private vulnerability reporting once public.
 3. Confirm the public pull request checks match the contexts in [.github/rulesets](.github/rulesets).
    Activate the saved `agent-main` ruleset in Settings → Rules → Rulesets.
-   It blocks deletion and force pushes, requires a squash PR, resolved discussions and passing Linux,
-   macOS and minimum Rust jobs (macOS reports as skipped unless the pull request carries the `mac-ci`
-   label; a skipped macOS check never counts as green for a release). No approval count is required.
+   It blocks deletion and force pushes, requires a squash PR, resolved discussions and passing Linux
+   and minimum Rust jobs (`ci (ubuntu-latest)` and `msrv`); `ci (macos-latest)` is not required on
+   `agent-main` (it reports as skipped unless the pull request carries the `mac-ci` label, and a
+   skipped macOS check never counts as green for a release). The `main` ruleset still requires all
+   three jobs, including `ci (macos-latest)`. No approval count is required.
    The JSON files capture the initial disabled state. Reapplying them after launch would turn
    enforcement off.
 4. Keep development on `agent-main`. Bootstrap `main` at the first verified release tag,
