@@ -14,7 +14,7 @@
 #![expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "a test reads what the binary wrote and sets up a read-only folder"
+    reason = "tests inspect fixture files, set modes, and report the runner's capability"
 )]
 
 mod support;
@@ -454,6 +454,7 @@ fn a_damaged_registry_without_sidecars_keeps_store_corrupt_on_dry_run() {
 #[cfg(unix)]
 #[test]
 fn an_unreadable_wal_with_both_sidecars_is_store_wal_unavailable() {
+    use std::io::{ErrorKind, Write};
     use std::os::unix::fs::PermissionsExt;
 
     let fx = Fixture::new();
@@ -469,10 +470,21 @@ fn an_unreadable_wal_with_both_sidecars_is_store_wal_unavailable() {
 
     std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o000)).unwrap();
     let _restore = RestoreMode { path: wal.clone() };
-    assert!(
-        std::fs::File::open(&wal).is_err(),
-        "mode 000 did not make the WAL unreadable"
-    );
+    match std::fs::File::open(&wal) {
+        Ok(_) => {
+            let reason =
+                "this test requires file mode enforcement, but the runner can open a mode-000 WAL";
+            assert!(
+                std::env::var_os("CONSTELLATION_TEST_REQUIRE_UNREADABLE_WAL").is_none(),
+                "{reason}"
+            );
+            writeln!(std::io::stderr().lock(), "SKIP: {reason}")
+                .expect("report missing capability");
+            return;
+        }
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
+        Err(error) => panic!("unexpected error opening the mode-000 WAL: {error}"),
+    }
 
     let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
     assert_eq!(out.status.code(), Some(1), "{}", support::text(&out.stderr));

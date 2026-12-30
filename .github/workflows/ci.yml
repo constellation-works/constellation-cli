@@ -58,6 +58,8 @@ jobs:
       # In CI a missing docs/standards/ vendor is a failure, not a warning.
       # (GitHub also sets CI=true, which makes a missing gate tool fail.)
       STANDARDS_STRICT: "1"
+      # Require the unreadable WAL test to exercise the real CLI (STD-04 R8).
+      CONSTELLATION_TEST_REQUIRE_UNREADABLE_WAL: "1"
     # Every input is pinned to an immutable id (STD-05 R23): actions by full
     # commit SHA (the tag in the comment is for humans and Dependabot), the
     # toolchain by version in rust-toolchain.toml, and each tool by version;

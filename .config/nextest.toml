@@ -14,6 +14,11 @@ leak-timeout = { period = "500ms", result = "fail" }
 # No `retries`: a flaky test is fixed at its root cause, never retried into
 # passing (STD-04 R9). `make test` passes --no-tests=fail (STD-04 R10).
 
+# Show the fixture's capability skip even when the test returns successfully (STD-04 R8).
+[[profile.default.overrides]]
+filter = "binary(init) & test(=an_unreadable_wal_with_both_sidecars_is_store_wal_unavailable)"
+success-output = "immediate"
+
 # No test mutates process-global state (environment, current directory): the
 # integration tests set the environment on each child command instead. If one
 # ever must, serialize it here rather than with a mutex:
