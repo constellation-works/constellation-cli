@@ -246,7 +246,7 @@ it is, because a new attempt uses a different directory.
 |---|---|
 | A retained version whose directory matches its receipt | Links it again without a download. A rollback changes the binary only: if the newer version migrated the tool's data, follow the tool's own guidance |
 | A retained version whose directory does not match | `path_occupied`, and nothing is installed. Inspect the named directory and move it aside yourself before retrying |
-| A different version with no directory yet | Installs into its own directory. A retained directory that cannot be verified stays in place and is listed under `kept` |
+| A different version with no directory yet | Installs into its own directory. The version linked before stays in place for rollback, without being checked or listed under `kept`. Any other superseded version directory that cannot be verified stays in place and is listed under `kept` |
 
 The checks under
 [Which install a command acts on](#which-install-a-command-acts-on) come

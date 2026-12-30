@@ -585,6 +585,38 @@ fn pruning_keeps_unknown_versions_and_extra_files() {
 }
 
 #[test]
+fn switching_leaves_the_previously_linked_version_out_of_kept() {
+    let world = World::new();
+    let root = world.home.join("tools/orbit");
+    for version in ["0.59.0", "0.60.0"] {
+        world.publish(version);
+        install(&world, Some(version)).unwrap();
+        world
+            .fakes
+            .tree
+            .put_file(&root.join(version).join("notes"), b"mine", false);
+    }
+    world.publish("0.61.0");
+    let Outcome::Installed(report) = install(&world, Some("0.61.0")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        report.previous.as_ref().map(ToString::to_string).as_deref(),
+        Some("0.60.0")
+    );
+    assert!(report.kept.contains(&root.join("0.59.0")));
+    assert!(!report.kept.contains(&root.join("0.60.0")));
+    assert_eq!(
+        world.fakes.tree.file(&root.join("0.60.0/notes")).unwrap(),
+        b"mine"
+    );
+    assert_eq!(
+        linked(&world),
+        Some(format!("link {}", root.join("0.61.0/orbit").display()))
+    );
+}
+
+#[test]
 fn pruning_requires_a_complete_matching_inventory() {
     for change in [
         "none",
