@@ -23,7 +23,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use support::catalog::{ACME_URL, WRONG_DIGEST, entry};
-use support::{CommandDeadline, Fixture};
+use support::{CommandDeadline, Fixture, orbit_inventory};
 
 /// Synthetic saved address with two authority separators.
 const SAVED_ADDRESS: &str = "git+https://user:fixture@secret@example.com/catalog";
@@ -1055,6 +1055,11 @@ fn source_validate_command_quotes_and_runs_with_a_scoped_root_containing_shell_c
         "the printed command failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    orbit_inventory::check(
+        "Plugin source validation",
+        "Runnable command",
+        &orbit_inventory::normalize_path(validate, &staged, "<staged-plugin>"),
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1245,6 +1250,18 @@ fn scoped_plugin_follow_up_uses_the_install_root_as_a_shell_word() {
                 .any(|(call, seen)| call.starts_with("plugin add ")
                     && seen == orbit_root.to_str().unwrap())
         );
+        if explicit {
+            for (surface, line) in [
+                ("Plugin detail show follow-up", show),
+                ("Plugin detail enable follow-up", enable),
+            ] {
+                orbit_inventory::check(
+                    surface,
+                    "Runnable command",
+                    &orbit_inventory::normalize_path(line, &orbit_root, "<custom-orbit-root>"),
+                );
+            }
+        }
     }
 }
 
@@ -1329,10 +1346,10 @@ fn check_plugin_plan(registry: Option<&str>) {
     if registry.is_some() {
         prefix.extend(["--root", orbit.to_str().unwrap()]);
     }
-    let staged = root.join("staging/acme/release-notes/1.2.0");
+    let staged_install = root.join("staging/acme/release-notes/1.2.0");
     let add = planned_handoff(&ok, "install", plugin);
     let mut expected = prefix.clone();
-    expected.extend(["plugin", "add", staged.to_str().unwrap()]);
+    expected.extend(["plugin", "add", staged_install.to_str().unwrap()]);
     assert_eq!(shell_words(&fx, &add), expected);
 
     let shown = json(&ok(&["plugin", "show", plugin, "--json"]).stdout);
@@ -1375,6 +1392,19 @@ fn check_plugin_plan(registry: Option<&str>) {
                 .zip(fx.orbit_roots(&state))
                 .any(|(call, root)| call.starts_with(verb) && root == expected_root)
         );
+    }
+    if registry == Some("team's registry") {
+        for (surface, command, staging) in [
+            ("Plugin install plan handoff", add, staged_install),
+            ("Plugin upgrade plan handoff", upgrade, staged),
+        ] {
+            let command = orbit_inventory::normalize_path(&command, &orbit, "<custom-orbit-root>");
+            orbit_inventory::check(
+                surface,
+                "Runnable command",
+                &orbit_inventory::normalize_path(&command, &staging, "<staged-plugin>"),
+            );
+        }
     }
 }
 
@@ -2288,6 +2318,12 @@ fn uninitialized_orbit_is_not_contacted_for_plugin_reads_or_mutations() {
             "Orbit is not ready; run `orbit --root '{}' init --non-interactive --machine-name <name> --task-prefix <ABC>` first",
             root.join("orbit").display()
         )
+    );
+    let remedy = error["error"].as_str().unwrap().split('`').nth(1).unwrap();
+    orbit_inventory::check(
+        "Plugin setup remedy",
+        "Runnable command",
+        &orbit_inventory::normalize_path(remedy, &root.join("orbit"), "<orbit-root>"),
     );
     assert!(!root.join("orbit").exists());
     assert!(

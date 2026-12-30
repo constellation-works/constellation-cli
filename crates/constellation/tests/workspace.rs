@@ -24,7 +24,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use support::{CommandDeadline, Fixture, needs_a_shell_comment};
+use support::{CommandDeadline, Fixture, needs_a_shell_comment, orbit_inventory};
 
 /// Chained links that each stay inside a tree by their spelling, and
 /// together leave it: `sub/up` is the root, so `docs` is the root's parent.
@@ -2437,8 +2437,7 @@ fn named_remedy(stderr: &[u8]) -> (String, String) {
         .split('`')
         .nth(1)
         .unwrap_or_else(|| panic!("no command in {message}"))
-        .replace("<name>", "box")
-        .replace("<ABC>", "ABC");
+        .to_owned();
     (error["code"].as_str().unwrap().to_owned(), command)
 }
 
@@ -2452,11 +2451,22 @@ fn next_commands(report: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// Extract the Orbit action from a setup step's failure.
+fn failed_orbit_action(message: &str) -> &str {
+    let (_, failure) = message
+        .split_once("(orbit) failed: ")
+        .unwrap_or_else(|| panic!("no Orbit step failure in {message}"));
+    let (action, _) = failure
+        .split_once(" failed: ")
+        .unwrap_or_else(|| panic!("no Orbit action in {message}"));
+    action
+}
+
 #[test]
 fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry() {
     for flag in [false, true] {
         let world = World::new();
-        let scope = world.fx.elsewhere("scope dir/x").with_file_name("my root");
+        let scope = world.fx.private_folder("scope dir").join("my root");
         support::prepare_scoped_orbit(&scope);
         let registry = scope.join("orbit");
         fs::remove_file(registry.join("config.toml")).unwrap();
@@ -2487,8 +2497,13 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
         assert_eq!(
             remedy,
             format!(
-                "orbit --root {quoted} init --non-interactive --machine-name box --task-prefix ABC"
+                "orbit --root {quoted} init --non-interactive --machine-name <name> --task-prefix <ABC>"
             )
+        );
+        orbit_inventory::check(
+            "Hub and node setup remedy",
+            "Runnable command",
+            &orbit_inventory::normalize_path(&remedy, &registry, "<orbit-root>"),
         );
         assert!(
             world
@@ -2498,7 +2513,8 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
                 .all(|call| !call.contains("workspace init"))
         );
 
-        // The remedy runs as written, and the retry is no longer blocked.
+        // With the placeholders filled in, the remedy unblocks the retry.
+        let remedy = remedy.replace("<name>", "box").replace("<ABC>", "ABC");
         let ran = world
             .fx
             .command("sh")
@@ -2512,6 +2528,28 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
             String::from_utf8_lossy(&ran.stderr)
         );
         assert!(registry.join("config.toml").exists());
+
+        let dry = bind(&["hub", "init", "workshop", "--dry-run"]);
+        assert!(dry.status.success(), "{}", support::text(&dry.stderr));
+        let dry: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap();
+        let orbit = dry["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["step"] == "orbit")
+            .expect("the dry-run Orbit step");
+        assert_eq!(orbit["result"], "would do");
+        assert!(world.calls("workspace init").is_empty());
+        orbit_inventory::check(
+            "Scoped setup dry-run Orbit step",
+            "Display-only detail",
+            &orbit_inventory::normalize_path(
+                orbit["detail"].as_str().unwrap(),
+                &registry,
+                "<orbit-root>",
+            ),
+        );
+
         let made = bind(&["hub", "init", "workshop"]);
         assert!(
             made.status.success(),
@@ -2519,14 +2557,6 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
             String::from_utf8_lossy(&made.stderr)
         );
         let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
-        let mcp = format!("&& orbit --root {quoted} workspace init --mcp");
-        assert!(
-            next_commands(&made)
-                .iter()
-                .any(|command| command.starts_with("cd ") && command.ends_with(&mcp)),
-            "{:?}",
-            next_commands(&made)
-        );
         let node = bind(&["node", "init", "child", "--hub", "workshop"]);
         assert!(
             node.status.success(),
@@ -2534,11 +2564,20 @@ fn scoped_orbit_setup_remedy_names_the_selected_registry_and_unblocks_the_retry(
             String::from_utf8_lossy(&node.stderr)
         );
         let node: serde_json::Value = serde_json::from_slice(&node.stdout).unwrap();
-        assert!(
-            next_commands(&node)
-                .iter()
-                .any(|command| command.starts_with("cd ") && command.ends_with(&mcp))
-        );
+        let mcp = format!("&& orbit --root {quoted} workspace init --mcp");
+        for (surface, report) in [("Hub setup MCP step", made), ("Node setup MCP step", node)] {
+            let command = next_commands(&report)
+                .into_iter()
+                .find(|command| command.starts_with("cd ") && command.ends_with(&mcp))
+                .unwrap_or_else(|| panic!("no scoped Orbit MCP command in {report}"));
+            let workspace = Path::new(report["path"].as_str().unwrap());
+            let normalized = orbit_inventory::normalize_path(&command, workspace, "<workspace>");
+            orbit_inventory::check(
+                surface,
+                "Runnable command",
+                &orbit_inventory::normalize_path(&normalized, &registry, "<orbit-root>"),
+            );
+        }
         let roots = world.fx.orbit_roots(&world.orbit);
         assert!(
             roots.iter().all(|root| root == registry.to_str().unwrap()),
@@ -2567,8 +2606,9 @@ fn unscoped_orbit_setup_remedy_stays_bare() {
     assert_eq!(code, "orbit_not_ready");
     assert_eq!(
         remedy,
-        "orbit init --non-interactive --machine-name box --task-prefix ABC"
+        "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>"
     );
+    let remedy = remedy.replace("<name>", "box").replace("<ABC>", "ABC");
     let ran = world
         .fx
         .command("sh")
@@ -2717,17 +2757,8 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     assert_ne!(failed.status.code(), Some(0));
     let error: serde_json::Value = serde_json::from_slice(&failed.stderr).expect("a JSON error");
     assert_eq!(error["code"], "orbit_failed");
-    // `step N (orbit) failed: <action> failed: <detail>`: the action keeps
-    // the registry but names no directory.
-    let message = error["error"].as_str().unwrap().to_owned();
-    let start = message
-        .find("orbit --root")
-        .unwrap_or_else(|| panic!("no scoped action in {message}"));
-    let action = message[start..]
-        .split(" failed: ")
-        .next()
-        .unwrap()
-        .to_owned();
+    // The action keeps the registry but names no directory.
+    let action = failed_orbit_action(error["error"].as_str().unwrap());
     assert!(action.starts_with("orbit --root "), "{action}");
     assert!(
         action.contains("workspace init --name workshop --base-branch "),
@@ -2758,7 +2789,7 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     let outside = world
         .fx
         .command("sh")
-        .args(["-c", &action])
+        .args(["-c", action])
         .current_dir(&world.work)
         .output_with_deadline()
         .expect("run the scoped remedy");
@@ -2772,6 +2803,11 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
         Some(registry_text.as_str()),
         "{:?}",
         roots()
+    );
+    orbit_inventory::check(
+        "Failed workspace init action",
+        "Runnable command",
+        &orbit_inventory::normalize_path(action, &registry, "<orbit-root>"),
     );
     let (name, root) = registered();
     assert_eq!(name, "workshop");
@@ -2799,7 +2835,7 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     let inside = world
         .fx
         .command("sh")
-        .args(["-c", &action])
+        .args(["-c", action])
         .current_dir(&target)
         .output_with_deadline()
         .expect("run the scoped remedy");
@@ -2828,8 +2864,9 @@ fn a_scoped_retry_registers_the_directory_it_runs_in() {
     assert_ne!(blocked.status.code(), Some(0));
     let blocked: serde_json::Value = serde_json::from_slice(&blocked.stderr).expect("a JSON error");
     assert_eq!(blocked["code"], "orbit_failed");
-    let blocked = blocked["error"].as_str().unwrap().to_owned();
-    assert!(blocked.contains("orbit workspace list --json"), "{blocked}");
+    let blocked = blocked["error"].as_str().unwrap();
+    let label = failed_orbit_action(blocked);
+    orbit_inventory::check("Failed workspace discovery", "Diagnostic label", label);
     let retry = blocked
         .split('`')
         .nth(1)
@@ -2980,13 +3017,33 @@ fn scoped_name_taken_remedy_names_the_selected_registry() {
     assert_ne!(out.status.code(), Some(0));
     let (code, remedy) = named_remedy(&out.stderr);
     assert_eq!(code, "orbit_name_taken");
+    let registry = world.fx.root().join("orbit");
     assert_eq!(
         remedy,
         format!(
             "orbit --root {} workspace init --name <other>",
-            world.fx.root().join("orbit").display()
+            registry.display()
         )
     );
+    orbit_inventory::check(
+        "Workspace name collision remedy",
+        "Runnable command",
+        &orbit_inventory::normalize_path(&remedy, &registry, "<orbit-root>"),
+    );
+}
+
+#[test]
+fn missing_post_init_registration_is_a_diagnostic_label() {
+    let world = World::new();
+    fs::write(world.orbit.join("init-without-registration"), "").unwrap();
+    let out = world.run(&["--json", "hub", "init", "workshop"]);
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "orbit_failed");
+    let error = error["error"].as_str().unwrap();
+    assert!(error.contains("it succeeded, but Orbit lists no workspace"));
+    let label = failed_orbit_action(error);
+    orbit_inventory::check("Failed post-init lookup", "Diagnostic label", label);
 }
 
 #[test]

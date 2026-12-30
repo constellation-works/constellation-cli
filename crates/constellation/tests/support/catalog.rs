@@ -46,7 +46,8 @@ exit 127
 /// The stand-in `orbit`: reports its version, keeps the plugins it holds
 /// in `plugins.json` and the workspaces it made in `workspaces.tsv` beside
 /// its log, fails `workspace list` while a `fail-list` file is there and
-/// `workspace init` while a `fail-init` file is there, and
+/// `workspace init` while a `fail-init` file is there, accepts init without
+/// registering while an `init-without-registration` file is there, and
 /// records every call in `calls.log` and the `ORBIT_ROOT` it ran with in
 /// `roots.log` (neither records `--version`). `[--root <dir>] init` sets the
 /// root up by writing its `config.toml`.
@@ -148,6 +149,7 @@ case "$1 $2" in
       exit 1
     fi
     if [ -f "$state/fail-init-empty" ]; then exit 7; fi
+    if [ -f "$state/init-without-registration" ]; then exit 0; fi
     name=''
     while [ $# -gt 0 ]; do [ "$1" = '--name' ] && name="$2"; shift; done
     printf '%s\t%s\n' "$name" "$PWD" >> "$workspace_state/workspaces.tsv" ;;
