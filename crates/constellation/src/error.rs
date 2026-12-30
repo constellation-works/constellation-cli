@@ -22,7 +22,7 @@ pub(crate) const TOOL_PANICKED: &str = "tool_panicked";
 const HINTS: &[(&str, &str)] = &[
     (
         "store_wal_unavailable",
-        "the next write creates the missing files: run a command that writes to this store, with the same --root, then read again",
+        "leave any registry.db-journal intact; without a hot journal, run `constellation init` with the same --root (same CONSTELLATION_ROOT, or default home) to restore the missing files, then read again; recover a hot journal first",
     ),
     ("orbit_absent", "constellation tool install orbit"),
     (
