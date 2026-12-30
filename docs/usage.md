@@ -590,8 +590,10 @@ it intact:
   `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'` (or, for Rust callers
   of `constellation-store`, `Store::write` with a no-op closure, which replays
   the journal, switches back to WAL, and keeps both sidecars in one call).
-  A read query leaves clean residue (such as a zero-header `PERSIST`-mode
-  journal) in place, so only a hot journal needs this step. After the shell
+  Beside a populated registry, a read query leaves clean residue (such as a
+  zero-header `PERSIST`-mode journal) in place, so only a hot journal needs
+  this step; beside a zero-page database, the same query can instead remove
+  the remnant journal. After the shell
   query clears the hot `registry.db-journal`, retry a same-home `init` (to
   restore WAL mode and both sidecars) and repeat the read. (If both `-wal`
   and `-shm` are already present beside a hot `registry.db-journal`, strict and
