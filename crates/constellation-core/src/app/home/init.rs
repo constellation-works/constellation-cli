@@ -66,7 +66,7 @@ pub(super) fn init(
             host.tree()
                 .create_file(&config_path, DEFAULT_CONFIG.as_bytes())?,
         ),
-        Mode::Plan => planned_file(
+        Mode::Plan => planned_write_file(
             host,
             &config_path,
             DEFAULT_CONFIG.as_bytes(),
@@ -114,7 +114,12 @@ fn write_completions(
                 }
                 result(host.tree().write_file(&path, &entry.script)?)
             }
-            Mode::Plan => planned_file(host, &path, &entry.script, StepResult::Replaced)?,
+            Mode::Plan => {
+                if let Some(parent) = path.parent() {
+                    planned_dir(host, parent)?;
+                }
+                planned_write_file(host, &path, &entry.script, StepResult::Replaced)?
+            }
         };
         steps.push(step("completions", path, step_result));
     }
@@ -351,13 +356,16 @@ fn link_skill(
                 host.tree().ensure_dir(&folder)?;
                 result(host.tree().link(&link, skill_home)?)
             }
-            Mode::Plan => match host.tree().entry(&link)? {
-                Entry::Missing => StepResult::Created,
-                Entry::Link { target } if target == skill_home => StepResult::Unchanged,
-                Entry::Link { .. } | Entry::File { .. } | Entry::Dir | Entry::Other => {
-                    StepResult::Kept
+            Mode::Plan => {
+                planned_dir(host, &folder)?;
+                match host.tree().entry(&link)? {
+                    Entry::Missing => StepResult::Created,
+                    Entry::Link { target } if target == skill_home => StepResult::Unchanged,
+                    Entry::Link { .. } | Entry::File { .. } | Entry::Dir | Entry::Other => {
+                        StepResult::Kept
+                    }
                 }
-            },
+            }
         };
         let mut linked = step("link", link, result);
         if result == StepResult::Kept {
@@ -396,15 +404,15 @@ fn planned_dir(host: &Host, path: &Path) -> Result<StepResult, Error> {
     Ok(match host.tree().entry(path)? {
         Entry::Missing => StepResult::Created,
         Entry::Dir => StepResult::Unchanged,
-        Entry::File { .. } => return Err(occupied_dir(path, "a file")),
-        Entry::Link { .. } => return Err(occupied_dir(path, "a link")),
-        Entry::Other => return Err(occupied_dir(path, "a special file")),
+        Entry::File { .. } => return Err(occupied(path, "a file")),
+        Entry::Link { .. } => return Err(occupied(path, "a link")),
+        Entry::Other => return Err(occupied(path, "a special file")),
     })
 }
 
-/// The refusal of `found` at a required setup directory `path`, with the
-/// store's `path_occupied` code and wording.
-fn occupied_dir(path: &Path, found: &'static str) -> Error {
+/// The refusal of `found` at `path`, with the store's `path_occupied`
+/// code and wording.
+fn occupied(path: &Path, found: &'static str) -> Error {
     Error::Failed(
         constellation_store::Error::Occupied {
             path: path.to_path_buf(),
@@ -430,6 +438,26 @@ fn planned_file(
         Ok(Some(held)) if held == bytes => StepResult::Unchanged,
         Ok(Some(_)) | Err(_) => differs,
     })
+}
+
+/// What writing `bytes` to `path` would do, refusing what apply refuses:
+/// a directory, a link or a special file at `path` is `path_occupied`, as
+/// `tree::create_file` and `tree::write_file` refuse it, so a dry run
+/// reports the same refusal as apply (STD-04 R13) instead of mapping the
+/// unreadable path to `differs`.
+fn planned_write_file(
+    host: &Host,
+    path: &Path,
+    bytes: &[u8],
+    differs: StepResult,
+) -> Result<StepResult, Error> {
+    match host.tree().entry(path)? {
+        Entry::Missing | Entry::File { .. } => {}
+        Entry::Dir => return Err(occupied(path, "a directory")),
+        Entry::Link { .. } => return Err(occupied(path, "a link")),
+        Entry::Other => return Err(occupied(path, "a special file")),
+    }
+    planned_file(host, path, bytes, differs)
 }
 
 /// A step's result from what the tree did.
