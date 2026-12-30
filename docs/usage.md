@@ -78,7 +78,7 @@ are missing:
 | Nonempty `registry.db-wal` beside a file shorter than two bytes | Damage, so `store_corrupt`, and no plan |
 | Healthy `registry.db` missing `registry.db-wal` or `registry.db-shm` | `store_wal_unavailable`, and no plan |
 | Both sidecars exist, but the log cannot be read without recovery | `store_wal_unavailable`, and no plan. The main file is not served |
-| Damaged `registry.db` with a sidecar missing, and no `registry.db-journal` beside it | `store_corrupt`, and no plan. Do not delete `registry.db` without a yes |
+| Damaged `registry.db` with a sidecar missing and no `registry.db-journal` beside it | `store_corrupt` and no plan when the file is not a database or `registry.db-wal` is absent or empty; `store_wal_unavailable` and no plan for other damage with content in `registry.db-wal`. Do not delete `registry.db` without a yes |
 | Damaged `registry.db` with a sidecar missing, and a `registry.db-journal` beside it | `store_wal_unavailable`, and no plan. The journal may restore the file, so the damage check does not run |
 
 The damage check runs only when a sidecar is missing, and a
@@ -87,9 +87,12 @@ The damage check runs only when a sidecar is missing, and a
 Check for `registry.db-journal` first and leave it intact. Without a rollback
 journal, or with clean journal residue (such as a zero-header journal left by
 a committed SQLite `PERSIST`-mode transaction), run an ordinary same-home
-`init` to restore the missing sidecars. Without a rollback journal, that
-`init` on a damaged `registry.db` with both sidecars absent reports
-`store_corrupt` and changes nothing.
+`init` to restore the missing sidecars.
+
+Without a journal, a failed `init` on a damaged `registry.db` with both
+sidecars absent reports `store_corrupt` and writes the audit log; if the file
+is still a database (for example, a damaged schema page), it can also create
+`registry.db-wal` and `registry.db-shm`.
 
 With a hot `registry.db-journal`, recover it before retrying `init`. Normal
 `init` reads first and stops with `store_sqlite_error` before its write can
@@ -671,7 +674,7 @@ registries apart, and it creates or changes no file in any of them:
 | Nonempty `registry.db-wal` beside a file shorter than two bytes | `store_corrupt`. The log holds data the main file lost |
 | Healthy registry missing `registry.db-wal` or `registry.db-shm` | `store_wal_unavailable`. The main file alone is not trusted |
 | Both sidecars exist, but the log cannot be used as it is | `store_wal_unavailable`. The main file is not served in place of the log |
-| Damaged `registry.db`, or a file that is not a database, with a sidecar missing and no `registry.db-journal` | `store_corrupt`, including when both sidecars are absent |
+| Damaged `registry.db`, or a file that is not a database, with a sidecar missing and no `registry.db-journal` | `store_corrupt` when the file is not a database or `registry.db-wal` is absent or empty (including when both sidecars are absent); `store_wal_unavailable` for other damage with content in `registry.db-wal` |
 | Damaged `registry.db` with a sidecar missing and a `registry.db-journal` beside it | `store_wal_unavailable`. The journal may restore the file, so the damage check does not run |
 
 A missing sidecar is a copy of `registry.db` alone, or one file a tool
@@ -759,7 +762,7 @@ states:
 | Nonempty write-ahead log beside a registry shorter than two bytes | `store_corrupt` |
 | Healthy registry missing `registry.db-wal` or `registry.db-shm`, with or without a journal | `store_wal_unavailable`. This is not an empty or damaged registry |
 | Both sidecars exist, but the log cannot be read without recovery | `store_wal_unavailable`. The main file is not served |
-| Damaged `registry.db` with a sidecar missing and no `registry.db-journal` | `store_corrupt`. Do not delete `registry.db` without a yes |
+| Damaged `registry.db` with a sidecar missing and no `registry.db-journal` | `store_corrupt` when the file is not a database or `registry.db-wal` is absent or empty; `store_wal_unavailable` for other damage with content in `registry.db-wal`. Do not delete `registry.db` without a yes |
 | Damaged `registry.db` with a sidecar missing and a `registry.db-journal` | `store_wal_unavailable`. Leave the journal intact and follow the steps below |
 
 Make an unreadable sidecar owner-readable before retrying the read. Leave any

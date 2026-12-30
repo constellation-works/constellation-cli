@@ -465,6 +465,122 @@ fn a_damaged_registry_without_sidecars_reads_by_rollback_journal() {
     }
 }
 
+/// Replace byte 100 of `registry.db` (the schema page header) so the file
+/// keeps a valid SQLite header yet fails schema reads, and drop its sidecars.
+fn damage_schema_page(root: &Path) {
+    support::drop_sidecars(root);
+    let db = root.join("registry.db");
+    let mut bytes = std::fs::read(&db).expect("read registry.db");
+    assert!(
+        bytes.starts_with(b"SQLite format 3\0") && bytes.len() > 100,
+        "expected an initialized SQLite database"
+    );
+    bytes[100] ^= 0xff;
+    std::fs::write(&db, bytes).expect("write damaged registry.db");
+    support::make_private(&db);
+}
+
+/// A damaged registry that still has a valid SQLite header, with no `-shm`
+/// and no rollback journal, reads as `store_corrupt` when `registry.db-wal`
+/// is empty and as `store_wal_unavailable` when `registry.db-wal` has
+/// content. Each dry run prints no plan and changes nothing (STD-04 R13,
+/// STD-01 R31).
+#[test]
+fn a_damaged_database_with_a_missing_shm_reads_by_wal_content() {
+    for (wal_bytes, code) in [
+        (b"".as_slice(), "store_corrupt"),
+        (b"residual wal bytes".as_slice(), "store_wal_unavailable"),
+    ] {
+        let fx = Fixture::new();
+        let root = fx.root();
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&["--root", root_arg, "init", "--json"]);
+        damage_schema_page(&root);
+        let wal = root.join("registry.db-wal");
+        std::fs::write(&wal, wal_bytes).unwrap();
+        support::make_private(&wal);
+        assert!(!present(&root.join("registry.db-shm")));
+        assert!(!present(&root.join("registry.db-journal")));
+
+        let before = support::state_of(&root);
+        let out = fx.run(&["--root", root_arg, "init", "--dry-run", "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "wal_len = {}: {}",
+            wal_bytes.len(),
+            support::text(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "wal_len = {}", wal_bytes.len());
+        assert_eq!(
+            json(&out.stderr)["code"],
+            code,
+            "wal_len = {}",
+            wal_bytes.len()
+        );
+        assert_eq!(
+            support::state_of(&root),
+            before,
+            "wal_len = {}: a dry run changed the damaged registry",
+            wal_bytes.len()
+        );
+    }
+}
+
+/// Without `--dry-run`, `init` on a damaged registry with both sidecars
+/// absent and no rollback journal fails with `store_corrupt` and appends to
+/// the audit log. When the file is still a database, it also creates
+/// `registry.db-wal` and `registry.db-shm`; when the file is not a database,
+/// neither sidecar is created (STD-04 R13).
+#[test]
+fn a_failed_init_on_a_damaged_registry_writes_audit_and_sidecars_for_a_database() {
+    for still_database in [true, false] {
+        let fx = Fixture::new();
+        let root = fx.root();
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&["--root", root_arg, "init", "--json"]);
+        if still_database {
+            damage_schema_page(&root);
+        } else {
+            support::corrupt_store(&root);
+        }
+        let audit_before = audit_records(&root).len();
+        assert!(!present(&root.join("registry.db-wal")));
+        assert!(!present(&root.join("registry.db-shm")));
+
+        let out = fx.run(&["--root", root_arg, "init", "--json"]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "still_database = {still_database}: {}",
+            support::text(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "still_database = {still_database}");
+        assert_eq!(
+            json(&out.stderr)["code"],
+            "store_corrupt",
+            "still_database = {still_database}"
+        );
+        assert_eq!(
+            present(&root.join("registry.db-wal")),
+            still_database,
+            "still_database = {still_database}: registry.db-wal"
+        );
+        assert_eq!(
+            present(&root.join("registry.db-shm")),
+            still_database,
+            "still_database = {still_database}: registry.db-shm"
+        );
+        let appended = audit_records(&root).split_off(audit_before);
+        let [start, outcome] = appended.as_slice() else {
+            panic!("expected a start and an outcome, got {appended:?}");
+        };
+        assert_eq!(start["phase"], "started", "{start}");
+        assert_eq!(outcome["phase"], "outcome", "{outcome}");
+        assert_eq!(outcome["error_code"], "store_corrupt", "{outcome}");
+    }
+}
+
 /// Both sidecars exist, but the WAL cannot be read. The strict read still
 /// reports `store_wal_unavailable` and writes nothing (STD-04 R13).
 #[cfg(unix)]
