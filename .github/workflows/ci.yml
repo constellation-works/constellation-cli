@@ -3,18 +3,18 @@ on:
   push:
     branches: [agent-main, main]
   pull_request:
-    types: [opened, synchronize, reopened, closed, labeled]
+    types: [opened, synchronize, reopened, closed]
   workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled') && ((github.event.label.name == 'mac-ci' && format('{0}-mac-label', github.event.pull_request.number)) || github.run_id) || github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Inspect both sides of the merge diff. Any uncertainty keeps native CI.
   changes:
-    if: github.event.repository.private == false && github.event.action != 'closed' && github.event.action != 'labeled' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
+    if: github.event.repository.private == false && github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
     permissions:
       contents: read
       actions: read
@@ -45,9 +45,9 @@ jobs:
           COVERED: ${{ steps.previous.outputs.covered }}
         run: python3 -I .github/ci_docs.py
   linux:
-    name: ${{ github.event.action == 'labeled' && 'ci (ubuntu-latest) (label ignored)' || 'ci (ubuntu-latest)' }}
+    name: ci (ubuntu-latest)
     needs: changes
-    if: ${{ !cancelled() && github.event.action != 'closed' && github.event.action != 'labeled' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     # A hard wall-clock bound outside the process (STD-03 R22); nextest's
     # per-test timeouts are the inner bound.
@@ -95,16 +95,15 @@ jobs:
         if: env.DOCS_ONLY != 'true'
   macos:
     # Native file handling and process behavior differ from Linux.
-    # Runs only on PRs labeled `mac-ci`, manual dispatch, or release tags
-    # via release.yml (`workflow_call`). Ordinary PRs and branch pushes
-    # keep the exact job name and report as skipped. On unrelated `labeled`
-    # events the display name changes so a skipped run cannot cover a red
-    # `ci (macos-latest)` check.
-    name: ${{ (github.event.action != 'labeled' || github.event.label.name == 'mac-ci') && 'ci (macos-latest)' || 'ci (macos-latest) (label ignored)' }}
-    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mac-ci') && (github.event.action != 'labeled' || github.event.label.name == 'mac-ci'))) }}
-    # Coalesce only branch pushes. Keep Linux per commit and isolate release runs.
+    # Runs only on PRs carrying the `mac-ci` label (read on open, push, or
+    # reopen), manual dispatch, or release tags via release.yml
+    # (`workflow_call`). Ordinary PRs and branch pushes keep the exact static
+    # job name and report as skipped.
+    name: ci (macos-latest)
+    if: ${{ !cancelled() && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mac-ci'))) }}
+    # Isolate each macOS run.
     concurrency:
-      group: native-ci-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || github.run_id }}
+      group: native-ci-${{ github.run_id }}
       cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 30
@@ -114,9 +113,8 @@ jobs:
   # The oldest Rust the code supports (`rust-version` in Cargo.toml) still
   # builds every target; the pinned toolchain above is newer.
   msrv:
-    name: ${{ github.event.action == 'labeled' && 'msrv (label ignored)' || 'msrv' }}
     needs: changes
-    if: ${{ !cancelled() && github.event.action != 'closed' && github.event.action != 'labeled' && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'true') && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'true') && github.event.action != 'closed' && (github.event.repository.private == false || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
