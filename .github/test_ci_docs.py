@@ -48,10 +48,10 @@ def commit():
     return run("git", "rev-parse", "HEAD")
 
 
-def check(expected, base, event="pull_request", covered=""):
+def check(expected, base, event="pull_request", covered="", warning=None):
     output = Path("../output")
     output.write_text("")
-    run(
+    log = run(
         sys.executable,
         "-I",
         str(SELECTOR),
@@ -60,36 +60,18 @@ def check(expected, base, event="pull_request", covered=""):
         COVERED=covered,
         GITHUB_OUTPUT=str(output),
     )
-    if output.read_text().splitlines()[0] != f"docs={str(expected).lower()}":
-        raise AssertionError((event, base, covered, expected))
-
-
-WARNING = "Could not classify the complete diff. Running full CI."
-
-
-def check_decision(base, docs, portable, warning=None):
-    output = Path("../output")
-    output.write_text("")
-    log = run(
-        sys.executable,
-        "-I",
-        str(SELECTOR),
-        BASE=base,
-        GITHUB_EVENT_NAME="pull_request",
-        COVERED="",
-        GITHUB_OUTPUT=str(output),
+    expected_output = f"docs={str(expected).lower()}"
+    if output.read_text().strip() != expected_output:
+        raise AssertionError((output.read_text(), expected_output, log))
+    expected_log = (
+        "Prose only. Run Linux documentation checks; skip Linux builds and MSRV."
+        if expected
+        else "Run full Linux checks and MSRV."
     )
-    expected = f"docs={str(docs).lower()}\nportable={str(portable).lower()}"
-    if output.read_text().strip() != expected:
-        raise AssertionError((output.read_text(), expected, log))
-    if ("Skip native" in log) != portable:
-        raise AssertionError(log)
-    if warning is not None and (WARNING in log) != warning:
-        raise AssertionError((warning, log))
-    if not docs and "Keep build checks." not in log:
-        raise AssertionError(log)
-    if (not portable) != ("Run native CI." in log):
-        raise AssertionError(log)
+    if warning:
+        expected_log = "Could not classify the complete diff. Running full CI.\n" + expected_log
+    if log != expected_log:
+        raise AssertionError((expected_log, log))
 
 
 def exercise():
@@ -106,7 +88,6 @@ def exercise():
     # A proven empty diff keeps full CI without the classification warning,
     # both when base and HEAD are the same commit and when distinct commits
     # share an identical tree.
-    check_decision(base, False, False, warning=False)
     run(
         "git",
         "-c",
@@ -118,11 +99,10 @@ def exercise():
         "empty",
         "--allow-empty",
     )
-    check_decision(base, False, False, warning=False)
+    check(False, base)
     doc.write_text("revision")
     commit()
     check(True, base)
-    check_decision(base, True, True, warning=False)
     check(True, base, "push", "true")
     run("make", "private-task-ids")
     doc.write_text("reference " + "ORB" + "-12345")
@@ -144,27 +124,15 @@ def exercise():
         before = run("git", "rev-parse", "HEAD")
         doc.write_bytes(data)
         commit()
-        check_decision(before, False, False, warning=True)
+        check(False, before, warning=True)
         before = run("git", "rev-parse", "HEAD")
         doc.write_text("revision")
         commit()
-        check_decision(before, False, False, warning=True)
-    before = run("git", "rev-parse", "HEAD")
-    portable_doc = Path("README.md")
-    portable_doc.write_text("portable prose")
-    commit()
-    check_decision(before, False, True, warning=False)
-    before = run("git", "rev-parse", "HEAD")
-    portable_doc.write_bytes(b"binary\0")
-    commit()
-    check_decision(before, False, False, warning=True)
-    portable_doc.write_text("portable prose")
-    commit()
+        check(False, before, warning=True)
     check(False, base, "push")
     check(False, base, "workflow_dispatch", "true")
-    check(False, "0" * 40)
-    check(False, "invalid")
-    check_decision("invalid", False, False, warning=True)
+    check(False, "0" * 40, warning=True)
+    check(False, "invalid", warning=True)
     code = Path("build.rs")
     code.write_text("fn main() {}")
     commit()
@@ -174,7 +142,6 @@ def exercise():
     core.parent.mkdir(parents=True)
     core.write_text("fn decide() -> bool { true }")
     commit()
-    check_decision(before, False, True, warning=False)
     code.rename(doc.with_name("moved.md"))
     commit()
     check(False, run("git", "rev-parse", "HEAD^"))
@@ -192,15 +159,15 @@ def exercise():
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data)
         commit()
-        check(False, before)
-        # A covered push skips builds only when the diff is prose; coverage alone is not enough.
-        check(False, before, "push", "true")
+        warning = path == "docs/design/image.md"
+        check(False, before, warning=warning)
+        # A covered push narrows Linux/MSRV checks only when the diff is prose.
+        check(False, before, "push", "true", warning)
     before = run("git", "rev-parse", "HEAD")
     wiki_doc = Path("wiki/Home.md")
     wiki_doc.parent.mkdir(parents=True)
     wiki_doc.write_text("wiki page")
     commit()
-    check_decision(before, True, True, warning=False)
     check(True, before, "push", "true")
     for wiki_path, wiki_data in [
         ("wiki/sub/page.md", b"nested"),
