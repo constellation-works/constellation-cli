@@ -12,7 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Inspect both sides of the merge diff. Any uncertainty keeps native CI.
+  # Classify the diff for the Linux and MSRV jobs only: a proven docs-only
+  # diff runs the documentation checks on Linux and skips MSRV; any other
+  # diff keeps the full Linux checks and MSRV.
   changes:
     if: github.event.repository.private == false && github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
     permissions:

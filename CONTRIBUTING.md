@@ -4,7 +4,7 @@ summary: How to set up a checkout of constellation, the checks a change must pas
 reader: a contributor preparing a change for review
 question: what setup, checks and agent rules should I follow?
 created_date: 2026-11-22
-updated_date: 2026-12-26
+updated_date: 2026-12-30
 ---
 
 # Contributing
@@ -23,9 +23,9 @@ gates on Node.js 26.14.0 (the package itself requires Node.js 18 or later).
 
 ## Required checks
 
-A pull request targets `agent-main` and must pass CI. Linux runs on every eligible open pull request. The pull-request `changes` classifier may skip macOS for a portable diff: Markdown at the repository root, under `docs/` or directly in `npm/`, or pure Rust under `crates/` in a `*-core` crate's `src/app/` or `src/format/` directory, under `crates/cw-base/src/`, or in a crate's `tests/` or `src/tests/` directory, with no risky path or content tokens on either side. Classification uncertainty keeps macOS.
+A pull request targets `agent-main` and must pass CI. Linux runs on every eligible open pull request. `ci (macos-latest)` runs only on a pull request carrying the `mac-ci` label (read on `opened`, `synchronize`, or `reopened`), on a manual `workflow_dispatch`, or on a release tag push (`refs/tags/v*` via [`release.yml`](.github/workflows/release.yml)'s `workflow_call`); on ordinary pull requests and branch pushes (`agent-main`, `main`) it reports as skipped, regardless of portability. Adding `mac-ci` does not itself trigger a run: `pull_request` does not fire on `labeled`, so the label takes effect on the next push or reopen.
 
-An `agent-main` push cannot use the pull-request portability rule. Docs-only coverage applies only when all files and both diff versions meet `.github/ci_docs.py`'s allowlist and the previous tip has a successful push run of this workflow.
+The `changes` job no longer gates macOS. Its docs-only result selects the Linux shortcut and the MSRV job in the table below: docs-only coverage applies on a pull request when all files and both diff versions meet `.github/ci_docs.py`'s allowlist, and on an `agent-main` push only when that allowlist holds and the previous tip has a successful push run of this workflow.
 
 Before handing a change over, run at least:
 
@@ -44,10 +44,13 @@ The full checks are `make ci`, `npm test --prefix npm` and `bash scripts/smoke-n
 | Event and diff | `ci (ubuntu-latest)` | `ci (macos-latest)` | MSRV |
 | --- | --- | --- | --- |
 | Pull request, docs-only allowlist | `make docs-check standards-check private-task-ids` | Skipped | Skipped |
-| Pull request, other diff, portable | Full checks | Skipped | `make msrv` |
-| Pull request, other diff, nonportable or uncertain | Full checks | Full checks | `make msrv` |
+| Pull request, other diff | Full checks | Skipped | `make msrv` |
+| Pull request carrying the `mac-ci` label, any diff | Same as its diff row above | Full checks | Same as its diff row above |
 | `agent-main` push, docs-only allowlist and prior workflow success | `make docs-check standards-check private-task-ids` | Skipped | Skipped |
-| `agent-main` push, any other diff | Full checks | Full checks | `make msrv` |
+| `agent-main` push, any other diff | Full checks | Skipped | `make msrv` |
+| `main` push, any diff | Full checks | Skipped | `make msrv` |
+| Manual `workflow_dispatch` | Full checks | Full checks | `make msrv` |
+| Release tag push (`refs/tags/v*` via `release.yml`) | Full checks | Full checks | `make msrv` |
 
 The commands listed above are the local pre-handoff checklist, not a
 prediction of which remote jobs CI will select: run all of them locally
