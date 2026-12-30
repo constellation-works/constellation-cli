@@ -4,6 +4,12 @@ Codes from the home directory, the registry and the store's files.
 
 ## Home directory and registry
 
+For WAL or hot-journal recovery, use the home selected by the failed command
+(`--root`, then `CONSTELLATION_ROOT`, then `~/.constellation`). Before running
+any step marked **Writes to the selected home**, get explicit approval from
+the owner of that Constellation home. Name the exact `<home>/registry.db` path
+and describe the planned recovery writes in the approval request.
+
 | Code | Meaning | Fix |
 |---|---|---|
 | `no_data_dir` | Neither `--root`, `CONSTELLATION_ROOT` nor `HOME` names a home | Pass `--root <dir>` |
@@ -15,7 +21,7 @@ Codes from the home directory, the registry and the store's files.
 | `config_invalid` | `config.toml` does not parse | Show the user the line the error names; the file is theirs to fix |
 | `path_occupied` | Where `init` would write, or a `hub/node update --path` dest taken post-read (same id, different bytes) | Kept; inspect it. Another id is `id_conflict`. Pick another path with their yes |
 | `io_error` | A file could not be read or written | Check the path the error names exists and is writable |
-| `store_wal_unavailable` | A strict read of a healthy registry whose `registry.db-wal` or `registry.db-shm` is missing, or of a registry whose sidecars both exist but whose write-ahead log cannot be used as it is (the index needs recovery, or a sidecar cannot be read). Also when `registry.db-journal` is present while either sidecar is missing. A zero-byte registry with no nonempty write-ahead log is not this code (it reads as empty). A damaged registry is `store_corrupt`, including when the sidecars are absent | Leave any `registry.db-journal` intact. Without a journal, or with clean journal residue (such as a zero-header journal left by a committed SQLite `PERSIST`-mode transaction), run `constellation --root "<home>" init` (or `constellation init` with the same `CONSTELLATION_ROOT` or default home), then read again; the write restores missing sidecars and rebuilds a log it can open (other writing commands may call the strict read first and refuse with `store_wal_unavailable`). Make an unreadable sidecar owner-readable before that. For a hot (unfinished) `registry.db-journal`, follow [Hot rollback journal recovery](#hot-rollback-journal-recovery) |
+| `store_wal_unavailable` | A strict read of a healthy registry whose `registry.db-wal` or `registry.db-shm` is missing, or of a registry whose sidecars both exist but whose write-ahead log cannot be used as it is (the index needs recovery, or a sidecar cannot be read). Also when `registry.db-journal` is present while either sidecar is missing. A zero-byte registry with no nonempty write-ahead log is not this code (it reads as empty). A damaged registry is `store_corrupt`, including when the sidecars are absent | Leave any `registry.db-journal` intact. For a hot (unfinished) journal, follow [Hot rollback journal recovery](#hot-rollback-journal-recovery). **Writes to the selected home.** If the journal is absent or contains only clean residue (such as a zero-header journal left by a committed SQLite `PERSIST`-mode transaction), make any unreadable sidecar owner-readable, then run `constellation --root "<home>" init` (or `constellation init` with the same `CONSTELLATION_ROOT` or default home). This restores missing sidecars and rebuilds a log it can open (other writing commands may call the strict read first and refuse with `store_wal_unavailable`). Retry the strict read afterward |
 | `store_missing` | No current command reports this code. A registry that does not exist yet reads as empty, and so does a zero-byte `registry.db` with no nonempty write-ahead log (the strict read answers before it looks for sidecars). A writing command creates the registry | Nothing to fix for this code; run a writing command with the same `--root` to create the registry, and confirm the home with `constellation status` |
 | `store_not_wal` | A write could not switch the registry to WAL mode, leaving it in another journal mode (`io`). No current command reports this code for a rollback journal; only the unused shared SQLite preflight and detached-snapshot APIs map a `-journal` refusal to it (`refused`) | Show the user the error. Check whether the filesystem supports WAL; the home may need to move to a local filesystem, with their yes. If a `registry.db-journal` is ever present beside the registry, leave it intact for recovery |
 | `store_read_only` | This process cannot write the database | Check the named path and permissions with the user |
@@ -40,16 +46,16 @@ Codes from the home directory, the registry and the store's files.
 
 A hot `registry.db-journal` holds an unfinished rollback transaction. Leave it intact and do not delete it. Commands that read first stop with `store_sqlite_error` until rollback recovery finishes.
 
-For Rust callers of `constellation-store`, `Store::write` with a no-op closure replays the hot journal, switches back to WAL, and keeps both sidecars in one call.
+**Writes to the selected home.** For Rust callers of `constellation-store`, `Store::write` with a no-op closure replays the hot journal, switches back to WAL, and keeps both sidecars in one call.
 
 From the shell:
 
-1. Finish or recover the journal with the tool that left it, or trigger SQLite rollback recovery with a read query on a read-write connection (a bare open and close leaves the journal intact):
+1. **Writes to the selected home.** Finish or recover the journal with the tool that left it, or trigger SQLite rollback recovery with a read query on a read-write connection (a bare open and close leaves the journal intact):
    - `sqlite3 "<home>/registry.db" 'PRAGMA user_version;'`
    - `python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA user_version").fetchone(); c.close()' "<home>/registry.db"`
    - Both queries replay and remove the hot journal. Sidecar behavior depends on `registry.db-wal`:
      - **Absent or empty (`0` bytes):** on Unix and Windows, SQLite treats a zero-length `-wal` as absent, so the query stays in `DELETE` mode, leaves missing sidecars absent, and leaves a zero-length `registry.db-wal` and any existing `registry.db-shm` untouched.
      - **Nonempty:** on a nonempty database, SQLite opens the WAL file for the query (creating or opening `registry.db-shm` while the connection is open and reading any valid matching WAL frames), and when the sole connection closes without persistent WAL enabled it checkpoints and removes both `registry.db-wal` and `registry.db-shm`, leaving the database file in `DELETE` mode. On an empty database, SQLite deletes the nonempty `registry.db-wal` without opening WAL.
      - After a nonempty `registry.db-wal`, whether `registry.db-wal` and `registry.db-shm` are removed or left in place on close depends on the SQLite build: standard builds without persistent WAL (such as Python's `sqlite3` module) remove both, while builds that keep WAL files on close (such as macOS's system `/usr/bin/sqlite3`) leave both in place. Wait for the command to finish so no connection remains open, then run step 2 in either case to ensure `WAL` mode and both sidecars are in place.
-2. Run `constellation --root "<home>" init` (or `constellation init` with the same `CONSTELLATION_ROOT` or default home) to restore WAL mode and both sidecars.
+2. **Writes to the selected home.** Run `constellation --root "<home>" init` (or `constellation init` with the same `CONSTELLATION_ROOT` or default home) to restore WAL mode and both sidecars.
 3. Retry the strict read (e.g. `constellation --root "<home>" status --json`).
