@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -28,6 +29,92 @@ impl Drop for HeldElsewhere {
             thread.join().unwrap();
         }
     }
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecoveryJournal {
+    CleanPersist,
+    HotRollback,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SidecarState {
+    Missing,
+    Empty,
+    Nonempty,
+}
+
+impl SidecarState {
+    fn read(path: &Path) -> Self {
+        if !cw_fs::inspect_file(path).unwrap() {
+            return Self::Missing;
+        }
+        let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+        if cw_fs::read(path, cap).unwrap().is_empty() {
+            Self::Empty
+        } else {
+            Self::Nonempty
+        }
+    }
+
+    fn seed(self, path: &Path) {
+        let bytes: &[u8] = match self {
+            Self::Missing => return,
+            Self::Empty => b"",
+            Self::Nonempty => b"x", // Residue without any valid WAL frames.
+        };
+        cw_fs::create_new(path, bytes).unwrap();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+struct Sidecars {
+    wal: SidecarState,
+    shm: SidecarState,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecoveryRead {
+    CurrentFormat,
+    StoreWalUnavailable,
+    StoreSqliteError,
+}
+
+impl RecoveryRead {
+    fn observe(result: Result<crate::Snapshot, cw_base::Error>) -> Self {
+        match result {
+            Ok(snapshot) => {
+                assert_eq!(snapshot.format(), Some(crate::current_format()));
+                Self::CurrentFormat
+            }
+            Err(error) => match error.code() {
+                "store_wal_unavailable" => Self::StoreWalUnavailable,
+                "store_sqlite_error" => Self::StoreSqliteError,
+                _ => panic!("unexpected registry read error: {error:?}"),
+            },
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RollbackReplay {
+    NotNeeded,
+    Replayed,
+}
+
+#[derive(Serialize)]
+struct RecoveryObservation {
+    journal: RecoveryJournal,
+    initial: Sidecars,
+    strict_read: RecoveryRead,
+    read_before_write: RecoveryRead,
+    rollback_replay: RollbackReplay,
+    after_query: Sidecars,
+    after_recovery: Sidecars,
 }
 
 /// A write transaction on the store at `root`, open in another thread.
@@ -520,5 +607,104 @@ fn read_query_distinguishes_clean_persist_journal_beside_populated_and_zero_page
     assert!(
         !cw_fs::inspect_file(&zero_journal).unwrap(),
         "a read query should remove remnant journal bytes beside a zero-page database"
+    );
+}
+
+fn observe_registry_recovery(journal: RecoveryJournal, initial: Sidecars) -> RecoveryObservation {
+    use cw_sqlite::rusqlite::Connection;
+
+    let dir = private_tempdir();
+    let (store, journal_bytes) = match journal {
+        RecoveryJournal::CleanPersist => setup_clean_persist_journal(dir.path()),
+        RecoveryJournal::HotRollback => setup_hot_rollback_journal(dir.path()),
+    };
+    let journal_path = dir.path().join("registry.db-journal");
+    let wal_path = dir.path().join("registry.db-wal");
+    let shm_path = dir.path().join("registry.db-shm");
+    let sidecars = || Sidecars {
+        wal: SidecarState::read(&wal_path),
+        shm: SidecarState::read(&shm_path),
+    };
+    initial.wal.seed(&wal_path);
+    initial.shm.seed(&shm_path);
+    assert_eq!(sidecars(), initial);
+
+    let strict_read = RecoveryRead::observe(store.read());
+    let read_before_write = RecoveryRead::observe(store.read_before_write());
+    let cap = cw_fs::Cap::bytes(16 * 1024 * 1024);
+    assert_eq!(cw_fs::read(&journal_path, cap).unwrap(), journal_bytes);
+    assert_eq!(sidecars(), initial);
+
+    let conn = Connection::open(store.path()).unwrap();
+    let version: u32 = conn
+        .query_row("PRAGMA user_version;", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, crate::current_format());
+    drop(conn);
+    let after_query = sidecars();
+
+    let rollback_replay = if cw_fs::inspect_file(&journal_path).unwrap() {
+        assert_eq!(cw_fs::read(&journal_path, cap).unwrap(), journal_bytes);
+        RollbackReplay::NotNeeded
+    } else {
+        RollbackReplay::Replayed
+    };
+
+    // The registry part of init checks through the ordinary read, then writes.
+    assert_eq!(
+        store.read_before_write().unwrap().format(),
+        Some(crate::current_format())
+    );
+    store.write(|_| Ok(())).unwrap();
+    let after_recovery = sidecars();
+    assert_eq!(
+        store.read().unwrap().format(),
+        Some(crate::current_format())
+    );
+    if matches!(rollback_replay, RollbackReplay::Replayed) {
+        // The query cleared the journal before init. The uncommitted rows
+        // must be gone too, so clearing the file alone cannot count as replay.
+        let conn = Connection::open(store.path()).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM rollback_probe", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0, "the user_version query should replay rollback");
+    }
+
+    RecoveryObservation {
+        journal,
+        initial,
+        strict_read,
+        read_before_write,
+        rollback_replay,
+        after_query,
+        after_recovery,
+    }
+}
+
+#[test]
+fn registry_recovery_fixture_report_matches_bundled_sqlite() {
+    use RecoveryJournal::{CleanPersist, HotRollback};
+    use SidecarState::{Empty, Missing, Nonempty};
+
+    let observed: Vec<_> = [
+        (CleanPersist, Missing, Missing),
+        (HotRollback, Missing, Missing),
+        (HotRollback, Missing, Nonempty),
+        (HotRollback, Empty, Empty),
+        (HotRollback, Empty, Nonempty),
+        (HotRollback, Nonempty, Missing),
+        (HotRollback, Nonempty, Empty),
+        (HotRollback, Nonempty, Nonempty),
+    ]
+    .into_iter()
+    .map(|(journal, wal, shm)| observe_registry_recovery(journal, Sidecars { wal, shm }))
+    .collect();
+    let report: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/registry-recovery.json")).unwrap();
+    assert!(
+        report == serde_json::to_value(&observed).unwrap(),
+        "registry-recovery.json differs from the bundled SQLite observations:\n{}",
+        serde_json::to_string_pretty(&observed).unwrap()
     );
 }
