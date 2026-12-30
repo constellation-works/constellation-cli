@@ -8,9 +8,10 @@
 //! reached through the kit's `cw_sqlite`. An observation reads strictly
 //! ([`Store::read`]): a read-only connection whose index is read-only too, so
 //! it creates, rebuilds and changes no file (STD-01 R31) and sees one
-//! committed version; a database whose `-wal` or `-shm` is missing is refused
-//! (`store_wal_unavailable`) rather than read around, and the next write
-//! creates them. A write runs in one `IMMEDIATE`
+//! committed version. A healthy database whose `-wal` or `-shm` is missing
+//! is refused (`store_wal_unavailable`) rather than read around. Empty stores
+//! and detected damage have different outcomes, as described by [`Store::read`].
+//! A write runs in one `IMMEDIATE`
 //! transaction, so two concurrent writers never lose each other's records
 //! (STD-03 R5, R6); a writer waits for another up to the lock wait. The
 //! audit log in the same directory is the kit's (`cw_app`), not the
@@ -213,12 +214,17 @@ impl Store {
     /// lock and creates, rebuilds or changes no file, not even a `-wal` or
     /// `-shm`.
     ///
-    /// A database whose `-wal` or `-shm` is missing is refused with
-    /// `store_wal_unavailable`: in a writable directory a writer may exist, so
-    /// the main file alone is not trusted. The next write
-    /// creates the files, after which this read works. The kit's writers keep
-    /// both files after their last close, so a store this template wrote is
-    /// readable until another tool removes them.
+    /// A healthy database whose `-wal` or `-shm` is missing is refused with
+    /// `store_wal_unavailable`: a writer may exist, so the main file alone is
+    /// not trusted. A zero-byte database without a nonempty WAL reads as empty
+    /// before the sidecar check. Positively detected damage reports
+    /// `store_corrupt`, including when sidecars are missing. A journal can
+    /// prevent the damage probe, and recovery depends on its state; see the
+    /// registry recovery decision table in the [repository][repo] at
+    /// `skills/constellation-guide/references/recovery-store.md`.
+    /// The kit's writers keep both sidecars after their last close.
+    ///
+    /// [repo]: https://github.com/constellation-works/constellation-cli
     ///
     /// Drop the snapshot before writing in the same process: SQLite maps the
     /// index once per process, so a write while a strict reader of the same
@@ -326,8 +332,8 @@ impl Store {
 /// How a snapshot is opened.
 #[derive(Clone, Copy)]
 enum Mode {
-    /// Creates and changes no file; refuses a database lacking its `-wal` or
-    /// `-shm`.
+    /// Creates and changes no file; refuses a healthy database lacking its
+    /// `-wal` or `-shm`.
     Strict,
     /// May create or rebuild the `-wal` and `-shm`; for a write's own checks.
     Ordinary,
