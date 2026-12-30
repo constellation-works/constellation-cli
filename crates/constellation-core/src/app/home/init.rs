@@ -388,14 +388,30 @@ fn provider_folders(host: &Host) -> Result<Vec<PathBuf>, Error> {
     Ok(folders)
 }
 
-/// What ensuring the directory `path` would do.
+/// What ensuring the directory `path` would do. Something other than a
+/// directory there is refused with `path_occupied`, as apply refuses it
+/// through `tree::ensure_dir`, so a dry run reports the same results as
+/// apply (STD-04 R13).
 fn planned_dir(host: &Host, path: &Path) -> Result<StepResult, Error> {
     Ok(match host.tree().entry(path)? {
         Entry::Missing => StepResult::Created,
-        Entry::Dir | Entry::File { .. } | Entry::Link { .. } | Entry::Other => {
-            StepResult::Unchanged
-        }
+        Entry::Dir => StepResult::Unchanged,
+        Entry::File { .. } => return Err(occupied_dir(path, "a file")),
+        Entry::Link { .. } => return Err(occupied_dir(path, "a link")),
+        Entry::Other => return Err(occupied_dir(path, "a special file")),
     })
+}
+
+/// The refusal of `found` at a required setup directory `path`, with the
+/// store's `path_occupied` code and wording.
+fn occupied_dir(path: &Path, found: &'static str) -> Error {
+    Error::Failed(
+        constellation_store::Error::Occupied {
+            path: path.to_path_buf(),
+            found,
+        }
+        .into(),
+    )
 }
 
 /// What writing `bytes` to `path` would do: `differs` when a different file

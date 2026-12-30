@@ -159,6 +159,90 @@ fn a_dry_run_writes_nothing() {
     assert!(!present(&fx.root()));
 }
 
+/// `init` refuses a required setup directory occupied by something else
+/// the same way in a dry run and on apply (STD-04 R13): exit 1, no stdout,
+/// stderr JSON with code `path_occupied` naming `obstructed` and what is
+/// there (`found`, the store's word). The dry run leaves the home
+/// unchanged.
+fn assert_init_refuses_occupied_dir(fx: &Fixture, root: &Path, obstructed: &Path, found: &str) {
+    let root_arg = root.to_str().unwrap();
+    let before = support::state_of(root);
+    for dry_run in [true, false] {
+        let mut args = vec!["--root", root_arg, "init"];
+        if dry_run {
+            args.push("--dry-run");
+        }
+        args.push("--json");
+        let out = fx.run(&args);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "dry_run = {dry_run}: {}",
+            support::text(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "dry_run = {dry_run}");
+        let err = json(&out.stderr);
+        assert_eq!(err["code"], "path_occupied", "dry_run = {dry_run}: {err}");
+        let message = err["error"].as_str().expect("error message");
+        assert!(
+            message.contains(obstructed.to_str().unwrap()),
+            "dry_run = {dry_run}: {message}"
+        );
+        assert!(message.contains(found), "dry_run = {dry_run}: {message}");
+        if dry_run {
+            assert_eq!(
+                support::state_of(root),
+                before,
+                "a dry run changed the home"
+            );
+        }
+    }
+}
+
+/// A regular file at `<home>/bin` or `<home>/completions` refuses both a
+/// dry run and apply with `path_occupied`, and the file is left alone.
+#[test]
+fn init_refuses_a_file_at_a_setup_directory_in_a_dry_run_and_on_apply() {
+    for name in ["bin", "completions"] {
+        let fx = Fixture::new();
+        let root = fx.root();
+        let root_arg = root.to_str().unwrap();
+        fx.ok(&["--root", root_arg, "init", "--json"]);
+
+        let obstructed = root.join(name);
+        std::fs::remove_dir_all(&obstructed).unwrap();
+        std::fs::write(&obstructed, "my own file").unwrap();
+
+        assert_init_refuses_occupied_dir(&fx, &root, &obstructed, "holds a file");
+        assert_eq!(
+            std::fs::read(&obstructed).unwrap(),
+            b"my own file",
+            "{name}"
+        );
+    }
+}
+
+/// A symlink to a directory at a required setup-directory path refuses
+/// both a dry run and apply with `path_occupied` (`a link`), and the link
+/// is left alone: `tree::inspect` uses `symlink_metadata`, so the link is
+/// never followed.
+#[cfg(unix)]
+#[test]
+fn init_refuses_a_link_at_a_setup_directory_in_a_dry_run_and_on_apply() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+
+    let target = fx.elsewhere("mine/.keep").parent().unwrap().to_path_buf();
+    let obstructed = root.join("bin");
+    std::fs::remove_dir_all(&obstructed).unwrap();
+    std::os::unix::fs::symlink(&target, &obstructed).unwrap();
+
+    assert_init_refuses_occupied_dir(&fx, &root, &obstructed, "holds a link");
+    assert_eq!(std::fs::read_link(&obstructed).unwrap(), target);
+}
+
 /// A dry run over an initialized home changes no file, with the database's
 /// `-wal` and `-shm` present and after `drop_sidecars` removes them. The
 /// strict read refuses the store lacking them rather than creating them
