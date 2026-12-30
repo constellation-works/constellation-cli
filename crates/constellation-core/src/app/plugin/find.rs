@@ -10,9 +10,8 @@ use super::{
     Detail, Error, NamespaceState, SearchReport, SearchRow, SourceCheck, Unsearched, rule,
 };
 use crate::app::catalog::{self, CatalogState, CatalogStatus};
-use crate::app::tool;
 use crate::host::Host;
-use crate::next::shell_quote;
+use crate::next::{shell_quote, shell_quote_path};
 
 /// What a plugin is resolved against: its catalog as fetched, its entry,
 /// and the tool on this machine.
@@ -173,7 +172,7 @@ pub(super) fn detail(
         version.version, version.digest
     ));
     let prefix = match (host.machine().scoped(), orbit::orbit_root(host)?) {
-        (true, Some(root)) => format!("ORBIT_ROOT={} ", tool::shell_quote_path(&root)),
+        (true, Some(root)) => format!("ORBIT_ROOT={} ", shell_quote_path(&root)),
         _ => String::new(),
     };
     let then = format!(

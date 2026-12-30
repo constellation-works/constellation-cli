@@ -76,7 +76,7 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
     };
     let mut sink = output::sink(output::decide(env, probe, global.requested_format()));
     if let Err(err) = global.check() {
-        return output::finish(&mut sink, Err(err), migration);
+        return output::finish(&mut sink, Err(err), migration, None);
     }
 
     Logging::from_env(env, APP).init();
@@ -90,7 +90,7 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
 
     let runtime = match constellation_core::start(env, cli.global.root.as_deref()) {
         Ok(runtime) => runtime,
-        Err(err) => return output::finish(&mut sink, Err(err), migration.as_deref()),
+        Err(err) => return output::finish(&mut sink, Err(err), migration.as_deref(), None),
     };
 
     // The actor is the user the environment claims; the audit line records
@@ -113,7 +113,14 @@ pub fn run(args: &[OsString], env: &Env) -> ExitCode {
         &runtime,
         &origin,
         || output::completion_scripts(&cli::root_command()),
-        |outcome| output::finish(&mut sink, outcome, migration.as_deref()),
+        |outcome| {
+            output::finish(
+                &mut sink,
+                outcome,
+                migration.as_deref(),
+                Some(runtime.state().machine()),
+            )
+        },
     );
 
     if let Some(warning) = warning {

@@ -758,6 +758,165 @@ fn init_refuses_a_directory_with_content() {
     assert_eq!(read(&world.path("busy/notes.txt")), "mine\n");
 }
 
+#[test]
+fn busy_workspace_recovery_passes_the_path_and_selected_home_to_sh() {
+    for role in ["hub", "node"] {
+        let world = World::new();
+        let selected = world.fx.private_folder("selected home's registry");
+        let root = selected.to_str().unwrap();
+        let run = |args: &[&str]| {
+            world
+                .fx
+                .cmd(args)
+                .arg("--json")
+                .env("CONSTELLATION_ROOT", &selected)
+                .current_dir(&world.work)
+                .output_with_deadline()
+                .unwrap()
+        };
+        let hub = run(&["hub", "init", "parent", "--without-orbit"]);
+        assert!(hub.status.success(), "{}", support::text(&hub.stderr));
+        let path = if role == "node" {
+            world.path("busy 'dir' $HOME\n")
+        } else {
+            world.path("busy 'dir' $HOME")
+        };
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("notes.txt"), "mine\n").unwrap();
+        let path = fs::canonicalize(&path).unwrap();
+        let mut args = vec![
+            role,
+            "init",
+            "busy",
+            "--path",
+            path.to_str().unwrap(),
+            "--without-orbit",
+        ];
+        if role == "node" {
+            args.extend(["--hub", "parent"]);
+        }
+        let refused = run(&args);
+        let err: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+        assert_eq!(err["code"], "target_not_empty", "{err}");
+        let command = err["error"]
+            .as_str()
+            .unwrap()
+            .rsplit_once("run `")
+            .and_then(|(_, command)| command.strip_suffix('`'))
+            .expect("the refusal ends in its adoption command");
+        support::write_executable(
+            &world.fx.bin().join("constellation"),
+            "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
+        );
+        let words = world.fx.posix_sh(command);
+        assert!(words.status.success(), "{}", support::text(&words.stderr));
+        let words: Vec<&[u8]> = words
+            .stdout
+            .strip_suffix(b"\0")
+            .unwrap()
+            .split(|&byte| byte == 0)
+            .collect();
+        let mut expected = vec![
+            role.as_bytes(),
+            b"add",
+            path.as_os_str().as_encoded_bytes(),
+            b"--name",
+            b"busy",
+        ];
+        if role == "node" {
+            expected.extend([b"--hub".as_slice(), b"parent"]);
+        }
+        expected.extend([b"--without-orbit".as_slice(), b"--root", root.as_bytes()]);
+        assert_eq!(words, expected, "{command}");
+        assert_eq!(read(&path.join("notes.txt")), "mine\n");
+    }
+}
+
+#[test]
+fn manifest_conflict_recovery_names_the_registered_workspace_and_selected_home() {
+    let world = World::new();
+    let selected = world.fx.private_folder("selected home's registry");
+    let root = selected.to_str().unwrap();
+    world.ok(&[
+        "--root",
+        root,
+        "hub",
+        "init",
+        "workshop",
+        "--description",
+        "Tools",
+        "--without-orbit",
+    ]);
+    let path = world.path("workshop");
+    let refused = world.run(&[
+        "--root",
+        root,
+        "--json",
+        "hub",
+        "add",
+        path.to_str().unwrap(),
+        "--description",
+        "Something else",
+        "--without-orbit",
+    ]);
+    let err: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(err["code"], "manifest_differs", "{err}");
+    let message = err["error"].as_str().unwrap();
+    let command = message.split('`').nth(1).expect("the update command");
+    std::os::unix::fs::symlink(support::BIN, world.fx.bin().join("constellation")).unwrap();
+    let ran = world
+        .fx
+        .posix_sh(&format!("{command} --json --description 'New tools'"));
+    assert!(
+        ran.status.success(),
+        "{command}: {}",
+        support::text(&ran.stderr)
+    );
+    assert!(read(&path.join("constellation.toml")).contains("New tools"));
+}
+
+#[test]
+fn missing_tool_hints_keep_the_selected_home() {
+    let fx = Fixture::new();
+    let selected = fx.private_folder("team's home");
+    let run = |args: &[&str]| {
+        fx.cmd(args)
+            .arg("--root")
+            .arg(&selected)
+            .arg("--json")
+            .env("PATH", fx.bin())
+            .current_dir(fx.elsewhere("sh-cwd/.keep").parent().unwrap())
+            .output_with_deadline()
+            .unwrap()
+    };
+    let refused = run(&["hub", "init", "fresh"]);
+    let err: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(err["code"], "orbit_absent", "{err}");
+    let command = err["hint"].as_str().expect("the install hint");
+    let words = fx.posix_sh(&format!("set -- {command}; printf '%s\\0' \"$@\""));
+    assert!(words.status.success(), "{}", support::text(&words.stderr));
+    assert_eq!(
+        words.stdout,
+        [
+            b"constellation\0tool\0install\0orbit\0--root\0",
+            selected.as_os_str().as_encoded_bytes(),
+            b"\0"
+        ]
+        .concat()
+    );
+
+    let refused = run(&["hub", "init", "fresh", "--tool", "canon", "--without-orbit"]);
+    let err: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(err["code"], "tool_absent", "{err}");
+    assert_eq!(
+        err["hint"],
+        format!(
+            "{}, or the tool's own install command",
+            command.replacen("install orbit", "install <tool>", 1)
+        )
+    );
+}
+
 /// A template directory with a script, excluded directories, and the
 /// manifest naming what it makes.
 fn template_dir(world: &World) -> PathBuf {
@@ -4869,6 +5028,13 @@ fn corrupt_template_remedy_retains_selected_home() {
         let error: serde_json::Value = serde_json::from_slice(&failed.stderr).unwrap();
         assert_eq!(error["code"], "template_corrupt");
         let quoted = selected.display().to_string().replace('\'', "'\\''");
+        assert!(
+            error["hint"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("--root '{quoted}'")),
+            "{error}"
+        );
         assert!(
             error["error"].as_str().unwrap().contains(&format!(
                 "constellation template add studio <source> --refresh --root '{quoted}'"

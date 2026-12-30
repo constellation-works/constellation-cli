@@ -10,43 +10,11 @@
 //! failure is shown and the exit code its kind calls for are the kit's:
 //! `cw_cli::Sink::report` writes it and returns its `cw_cli::Exit`.
 
+use constellation_core::host::Machine;
 use constellation_core::{Error, Kind};
 
 /// The code an MCP tool that panicked is answered with.
 pub(crate) const TOOL_PANICKED: &str = "tool_panicked";
-
-/// Each fix this surface knows, keyed on the error's stable code (STD-02
-/// R10). A remedy is spelled in this surface's commands, so it lives here,
-/// and must be runnable as written (STD-02 R26): each keeps the reader on
-/// the same data directory.
-const HINTS: &[(&str, &str)] = &[
-    (
-        "store_wal_unavailable",
-        "leave any registry.db-journal intact; without a hot journal, run `constellation init` with the same --root (same CONSTELLATION_ROOT, or default home) to restore missing sidecars or rebuild a log it can open, then read again; make an unreadable sidecar owner-readable first; recover a hot journal first",
-    ),
-    ("orbit_absent", "constellation tool install orbit"),
-    (
-        "tool_absent",
-        "constellation tool install <tool>, or the tool's own install command",
-    ),
-    (
-        "target_not_empty",
-        "adopt the directory with `constellation hub add <path>` or `constellation node add <path>`",
-    ),
-    (
-        "template_corrupt",
-        "constellation template add <name> <source> --refresh",
-    ),
-    ("template_kind_missing", "pass --kind hub or --kind node"),
-    (
-        "id_duplicate",
-        "pass --new-id to give the copy an id of its own",
-    ),
-    (
-        "confirm_required",
-        "run with --dry-run first, then add --confirm",
-    ),
-];
 
 /// The surface's own failures.
 #[derive(Debug, thiserror::Error)]
@@ -125,11 +93,25 @@ pub(crate) fn usage_error(message: &str) -> Error {
     SurfaceError::Usage(message.to_owned()).into()
 }
 
-/// The fix, where it is known and not already in the message (STD-01 R21).
-pub(crate) fn hint(err: &Error) -> Option<&'static str> {
-    let code = err.code();
-    HINTS
-        .iter()
-        .find(|(known, _)| *known == code)
-        .map(|(_, hint)| *hint)
+/// The surface's remedy for a stable error code, where the message does
+/// not supply one (STD-01 R21). Commands retain the selected home.
+pub(crate) fn hint(err: &Error, machine: &Machine) -> Option<String> {
+    Some(match err.code() {
+        "store_wal_unavailable" => {
+            let init = machine.command("init");
+            format!(
+                "leave any registry.db-journal intact; without a hot journal, run `{init}` to restore missing sidecars or rebuild a log it can open, then read again; make an unreadable sidecar owner-readable first; recover a hot journal first"
+            )
+        }
+        "orbit_absent" => machine.command("tool install orbit"),
+        "tool_absent" => format!(
+            "{}, or the tool's own install command",
+            machine.command("tool install <tool>")
+        ),
+        "template_corrupt" => machine.command("template add <name> <source> --refresh"),
+        "template_kind_missing" => String::from("pass --kind hub or --kind node"),
+        "id_duplicate" => String::from("pass --new-id to give the copy an id of its own"),
+        "confirm_required" => String::from("run with --dry-run first, then add --confirm"),
+        _ => return None,
+    })
 }

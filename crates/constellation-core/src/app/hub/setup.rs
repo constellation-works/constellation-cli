@@ -27,7 +27,7 @@ use crate::app::template::{self, Entry, Resolved, Values};
 use crate::app::tool::{self, ToolState};
 use crate::composition::Ctx;
 use crate::host::Host;
-use crate::next::{Next, Rank, shell_quote};
+use crate::next::{Next, Rank, shell_quote, shell_quote_path};
 
 /// What step 5 may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -363,6 +363,17 @@ fn check(
     if let Some(manifest) = &own {
         file::check_credentials(manifest)?;
     }
+    let registered = found.as_ref().and_then(|found| book.by_id(&found.id));
+    let update_advice = registered
+        .filter(|row| match role {
+            Role::Hub => book.is_hub(&row.id),
+            Role::Node => book.membership(&row.id).is_some(),
+        })
+        .map(|row| {
+            let command = machine.command(&format!("{role_name} update {}", row.name));
+            format!(", or use `{command}` with the desired flag to change the field")
+        })
+        .unwrap_or_default();
 
     // The name, and the row this command resumes or refreshes.
     let (name, existing) = match how {
@@ -392,7 +403,7 @@ fn check(
             let found = found
                 .as_ref()
                 .ok_or(Error::NameRequired { role: role_name })?;
-            let existing = book.by_id(&found.id).cloned();
+            let existing = registered.cloned();
             if let (Some(given), Some(own)) = (&name_given, &own)
                 && given != &own.workspace.name
                 && !request.new_id
@@ -402,7 +413,7 @@ fn check(
                     given: given.to_string(),
                     held: own.workspace.name.to_string(),
                     path: path.join(constellation_store::manifest::MANIFEST_FILE),
-                    role: role_name,
+                    update_advice,
                 });
             }
             let name = name_given
@@ -454,10 +465,28 @@ fn check(
         match host.tree().entry(&path)? {
             TreeEntry::Missing => {}
             TreeEntry::Dir if host.tree().list(&path)?.is_empty() => {}
-            TreeEntry::Dir | TreeEntry::File { .. } | TreeEntry::Link { .. } | TreeEntry::Other => {
+            TreeEntry::Dir => {
+                let place = shell_quote_path(&path);
+                let hub = hub
+                    .as_ref()
+                    .map_or_else(String::new, |hub| format!(" --hub {}", hub.name));
+                let skip_orbit = if request.without_orbit {
+                    " --without-orbit"
+                } else {
+                    ""
+                };
+                let command = machine.command(&format!(
+                    "{role_name} add {place} --name {name}{hub}{skip_orbit}"
+                ));
                 return Err(Error::TargetNotEmpty {
                     path,
-                    role: role_name,
+                    remedy: format!("to adopt it run `{command}`"),
+                });
+            }
+            TreeEntry::File { .. } | TreeEntry::Link { .. } | TreeEntry::Other => {
+                return Err(Error::TargetNotEmpty {
+                    path,
+                    remedy: String::from("choose a missing or empty directory for --path"),
                 });
             }
         }
@@ -569,7 +598,7 @@ fn check(
             .and_then(|found| found.division.as_ref())
             .map(ToString::to_string),
         &path,
-        role_name,
+        &update_advice,
         how,
     )?
     .and_then(|text| text.parse::<DivisionName>().ok())
@@ -585,7 +614,7 @@ fn check(
         own.as_ref()
             .and_then(|own| own.workspace.description.clone()),
         &path,
-        role_name,
+        &update_advice,
         how,
     )?
     .or_else(|| existing.as_ref().and_then(|row| row.description.clone()));
@@ -632,7 +661,7 @@ fn check(
         own.as_ref().map(|own| &own.labels),
         &request.labels,
         &path,
-        role_name,
+        &update_advice,
         how,
     )?;
 
@@ -721,7 +750,7 @@ fn differ(
     given: Option<String>,
     held: Option<String>,
     path: &Path,
-    role: &'static str,
+    update_advice: &str,
     how: How,
 ) -> Result<Option<String>, Error> {
     match (given, held) {
@@ -731,7 +760,7 @@ fn differ(
                 given,
                 held,
                 path: path.join(constellation_store::manifest::MANIFEST_FILE),
-                role,
+                update_advice: update_advice.to_owned(),
             })
         }
         (Some(given), _) => Ok(Some(given)),
@@ -745,7 +774,7 @@ fn merge_labels(
     held: Option<&BTreeMap<String, String>>,
     given: &[Label],
     path: &Path,
-    role: &'static str,
+    update_advice: &str,
     how: How,
 ) -> Result<Vec<Label>, Error> {
     let mut out: BTreeMap<String, String> = recorded
@@ -765,7 +794,7 @@ fn merge_labels(
                 given: label.to_string(),
                 held: format!("{}={value}", label.key),
                 path: path.join(constellation_store::manifest::MANIFEST_FILE),
-                role,
+                update_advice: update_advice.to_owned(),
             });
         }
         out.insert(label.key.clone(), label.value.clone());
@@ -1058,7 +1087,7 @@ pub(super) fn rerun(
         Role::Node => hub.map_or_else(String::new, |hub| format!(" --hub {}", hub.name)),
         Role::Hub => String::new(),
     };
-    let place = crate::next::shell_quote(&path.display().to_string());
+    let place = shell_quote_path(path);
     let args = match how {
         How::Init => format!("{} init {name}{hub} --path {place}", role.as_str()),
         How::Register => format!("{} add {place}{hub}", role.as_str()),

@@ -714,15 +714,14 @@ pub enum Error {
     },
     /// `init` was pointed at a directory with content.
     #[error(
-        "{} is not empty: a template is never laid over existing content; to \
-         adopt it run `constellation {role} add {}`",
-        path.display(), path.display()
+        "{} is not empty: a template is never laid over existing content; {remedy}",
+        path.display()
     )]
     TargetNotEmpty {
         /// The directory.
         path: PathBuf,
-        /// Hub or node.
-        role: &'static str,
+        /// The remedy for the occupied target.
+        remedy: String,
     },
     /// `add` was pointed at something that is not a directory.
     #[error("{} is not a directory", path.display())]
@@ -746,7 +745,7 @@ pub enum Error {
     /// A flag disagrees with the workspace's own `constellation.toml`.
     #[error(
         "--{field} {given} disagrees with {}, which says {held}; the file wins: \
-         change it with `constellation {role} update`",
+         omit --{field} and rerun add{update_advice}",
         path.display()
     )]
     ManifestDiffers {
@@ -758,8 +757,8 @@ pub enum Error {
         held: String,
         /// The file.
         path: PathBuf,
-        /// Hub or node.
-        role: &'static str,
+        /// How to change the field on an already registered workspace.
+        update_advice: String,
     },
     /// The workspace exists with the other role.
     #[error("{name} is registered as a {actual}, not a {wanted}")]

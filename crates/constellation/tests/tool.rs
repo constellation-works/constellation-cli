@@ -698,39 +698,60 @@ fn upgrade_repairs_stale_completions_after_write_failure_without_writing_in_plan
 #[cfg(unix)]
 #[test]
 fn an_external_removal_command_names_its_path_as_one_literal_operand() {
-    for name in support::HOSTILE_NAMES {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    for name in support::HOSTILE_NAMES
+        .map(str::as_bytes)
+        .into_iter()
+        .chain([b"team's \xff tools".as_slice(), b"team's tools\n"])
+    {
+        let name = OsStr::from_bytes(name);
         let fx = Fixture::new();
         fx.publish_orbit("0.60.0");
-        let dir = fx.private_folder(name);
+        let dir = fx.private_folder("external").join(name);
+        if let Err(err) = std::fs::create_dir(&dir) {
+            // APFS may reject non-UTF-8 names with EILSEQ. The core's
+            // shell round-trip test needs no such directory.
+            #[cfg(target_os = "macos")]
+            if name.to_str().is_none() && err.raw_os_error() == Some(92) {
+                continue;
+            }
+            panic!("create external tool directory {dir:?}: {err}");
+        }
         let external = dir.join("orbit");
         std::fs::write(&external, "#!/bin/sh\necho 'orbit 0.58.0'\n").unwrap();
         support::make_executable(&external);
 
         // A stand-in `rm` first on the child's PATH records the operands
-        // it receives: their count, then each one on its own line.
+        // it receives, ending each operand with NUL.
         let argv = fx.elsewhere("rm-argv/argv.txt");
         let rm = fx.bin().join("rm");
         std::fs::write(
             &rm,
-            format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$#\" > '{0}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{0}'; done\n",
-                argv.display()
-            ),
+            format!("#!/bin/sh\nprintf '%s\\0' \"$@\" > '{}'\n", argv.display()),
         )
         .unwrap();
         support::make_executable(&rm);
 
-        let path = format!("{}:{}", fx.bin().display(), dir.display());
-        let out = fx
+        let path = std::env::join_paths([fx.bin(), dir]).unwrap();
+        let json_out = fx
             .cmd(&["tool", "uninstall", "orbit", "--confirm", "--json"])
+            .env("PATH", &path)
+            .output_with_deadline()
+            .unwrap();
+        assert_eq!(json_out.status.code(), Some(1), "{name:?}");
+        let err = json(&json_out.stderr);
+        assert_eq!(err["code"], "tool_external", "{name:?}: {err}");
+        let out = fx
+            .cmd(&["tool", "uninstall", "orbit", "--confirm"])
             .env("PATH", path)
             .output_with_deadline()
             .unwrap();
-        assert_eq!(out.status.code(), Some(1), "{name}");
-        let err = json(&out.stderr);
-        assert_eq!(err["code"], "tool_external", "{name}: {err}");
-        let message = err["error"].as_str().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{name:?}");
+        let message = support::text(&out.stderr);
         let (_, quoted) = message
+            .trim_end()
             .rsplit_once("run `")
             .expect("the refusal names its command");
         let command = quoted
@@ -740,17 +761,17 @@ fn an_external_removal_command_names_its_path_as_one_literal_operand() {
         let ran = fx.posix_sh(command);
         assert!(
             ran.status.success(),
-            "{name}: `{command}`: {}",
+            "{name:?}: `{command}`: {}",
             support::text(&ran.stderr)
         );
         assert!(
             !fx.elsewhere("sh-cwd/PWNED").exists(),
-            "{name}: `{command}` ran a substitution"
+            "{name:?}: `{command}` ran a substitution"
         );
         assert_eq!(
-            std::fs::read_to_string(&argv).unwrap(),
-            format!("2\n--\n{}\n", external.display()),
-            "{name}: `{command}` did not pass the path as one operand"
+            std::fs::read(&argv).unwrap(),
+            [b"--\0", external.as_os_str().as_bytes(), b"\0"].concat(),
+            "{name:?}: `{command}` did not pass the path as one operand"
         );
     }
 }

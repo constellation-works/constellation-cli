@@ -19,6 +19,7 @@ use crate::app::catalog;
 use crate::app::tool;
 use crate::composition::Ctx;
 use crate::host::Host;
+use crate::next::shell_quote_path;
 
 /// Which of the two commands runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,7 +198,7 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 /// The steps, as the plan prints them.
 fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool) -> Vec<String> {
     let version = &detail.version;
-    let place = tool::shell_quote_path(staged);
+    let place = shell_quote_path(staged);
     let hand = if use_upgrade {
         let args = format!("plugin upgrade {} {place}", detail.entry.namespace);
         let command = tool::orbit_command(scope, &args);

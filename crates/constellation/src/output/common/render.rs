@@ -1,6 +1,7 @@
 //! Writing a command's output and warnings through the kit's sink.
 
 use constellation_core::app::home::{CompletionScript, Shell};
+use constellation_core::host::Machine;
 use constellation_core::{APP, Env, Error};
 use cw_cli::{Probe, Sink, Terminal};
 use std::fmt::Display;
@@ -18,6 +19,7 @@ pub(crate) fn finish<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     outcome: Result<Output, Error>,
     migration: Option<&str>,
+    machine: Option<&Machine>,
 ) -> ExitCode {
     match outcome.and_then(|output| emit(sink, &output)) {
         Ok(()) => {
@@ -26,7 +28,7 @@ pub(crate) fn finish<O: Write, E: Write>(
             }
             ExitCode::SUCCESS
         }
-        Err(err) => report(sink, &err, migration),
+        Err(err) => report(sink, &err, migration, machine),
     }
 }
 
@@ -105,7 +107,7 @@ pub(crate) fn finish_completions<O: Write, E: Write>(
     cw_cli::completion::handle(matches, command, sink);
     match sink.finish().map_err(error::output_error) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => report(sink, &err, None),
+        Err(err) => report(sink, &err, None, None),
     }
 }
 

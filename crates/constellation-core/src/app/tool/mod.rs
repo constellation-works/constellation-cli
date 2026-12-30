@@ -32,7 +32,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::app::Listing;
 use crate::composition::{Ctx, Runtime};
 use crate::host::{APP, Host, ORBIT_ROOT};
-use crate::next::{Next, Rank, shell_quote};
+use crate::next::{Next, Rank, shell_quote_path};
 use install::Mode;
 use rule::Owner;
 
@@ -782,66 +782,6 @@ pub(crate) fn orbit_command(scope: Option<&Path>, args: &str) -> String {
     match scope {
         Some(root) => format!("orbit --root {} {args}", shell_quote_path(root)),
         None => format!("orbit {args}"),
-    }
-}
-
-/// `path` as one POSIX shell word. A UTF-8 path is quoted as before; a path
-/// that is not UTF-8 (a supported Unix spelling) keeps its exact bytes, so
-/// `Path::display` never replaces a byte with U+FFFD in a command the user
-/// is told to run (STD-05 R28).
-pub(crate) fn shell_quote_path(path: &Path) -> String {
-    match path.to_str() {
-        Some(text) => shell_quote(text),
-        None => shell_quote_non_utf8_path(path),
-    }
-}
-
-/// The non-UTF-8 spelling of `path` as one shell word: each run of valid
-/// UTF-8 is shell-quoted and each invalid byte is a `printf` octal escape in
-/// a command substitution, so a POSIX shell reads back the exact bytes. The
-/// escapes hold only digits and backslashes, and the valid runs are quoted,
-/// so no byte of the path reaches the shell unquoted.
-#[cfg(unix)]
-fn shell_quote_non_utf8_path(path: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-
-    let bytes = path.as_os_str().as_bytes();
-    let mut word = String::new();
-    let mut segment_start = 0;
-    let mut offset = 0;
-    while offset < bytes.len() {
-        let Err(error) = std::str::from_utf8(&bytes[offset..]) else {
-            break;
-        };
-        let valid_end = offset + error.valid_up_to();
-        push_shell_quoted(&mut word, &bytes[segment_start..valid_end]);
-        let invalid_end = valid_end + error.error_len().unwrap_or(bytes.len() - valid_end);
-        word.push_str("\"$(printf '");
-        for byte in &bytes[valid_end..invalid_end] {
-            word.push_str(&format!("\\{byte:03o}"));
-        }
-        word.push_str("')\"");
-        offset = invalid_end;
-        segment_start = offset;
-    }
-    push_shell_quoted(&mut word, &bytes[segment_start..]);
-    word
-}
-
-/// Off Unix there is no byte spelling to preserve here; keep the lossy
-/// display, as before.
-#[cfg(not(unix))]
-fn shell_quote_non_utf8_path(path: &Path) -> String {
-    shell_quote(&path.display().to_string())
-}
-
-/// Append the valid UTF-8 segment `valid` quoted as one shell word fragment.
-fn push_shell_quoted(word: &mut String, valid: &[u8]) {
-    let Ok(text) = std::str::from_utf8(valid) else {
-        return;
-    };
-    if !text.is_empty() {
-        word.push_str(&shell_quote(text));
     }
 }
 

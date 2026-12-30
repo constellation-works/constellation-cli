@@ -645,13 +645,14 @@ fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
         .with_file_name("")
         .join("official");
     let mut listed = String::from("schema = 1\n");
+    let meta_url = "https://example.com/$(touch${IFS}pwned)`id`;x.git";
     for (name, url) in [
         ("acme", ACME_URL),
         ("option", "--upload-pack=touch-pwned"),
         ("spaced", "https://example.com/x.git; touch pwned"),
         ("newline", "https://example.com/x.git\ntouch pwned"),
         ("helper", "ext::sh -c touch% pwned"),
-        ("meta", "https://example.com/$(touch${IFS}pwned)`id`;x.git"),
+        ("meta", meta_url),
     ] {
         listed.push_str(&format!(
             "\n[[catalog]]\nname = \"{name}\"\nowner = \"Someone\"\nurl = {url:?}\n"
@@ -673,6 +674,7 @@ fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
             )
         })
         .collect();
+    let (&(name, command, problem), commands) = commands.split_last().expect("the meta listing");
     let root_suffix = format!(" --root {}", fx.root().display());
     let commands: Vec<_> = commands
         .iter()
@@ -696,12 +698,42 @@ fn a_listed_address_reaches_its_command_only_checked_and_quoted() {
             ("spaced", "", true),
             ("newline", "", true),
             ("helper", "", true),
-            (
-                "meta",
-                "constellation catalog add meta 'https://example.com/$(touch${IFS}pwned)`id`;x.git'",
-                false
-            ),
         ]
+    );
+    assert_eq!((name, problem), ("meta", false));
+
+    support::write_executable(
+        &fx.bin().join("constellation"),
+        "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
+    );
+    let ran = fx.posix_sh(command);
+    assert!(
+        ran.status.success(),
+        "{command}: {}",
+        support::text(&ran.stderr)
+    );
+    assert!(
+        ran.stderr.is_empty(),
+        "{command}: {}",
+        support::text(&ran.stderr)
+    );
+    assert!(
+        !fx.elsewhere("sh-cwd/pwned").exists(),
+        "the URL ran a substitution"
+    );
+    let argv = ran.stdout.strip_suffix(b"\0").expect("NUL-terminated argv");
+    let argv: Vec<&[u8]> = argv.split(|&byte| byte == 0).collect();
+    assert_eq!(
+        argv,
+        [
+            b"catalog".as_slice(),
+            b"add",
+            b"meta",
+            meta_url.as_bytes(),
+            b"--root",
+            fx.root().as_os_str().as_encoded_bytes(),
+        ],
+        "{command}"
     );
 }
 

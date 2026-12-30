@@ -4,7 +4,7 @@ use constellation_store::contract::Tool;
 use std::path::Path;
 
 use super::recipe::Recipe;
-use crate::next::shell_quote;
+use crate::next::{one_line_command, shell_quote_path};
 
 /// The channel an external program came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl Owner {
                 recipe.formula.unwrap_or_else(|| recipe.tool.name())
             ),
             Self::Cargo | Self::Installer | Self::Other => {
-                format!("rm -- {}", shell_quote(&path.display().to_string()))
+                one_line_command(format!("rm -- {}", shell_quote_path(path)))
             }
         }
     }
