@@ -2128,3 +2128,29 @@ fn swap_link_flushes_parent_directory_after_rename_and_reports_sync_failure() {
         bin_dir.display()
     );
 }
+
+#[test]
+fn publication_refuses_a_symlinked_destination_parent_before_rename() {
+    let temp = temp();
+    let real = temp.path().join("real");
+    fs::create_dir(&real).unwrap();
+    let parent = temp.path().join("linked");
+    std::os::unix::fs::symlink(&real, &parent).unwrap();
+    let staged = temp.path().join("stage");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("tool"), b"binary").unwrap();
+    let dest = parent.join("version");
+    assert_eq!(
+        tree::publish_dir(&staged, &dest).unwrap_err().code(),
+        "path_occupied"
+    );
+    assert!(!real.join("version").exists());
+    assert_eq!(fs::read(staged.join("tool")).unwrap(), b"binary");
+    let bytes = archive(&[("tool", b"binary", 0o755)]);
+    assert_eq!(
+        tree::unpack(&bytes, &dest).unwrap_err().code(),
+        "path_occupied"
+    );
+    assert!(!real.join("version").exists());
+    assert!(!real.join("version.partial").exists());
+}

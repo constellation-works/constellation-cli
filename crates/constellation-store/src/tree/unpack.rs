@@ -29,7 +29,7 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 ///
 /// # Errors
 ///
-/// `path_occupied` when `dest` exists; `archive_refused` for an entry that
+/// `path_occupied` when `dest` exists or its parent is a link; `archive_refused` for an entry that
 /// would leave `dest`, whose name becomes empty after normalization, or is
 /// not a file or directory; `archive_too_large`; `archive_unreadable` when
 /// the bytes are not a gzip tar; `io_error`.
@@ -40,6 +40,7 @@ pub fn unpack(archive: &[u8], dest: &Path) -> std::result::Result<Change, cw_bas
             return Err(super::occupied(dest, &found).into());
         }
     }
+    super::refuse_linked_parent(dest)?;
     let staging = super::sibling(dest, ".partial");
     if !matches!(super::inspect(&staging)?, Entry::Missing) {
         fs::remove_dir_all(&staging)
