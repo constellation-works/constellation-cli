@@ -159,12 +159,18 @@ fn a_dry_run_writes_nothing() {
     assert!(!present(&fx.root()));
 }
 
-/// `init` refuses a required setup directory occupied by something else
-/// the same way in a dry run and on apply (STD-04 R13): exit 1, no stdout,
-/// stderr JSON with code `path_occupied` naming `obstructed` and what is
-/// there (`found`, the store's word). The dry run leaves the home
-/// unchanged.
-fn assert_init_refuses_occupied_dir(fx: &Fixture, root: &Path, obstructed: &Path, found: &str) {
+/// `init` refuses a path occupied by something else the same way in a
+/// dry run and on apply (STD-04 R13): exit 1, no stdout, stderr JSON with
+/// code `path_occupied` naming `obstructed` and what is there (`found`,
+/// the store's word). `extra` holds any further `init` arguments, such as
+/// `--skill-dir`. The dry run leaves the home unchanged.
+fn assert_init_refuses_occupied(
+    fx: &Fixture,
+    root: &Path,
+    obstructed: &Path,
+    found: &str,
+    extra: &[&str],
+) {
     let root_arg = root.to_str().unwrap();
     let before = support::state_of(root);
     for dry_run in [true, false] {
@@ -172,6 +178,7 @@ fn assert_init_refuses_occupied_dir(fx: &Fixture, root: &Path, obstructed: &Path
         if dry_run {
             args.push("--dry-run");
         }
+        args.extend(extra.iter().copied());
         args.push("--json");
         let out = fx.run(&args);
         assert_eq!(
@@ -213,7 +220,7 @@ fn init_refuses_a_file_at_a_setup_directory_in_a_dry_run_and_on_apply() {
         std::fs::remove_dir_all(&obstructed).unwrap();
         std::fs::write(&obstructed, "my own file").unwrap();
 
-        assert_init_refuses_occupied_dir(&fx, &root, &obstructed, "holds a file");
+        assert_init_refuses_occupied(&fx, &root, &obstructed, "holds a file", &[]);
         assert_eq!(
             std::fs::read(&obstructed).unwrap(),
             b"my own file",
@@ -239,7 +246,104 @@ fn init_refuses_a_link_at_a_setup_directory_in_a_dry_run_and_on_apply() {
     std::fs::remove_dir_all(&obstructed).unwrap();
     std::os::unix::fs::symlink(&target, &obstructed).unwrap();
 
-    assert_init_refuses_occupied_dir(&fx, &root, &obstructed, "holds a link");
+    assert_init_refuses_occupied(&fx, &root, &obstructed, "holds a link", &[]);
+    assert_eq!(std::fs::read_link(&obstructed).unwrap(), target);
+}
+
+/// `<home>/completions` stays a directory, but a shell subdir under it is
+/// a regular file: both a dry run and apply refuse with `path_occupied`
+/// naming the subdir, and the file is left alone.
+#[test]
+fn init_refuses_a_file_at_a_completion_subdirectory_in_a_dry_run_and_on_apply() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+
+    let obstructed = root.join("completions/zsh");
+    std::fs::remove_dir_all(&obstructed).unwrap();
+    std::fs::write(&obstructed, "my own file").unwrap();
+
+    assert_init_refuses_occupied(&fx, &root, &obstructed, "holds a file", &[]);
+    assert_eq!(
+        std::fs::read(&obstructed).unwrap(),
+        b"my own file",
+        "the obstructing file"
+    );
+}
+
+/// A directory stands where a completion script belongs: both a dry run
+/// and apply refuse with `path_occupied` naming the script path, and the
+/// directory is left alone.
+#[test]
+fn init_refuses_a_directory_at_a_completion_script_in_a_dry_run_and_on_apply() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+
+    let obstructed = root.join("completions/zsh/_constellation");
+    std::fs::remove_file(&obstructed).unwrap();
+    std::fs::create_dir(&obstructed).unwrap();
+
+    assert_init_refuses_occupied(&fx, &root, &obstructed, "holds a directory", &[]);
+    assert!(obstructed.is_dir(), "the obstructing directory");
+}
+
+/// The `--skill-dir` folder itself is a regular file: both a dry run and
+/// apply refuse with `path_occupied` naming that folder (apply's
+/// `ensure_dir` refusal), and the file is left alone.
+#[test]
+fn init_refuses_a_file_at_the_skill_dir_in_a_dry_run_and_on_apply() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    let skills = fx.elsewhere("skills/.keep").parent().unwrap().to_path_buf();
+    let skills_arg = skills.to_str().unwrap();
+    fx.ok(&[
+        "--root",
+        root_arg,
+        "init",
+        "--skill-dir",
+        skills_arg,
+        "--json",
+    ]);
+
+    std::fs::remove_dir_all(&skills).unwrap();
+    std::fs::write(&skills, "my own file").unwrap();
+
+    assert_init_refuses_occupied(
+        &fx,
+        &root,
+        &skills,
+        "holds a file",
+        &["--skill-dir", skills_arg],
+    );
+    assert_eq!(
+        std::fs::read(&skills).unwrap(),
+        b"my own file",
+        "the obstructing file"
+    );
+}
+
+/// A symlink stands at `config.toml`: both a dry run and apply refuse
+/// with `path_occupied` naming it (`a link`), not the dry run's former
+/// `store_symlink` from reading the config, and the link is left alone.
+#[cfg(unix)]
+#[test]
+fn init_refuses_a_link_at_config_toml_in_a_dry_run_and_on_apply() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+
+    let target = fx.elsewhere("mine/config.toml");
+    std::fs::write(&target, "my own config").unwrap();
+    let obstructed = root.join("config.toml");
+    std::fs::remove_file(&obstructed).unwrap();
+    std::os::unix::fs::symlink(&target, &obstructed).unwrap();
+
+    assert_init_refuses_occupied(&fx, &root, &obstructed, "holds a link", &[]);
     assert_eq!(std::fs::read_link(&obstructed).unwrap(), target);
 }
 
