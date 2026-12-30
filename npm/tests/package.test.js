@@ -75,6 +75,7 @@ test('the packed tarball holds exactly the runtime files and the pinned digests'
       'release-digests.json',
       'scripts/cache-path.js',
       'scripts/install-binary.js',
+      'scripts/supervise.js',
     ]
   );
 });
