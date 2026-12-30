@@ -194,6 +194,73 @@ fn a_dry_run_on_an_existing_home_changes_no_file() {
     );
 }
 
+/// The command named by the `store_wal_unavailable` hint restores the missing
+/// `-wal` and `-shm` sidecars and unblocks strict reads on the same home, while
+/// a strict-read writing command refuses and leaves them missing.
+#[test]
+fn hint_command_restores_missing_sidecars_and_unblocks_reads() {
+    let fx = Fixture::new();
+    let root = fx.root();
+    let root_arg = root.to_str().unwrap();
+    fx.ok(&["--root", root_arg, "init", "--json"]);
+    assert!(present(&root.join("registry.db-wal")));
+    assert!(present(&root.join("registry.db-shm")));
+
+    support::drop_sidecars(&root);
+    assert!(!present(&root.join("registry.db-wal")));
+    assert!(!present(&root.join("registry.db-shm")));
+
+    // A writing command that calls strict read first refuses without restoring sidecars.
+    let refused = fx.run(&[
+        "--root",
+        root_arg,
+        "template",
+        "remove",
+        "missing",
+        "--confirm",
+        "--json",
+    ]);
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "{}",
+        support::text(&refused.stderr)
+    );
+    assert_eq!(json(&refused.stderr)["code"], "store_wal_unavailable");
+    assert!(!present(&root.join("registry.db-wal")));
+    assert!(!present(&root.join("registry.db-shm")));
+
+    // Extract the recovery command named in the `store_wal_unavailable` hint.
+    let status_err = fx.run(&["--root", root_arg, "status", "--json"]);
+    assert_eq!(status_err.status.code(), Some(1));
+    assert!(status_err.stdout.is_empty());
+    let err_doc = json(&status_err.stderr);
+    assert_eq!(err_doc["code"], "store_wal_unavailable");
+    let hint = err_doc["hint"]
+        .as_str()
+        .expect("store_wal_unavailable includes a hint");
+    let quoted_command = hint
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("expected a backtick-quoted command in hint: {hint}"));
+    let mut parts = quoted_command.split_whitespace();
+    assert_eq!(
+        parts.next(),
+        Some("constellation"),
+        "expected a constellation command in hint: {hint}"
+    );
+    let mut args = vec!["--root", root_arg];
+    args.extend(parts);
+    args.push("--json");
+
+    fx.ok(&args);
+    assert!(present(&root.join("registry.db-wal")));
+    assert!(present(&root.join("registry.db-shm")));
+
+    let status = json(&fx.ok(&["--root", root_arg, "status", "--json"]).stdout);
+    assert_eq!(status["home"]["state"], "ready");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_home_that_cannot_be_written_fails_with_a_code_and_status_still_reads() {
