@@ -29,8 +29,10 @@ the obstruction. An entry whose name cannot be listed gets no step, and a
 scoped run without --skill-dir reports its guide link skipped.
 A successful --dry-run reports each step and writes nothing, including audit
 records. If an existing registry lacks registry.db-wal or registry.db-shm,
-it fails with store_wal_unavailable and prints no plan; run a write with the
-same --root to recover the registry.
+a --dry-run fails with store_wal_unavailable and prints no plan. Leave any
+registry.db-journal intact: without one, or with clean journal residue, an
+ordinary same-home `constellation init` restores the missing sidecars; with
+a hot registry.db-journal, recover it first before retrying init.
 Under --root the guide is linked only into --skill-dir.";
 
 /// Arguments to `init`, and the `init` tool's input.
