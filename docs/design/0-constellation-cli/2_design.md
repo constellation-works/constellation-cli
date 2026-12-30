@@ -663,7 +663,7 @@ formation  absent     -        -               -          constellation tool ins
 7. Rename the whole version directory into an absent `tools/<tool>/<version>/`, then switch `bin/<tool>` by renaming a new link over the old one.
 8. Record the registry row, prune superseded versions, and write the completion scripts.
 
-The link switch in step 7 is the activation point. Before it, an attempt writes only to its private directory and an absent version directory. After it, step 8 brings records and derived files up to date with a version that is already active, and does not switch the link back. The outcome and retry on each side are in [Install and upgrade](../../usage.md#install-and-upgrade).
+The link switch in step 7 is the activation point. Before it, an attempt writes to its private directory and an absent version directory; when fetching a version, it also clears any leftover `tools/.<tool>.uninstalling` marker before unpacking. After it, step 8 brings records and derived files up to date with a version that is already active, and does not switch the link back. The outcome and retry on each side are in [Install and upgrade](../../usage.md#install-and-upgrade).
 
 | Tool | Platform asset | Signed checksum list |
 |---|---|---|
