@@ -461,7 +461,7 @@ fn a_new_home_registers_the_same_hub_and_nodes_with_the_same_ids() {
     assert!(manifest.contains("depends_on = [{ id = "));
     assert!(read(&world.path("workshop/INDEX.md")).contains("| toolkit |"));
 
-    let other = world.fx.elsewhere("homes/other");
+    let other = world.fx.private_folder("homes/other");
     support::prepare_scoped_orbit(&other);
     let other = other.to_str().unwrap();
     let path = world.path("workshop");
@@ -528,7 +528,7 @@ fn hub_add_refuses_cyclic_manifest_dependencies() {
             );
         }
         fs::write(&manifest_path, manifest).unwrap();
-        let other = world.fx.elsewhere("homes/cycle");
+        let other = world.fx.private_folder("homes/cycle");
         support::prepare_scoped_orbit(&other);
         let root = other.to_str().unwrap();
         let hub = world.path("workshop");
@@ -575,7 +575,7 @@ fn hub_add_and_show_continue_past_a_node_occupied_by_a_file() {
     fs::rename(&occupied, world.path("saved-toolkit")).unwrap();
     fs::write(&occupied, "ordinary file").unwrap();
 
-    let other = world.fx.elsewhere("homes/file-node");
+    let other = world.fx.private_folder("homes/file-node");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     let registered = world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
@@ -608,7 +608,7 @@ fn hub_add_refuses_manifest_paths_through_an_external_link() {
     fs::remove_file(outside.join("constellation.toml")).unwrap();
     fs::remove_dir(hub.join("codebases")).unwrap();
     std::os::unix::fs::symlink("..", hub.join("codebases")).unwrap();
-    let other = world.fx.elsewhere("homes/other");
+    let other = world.fx.private_folder("homes/other");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
@@ -645,7 +645,7 @@ fn hub_add_accepts_internal_intermediate_links_but_not_final_links() {
     let hub = world.path("workshop");
     fs::rename(hub.join("codebases"), hub.join("storage")).unwrap();
     std::os::unix::fs::symlink("storage", hub.join("codebases")).unwrap();
-    let other = world.fx.elsewhere("homes/inside");
+    let other = world.fx.private_folder("homes/inside");
     support::prepare_scoped_orbit(&other);
     let root = other.to_str().unwrap();
     world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
@@ -654,12 +654,41 @@ fn hub_add_accepts_internal_intermediate_links_but_not_final_links() {
 
     fs::rename(hub.join("storage/toolkit"), hub.join("storage/real")).unwrap();
     std::os::unix::fs::symlink("real", hub.join("storage/toolkit")).unwrap();
-    let third = world.fx.elsewhere("homes/final-link");
+    let third = world.fx.private_folder("homes/final-link");
     support::prepare_scoped_orbit(&third);
     let root = third.to_str().unwrap();
     world.ok(&["--root", root, "hub", "add", hub.to_str().unwrap()]);
     let nodes = world.ok(&["--root", root, "node", "list", "--hub", "workshop"]);
     assert!(nodes["nodes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_home_under_a_group_writable_ancestor_is_refused() {
+    // STD-05 R8: a --root is trusted only when no ancestor lets another user
+    // replace it. The ancestor's mode is set explicitly, so the umask cannot
+    // change which case this is.
+    let world = World::new();
+    world.ok(&["hub", "init", "workshop"]);
+    let loose = world
+        .fx
+        .elsewhere("loose/.keep")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    fs::set_permissions(&loose, fs::Permissions::from_mode(0o775)).unwrap();
+    let home = loose.join("home");
+    support::prepare_scoped_orbit(&home);
+    let root = home.to_str().unwrap();
+    assert_eq!(
+        world.fails(&[
+            "--root",
+            root,
+            "hub",
+            "add",
+            world.path("workshop").to_str().unwrap(),
+        ]),
+        "audit_start_failed"
+    );
 }
 
 #[test]
@@ -732,7 +761,7 @@ fn dependency_and_hub_cycles_are_refused() {
 fn a_flag_that_disagrees_with_the_workspace_file_is_refused() {
     let world = World::new();
     world.ok(&["hub", "init", "workshop", "--description", "Tools"]);
-    let other = world.fx.elsewhere("homes/other");
+    let other = world.fx.private_folder("homes/other");
     support::prepare_scoped_orbit(&other);
     let path = world.path("workshop");
     assert_eq!(
