@@ -1,8 +1,52 @@
 //! Structured examples shared by the scoped Orbit fixtures and build notes.
 
 use constellation_core::next::shell_quote;
-use serde_json::{Value, json};
+use cw_testkit::Goldens;
+use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct Observation {
+    role: &'static str,
+    selector: &'static str,
+    example: String,
+}
+
+/// All observations for one integration test binary, in stable row order.
+#[derive(Default)]
+pub(crate) struct Inventory(BTreeMap<&'static str, Observation>);
+
+impl Inventory {
+    /// Record a normalized command and require repeated observations to agree.
+    #[track_caller]
+    pub(crate) fn record(&mut self, surface: &'static str, role: &'static str, example: &str) {
+        let orbit = example
+            .split_once(" && ")
+            .map_or(example, |(_, command)| command);
+        let selector = if orbit.starts_with("orbit --root ") {
+            "--root"
+        } else if orbit.starts_with("ORBIT_ROOT=") {
+            "ORBIT_ROOT"
+        } else {
+            assert!(orbit.starts_with("orbit "), "{orbit}");
+            "bare"
+        };
+        let observed = Observation {
+            role,
+            selector,
+            example: example.to_owned(),
+        };
+        if let Some(previous) = self.0.get(surface) {
+            assert_eq!(
+                previous, &observed,
+                "conflicting observations for {surface}"
+            );
+        } else {
+            self.0.insert(surface, observed);
+        }
+    }
+}
 
 /// Replace a fixture path's whole shell spelling after checking its selection.
 pub(crate) fn normalize_path(example: &str, path: &Path, placeholder: &str) -> String {
@@ -11,27 +55,13 @@ pub(crate) fn normalize_path(example: &str, path: &Path, placeholder: &str) -> S
     example.replace(&word, placeholder)
 }
 
-/// Compare one observed example, including its role, with the docs fixture.
+/// Compare the whole inventory for a test binary, or regenerate its golden.
 #[track_caller]
-pub(crate) fn check(surface: &str, role: &str, example: &str) {
-    let inventory: Value = serde_json::from_str(include_str!(
-        "../goldens/output/orbit-command-inventory.json"
-    ))
-    .expect("valid Orbit command inventory");
-    let orbit = example
-        .split_once(" && ")
-        .map_or(example, |(_, command)| command);
-    let selector = if orbit.starts_with("orbit --root ") {
-        "--root"
-    } else if orbit.starts_with("ORBIT_ROOT=") {
-        "ORBIT_ROOT"
-    } else {
-        assert!(orbit.starts_with("orbit "), "{orbit}");
-        "bare"
-    };
-    let observed = json!({"role": role, "selector": selector, "example": example});
-    assert_eq!(
-        inventory[surface], observed,
-        "orbit-command-inventory.json differs from the CLI fixture for {surface}"
+pub(crate) fn check(fixture: &str, inventory: &Inventory) {
+    let actual = serde_json::to_string_pretty(&inventory.0).expect("serialize Orbit inventory");
+    let goldens = Goldens::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/goldens"));
+    goldens.assert(
+        format!("output/orbit-command-inventory/{fixture}.json"),
+        &format!("{actual}\n"),
     );
 }

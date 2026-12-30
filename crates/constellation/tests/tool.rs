@@ -95,7 +95,15 @@ fn kept_paths_survive_install_and_upgrade_in_both_views() {
 }
 
 #[test]
-fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
+fn orbit_command_inventory_matches_golden() {
+    let mut inventory = orbit_inventory::Inventory::default();
+    install_verifies_links_and_records_and_a_second_run_changes_nothing(&mut inventory);
+    orbit_inventory::check("tool", &inventory);
+}
+
+fn install_verifies_links_and_records_and_a_second_run_changes_nothing(
+    inventory: &mut orbit_inventory::Inventory,
+) {
     let fx = Fixture::new();
     fx.publish_orbit("0.60.0");
     let out = fx.ok(&["tool", "install", "orbit", "--json"]);
@@ -104,7 +112,7 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(report["version"], "0.60.0");
     assert_eq!(report["verified_by"], "test-release-key");
     assert_eq!(report["completions"], "installed");
-    orbit_inventory::check(
+    inventory.record(
         "Orbit tool first-run recipe",
         "Runnable command",
         report["first_run"].as_str().unwrap(),
@@ -137,7 +145,7 @@ fn install_verifies_links_and_records_and_a_second_run_changes_nothing() {
     assert_eq!(shown["source"], "managed");
     assert_eq!(shown["verified"], "signature");
     assert_eq!(shown["managed"]["runs"], true);
-    orbit_inventory::check(
+    inventory.record(
         "Orbit tool first-run recipe",
         "Runnable command",
         shown["next"].as_str().unwrap(),

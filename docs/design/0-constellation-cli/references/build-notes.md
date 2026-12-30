@@ -62,26 +62,26 @@ Paths are relative, `/`-separated and UTF-8; anything else (a device, a socket, 
 - **Setup writes.** `init` creates the path when it is missing (`hub/setup.rs:create`, step Create, which runs only for `init`), runs `git init` and lays its template over it. An `init` of a name the registry does not hold refuses a non-empty directory (`TargetNotEmpty`, `hub/setup.rs:check`), so it takes only a missing or empty one. `add` refuses a missing path with `path_missing` (`hub/setup.rs:check`) and never creates one. Inside an existing directory it writes the workspace manifest when that differs and syncs an existing Hub index block when its generated markers are present. Hub `init` creates a missing `INDEX.md`; Hub `add` and node `init` or `add` leave a missing index absent, and every form leaves an existing index without generated markers alone. Node `init` and `add` write the node entry to the Hub `constellation.toml` manifest and sync its generated index block when present (`hub/setup.rs:identify_files`). Binding runs `orbit workspace init` when Orbit has no workspace at the path (unless `--without-orbit`); the Orbit commands a scoped run prints are in the next bullet. Only `init` writes Formation files, and only when Formation is selected: it creates `docs/domain/formation-house.md` if missing and adds a link to a regular `AGENTS.md` that does not already name the file; a missing or linked `AGENTS.md` is left alone (`hub/setup.rs:tools`, `hub/file.rs:formation_house`). A Hub `add` also re-registers eligible existing node directories listed in its manifest (`hub/setup.rs:restore_nodes`); this uses Orbit adopt-only mode, binding a workspace already known at each path and not creating one when none is known.
 - **Orbit commands in a scoped run.** `orbit_command` in `tool/mod.rs` formats the scoped `--root` prefix and shell-quotes the root when needed. The Hub's `Orbit::command` wrapper and its standalone command helper in `hub/orbit.rs` use that formatter, as does the not-ready remedy in `plugin/orbit.rs`. `scoped_root` chooses the captured `ORBIT_ROOT` when present and defaults to `<home>/orbit`. `orbit_scope` includes the checked root only for a scoped run. `orbit_root` validates the root before a scoped call. A root outside the home, a dangling one, or one with a `..` component is refused with `plugin_orbit_outside_scope`; a root that is a link in any spelling (`link`, `link/`, `link/.`) is refused with `plugin_orbit_root_linked` when the link stays inside the home, and with `plugin_orbit_outside_scope` when it leads out. A refused call runs no Orbit command and does not fall back to `<home>/orbit`.
 
-  The inventory comes from the [CLI fixtures](../../../../crates/constellation/tests/goldens/output/orbit-command-inventory.json). The tests check the selected paths before replacing temporary locations with placeholders. To refresh the table after a fixture change, run `python3 scripts/generate-orbit-command-inventory.py`.
+  The `workspace`, `plugin` and `tool` CLI fixtures check the selected paths before replacing temporary locations with placeholders. Each compares its complete set of observations with its [inventory golden](../../../../crates/constellation/tests/goldens/output/orbit-command-inventory/) through `cw_testkit::Goldens`. After an intended change, run `make goldens UPDATE=1` to update the goldens and regenerate this table, then review the diff. `make docs-check` checks that this table matches the goldens.
 
   <!-- BEGIN GENERATED ORBIT COMMAND INVENTORY -->
 
   | CLI output | Role | Root selector | Example |
   |---|---|---|---|
+  | Failed post-init lookup | Diagnostic label | Bare | `orbit workspace init` |
+  | Failed workspace discovery | Diagnostic label | Bare | `orbit workspace list --json` |
+  | Failed workspace init action | Runnable command | `--root` | `orbit --root <orbit-root> workspace init --name workshop --base-branch main` |
   | Hub and node setup remedy | Runnable command | `--root` | `orbit --root <orbit-root> init --non-interactive --machine-name <name> --task-prefix <ABC>` |
-  | Workspace name collision remedy | Runnable command | `--root` | `orbit --root <orbit-root> workspace init --name <other>` |
   | Hub setup MCP step | Runnable command | `--root` | `cd <workspace> && orbit --root <orbit-root> workspace init --mcp` |
   | Node setup MCP step | Runnable command | `--root` | `cd <workspace> && orbit --root <orbit-root> workspace init --mcp` |
-  | Failed workspace init action | Runnable command | `--root` | `orbit --root <orbit-root> workspace init --name workshop --base-branch main` |
   | Scoped setup dry-run Orbit step | Display-only detail | `--root` | `orbit --root <orbit-root> workspace init --name workshop --base-branch main` |
-  | Failed workspace discovery | Diagnostic label | Bare | `orbit workspace list --json` |
-  | Failed post-init lookup | Diagnostic label | Bare | `orbit workspace init` |
-  | Plugin setup remedy | Runnable command | `--root` | `orbit --root <orbit-root> init --non-interactive --machine-name <name> --task-prefix <ABC>` |
-  | Plugin install plan handoff | Runnable command | `--root` | `orbit --root <custom-orbit-root> plugin add <staged-plugin>` |
-  | Plugin upgrade plan handoff | Runnable command | `--root` | `orbit --root <custom-orbit-root> plugin upgrade release-notes <staged-plugin>` |
-  | Plugin source validation | Runnable command | Bare | `orbit plugin validate <staged-plugin> --render` |
-  | Plugin detail show follow-up | Runnable command | `ORBIT_ROOT` | `ORBIT_ROOT=<custom-orbit-root> orbit plugin show release-notes` |
+  | Workspace name collision remedy | Runnable command | `--root` | `orbit --root <orbit-root> workspace init --name <other>` |
   | Plugin detail enable follow-up | Runnable command | `ORBIT_ROOT` | `ORBIT_ROOT=<custom-orbit-root> orbit plugin enable release-notes` |
+  | Plugin detail show follow-up | Runnable command | `ORBIT_ROOT` | `ORBIT_ROOT=<custom-orbit-root> orbit plugin show release-notes` |
+  | Plugin install plan handoff | Runnable command | `--root` | `orbit --root <custom-orbit-root> plugin add <staged-plugin>` |
+  | Plugin setup remedy | Runnable command | `--root` | `orbit --root <orbit-root> init --non-interactive --machine-name <name> --task-prefix <ABC>` |
+  | Plugin source validation | Runnable command | Bare | `orbit plugin validate <staged-plugin> --render` |
+  | Plugin upgrade plan handoff | Runnable command | `--root` | `orbit --root <custom-orbit-root> plugin upgrade release-notes <staged-plugin>` |
   | Orbit tool first-run recipe | Runnable command | Bare | `orbit init --non-interactive --machine-name <name> --task-prefix <ABC>` |
 
   <!-- END GENERATED ORBIT COMMAND INVENTORY -->

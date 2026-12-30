@@ -42,6 +42,7 @@ For each item, a confirmed defect needs a regression test through the real entry
 
 - `make ci-fast` (no compile; `make help` lists its checks), `make ci-lint` and `make goldens` must pass before a task moves to review.
 - After an intended change to help or output, run `make goldens UPDATE=1` and review the diff as a contract change.
+- Each of the `workspace`, `plugin` and `tool` integration fixtures compares its complete Orbit command inventory with its own golden through `cw_testkit::Goldens`. `make goldens UPDATE=1` rewrites those goldens from the CLI observations and regenerates the build notes table. `make docs-check` checks that the table matches the goldens.
 - `make ci` (everything, including tests and doctests) runs in CI on Linux, and on macOS when triggered by the `mac-ci` label, manual dispatch, or a release tag.
 
 ## Code

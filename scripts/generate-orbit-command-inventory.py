@@ -7,10 +7,23 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-INVENTORY = ROOT / "crates/constellation/tests/goldens/output/orbit-command-inventory.json"
+INVENTORY = ROOT / "crates/constellation/tests/goldens/output/orbit-command-inventory"
+FIXTURES = ("workspace", "plugin", "tool")
 NOTES = ROOT / "docs/design/0-constellation-cli/references/build-notes.md"
 BEGIN = "  <!-- BEGIN GENERATED ORBIT COMMAND INVENTORY -->"
 END = "  <!-- END GENERATED ORBIT COMMAND INVENTORY -->"
+
+
+def read_inventory():
+    inventory = {}
+    for fixture in FIXTURES:
+        path = INVENTORY / f"{fixture}.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        for surface, row in rows.items():
+            if surface in inventory:
+                raise SystemExit(f"Duplicate Orbit command inventory row: {surface}")
+            inventory[surface] = row
+    return inventory
 
 
 def render(inventory):
@@ -36,12 +49,12 @@ def main():
     if notes.count(BEGIN) != 1 or notes.count(END) != 1 or not end:
         raise SystemExit(f"Expected one ordered pair of inventory markers in {NOTES.relative_to(ROOT)}.")
 
-    expected = render(json.loads(INVENTORY.read_text(encoding="utf-8")))
+    expected = render(read_inventory())
     if args.check:
         if current != expected:
             raise SystemExit(
                 "The scoped Orbit command inventory is stale. "
-                "Run python3 scripts/generate-orbit-command-inventory.py."
+                "Run make goldens UPDATE=1."
             )
     elif current != expected:
         NOTES.write_text(before + BEGIN + expected + END + after, encoding="utf-8")

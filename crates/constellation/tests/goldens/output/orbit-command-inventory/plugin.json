@@ -1,0 +1,32 @@
+{
+  "Plugin detail enable follow-up": {
+    "role": "Runnable command",
+    "selector": "ORBIT_ROOT",
+    "example": "ORBIT_ROOT=<custom-orbit-root> orbit plugin enable release-notes"
+  },
+  "Plugin detail show follow-up": {
+    "role": "Runnable command",
+    "selector": "ORBIT_ROOT",
+    "example": "ORBIT_ROOT=<custom-orbit-root> orbit plugin show release-notes"
+  },
+  "Plugin install plan handoff": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <custom-orbit-root> plugin add <staged-plugin>"
+  },
+  "Plugin setup remedy": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <orbit-root> init --non-interactive --machine-name <name> --task-prefix <ABC>"
+  },
+  "Plugin source validation": {
+    "role": "Runnable command",
+    "selector": "bare",
+    "example": "orbit plugin validate <staged-plugin> --render"
+  },
+  "Plugin upgrade plan handoff": {
+    "role": "Runnable command",
+    "selector": "--root",
+    "example": "orbit --root <custom-orbit-root> plugin upgrade release-notes <staged-plugin>"
+  }
+}

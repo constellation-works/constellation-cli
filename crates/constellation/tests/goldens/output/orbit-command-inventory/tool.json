@@ -1,0 +1,7 @@
+{
+  "Orbit tool first-run recipe": {
+    "role": "Runnable command",
+    "selector": "bare",
+    "example": "orbit init --non-interactive --machine-name <name> --task-prefix <ABC>"
+  }
+}
