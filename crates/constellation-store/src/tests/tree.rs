@@ -2154,3 +2154,36 @@ fn publication_refuses_a_symlinked_destination_parent_before_rename() {
     assert!(!real.join("version").exists());
     assert!(!real.join("version.partial").exists());
 }
+
+#[test]
+fn publication_refuses_a_symlinked_destination_parent_to_a_non_directory() {
+    let temp = temp();
+    let target_file = temp.path().join("target-file");
+    fs::write(&target_file, b"keep\n").unwrap();
+    let parent = temp.path().join("linked");
+    std::os::unix::fs::symlink(&target_file, &parent).unwrap();
+    let staged = temp.path().join("stage");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("tool"), b"binary").unwrap();
+    let dest = parent.join("version");
+    let err = tree::publish_dir(&staged, &dest).unwrap_err();
+    assert_eq!(err.code(), "path_occupied", "{err}");
+    assert!(
+        err.to_string().contains(&parent.display().to_string()),
+        "error should name the linked parent {}: {err}",
+        parent.display()
+    );
+    assert_eq!(fs::read(staged.join("tool")).unwrap(), b"binary");
+    assert_eq!(fs::read(&target_file).unwrap(), b"keep\n");
+    assert_eq!(fs::read_link(&parent).unwrap(), target_file);
+    let bytes = archive(&[("tool", b"binary", 0o755)]);
+    let err = tree::unpack(&bytes, &dest).unwrap_err();
+    assert_eq!(err.code(), "path_occupied", "{err}");
+    assert!(
+        err.to_string().contains(&parent.display().to_string()),
+        "error should name the linked parent {}: {err}",
+        parent.display()
+    );
+    assert_eq!(fs::read(&target_file).unwrap(), b"keep\n");
+    assert_eq!(fs::read_link(&parent).unwrap(), target_file);
+}

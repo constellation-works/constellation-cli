@@ -34,13 +34,13 @@ const UNPACKED_LIMIT: u64 = 1 << 30;
 /// not a file or directory; `archive_too_large`; `archive_unreadable` when
 /// the bytes are not a gzip tar; `io_error`.
 pub fn unpack(archive: &[u8], dest: &Path) -> std::result::Result<Change, cw_base::Error> {
+    super::refuse_linked_parent(dest)?;
     match super::inspect(dest)? {
         Entry::Missing => {}
         found @ (Entry::File { .. } | Entry::Dir | Entry::Link { .. } | Entry::Other) => {
             return Err(super::occupied(dest, &found).into());
         }
     }
-    super::refuse_linked_parent(dest)?;
     let staging = super::sibling(dest, ".partial");
     if !matches!(super::inspect(&staging)?, Entry::Missing) {
         fs::remove_dir_all(&staging)
