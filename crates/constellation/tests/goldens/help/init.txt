@@ -38,8 +38,10 @@ again. Leave any registry.db-journal intact: without one, or with clean
 journal residue, an ordinary same-home `constellation init` restores missing
 sidecars and rebuilds a log it can open; with a hot registry.db-journal,
 recover it first before retrying init. The damage check runs only when a
-sidecar is missing. Then a damaged registry.db fails with store_corrupt,
-including when both sidecars are absent, unless a registry.db-journal sits
-beside it: the journal may restore the file, so the check does not run, and
-a missing sidecar fails with store_wal_unavailable.
+sidecar is missing, and skips when a registry.db-journal sits beside it: the
+journal may restore the file, so a missing sidecar fails with
+store_wal_unavailable. Without a journal, a file that is not a database fails
+with store_corrupt; other damage fails with store_corrupt when
+registry.db-wal is absent or empty, and with store_wal_unavailable when
+registry.db-wal has content.
 Under --root the guide is linked only into --skill-dir.
