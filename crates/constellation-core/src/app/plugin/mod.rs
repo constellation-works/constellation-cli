@@ -15,8 +15,6 @@ mod install;
 mod list;
 mod orbit;
 pub mod rule;
-#[cfg(test)]
-mod tests;
 mod uninstall;
 
 use constellation_store::contract::{

@@ -209,7 +209,7 @@ pub(super) fn detail(
 
 /// Prose follow-up refusal when an `ORBIT_ROOT` path cannot be rendered as
 /// a POSIX shell word, keeping the path separate from any command (STD-05 R28).
-pub(super) fn follow_up_refusal(path: &Path, namespace: &str) -> String {
+fn follow_up_refusal(path: &Path, namespace: &str) -> String {
     format!(
         "{CANNOT_RENDER_PREFIX}{path:?}; run orbit plugin show {namespace} and \
          orbit plugin enable {namespace} with the grants you choose after setting ORBIT_ROOT"
