@@ -1328,3 +1328,284 @@ fn changed_catalog_remedy_retains_the_selected_home() {
         assert!(!world.home.exists());
     }
 }
+
+/// A NUL byte cannot be a directory, so the registry stays on `store` while
+/// the machine home (and therefore the staged path) may still name one.
+fn runtime_for(
+    world: &World,
+    store: &std::path::Path,
+    machine: constellation_core::host::Machine,
+) -> constellation_core::Runtime {
+    use constellation_core::Runtime;
+    use constellation_core::host::Host;
+    use constellation_store::Store;
+    use cw_base::Clock;
+    use time::macros::datetime;
+
+    Runtime::new(
+        store,
+        Host::new(Store::open(store), machine, world.fakes.ports()),
+    )
+    .with_clock(Clock::fixed(datetime!(2026-12-12 12:00 UTC)))
+}
+
+fn publish_notes(world: &World) {
+    let revision = world
+        .fakes
+        .repository
+        .publish("https://example.com/acme/notes.git", &plugin_root());
+    let digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    world.fakes.repository.publish(
+        URL,
+        &[
+            (
+                "catalog.toml",
+                b"schema = 1\nname = \"acme\"\nowner = \"Acme\"\ncontact = \"x\"\n",
+                false,
+            ),
+            (
+                "plugins/notes.toml",
+                entry(digest, &revision).as_bytes(),
+                false,
+            ),
+        ],
+    );
+}
+
+fn add_notes(runtime: &constellation_core::Runtime) {
+    let catalog::Outcome::Added(report) = catalog::exec(
+        runtime,
+        &World::origin(),
+        catalog::Command::Add {
+            name: "acme".parse().unwrap(),
+            url: String::from(URL),
+            dry_run: false,
+        },
+    )
+    .settle()
+    .0
+    .unwrap() else {
+        panic!("not an add");
+    };
+    assert_eq!(report.result, AddResult::Added);
+}
+
+fn plan_notes(runtime: &constellation_core::Runtime, upgrade: bool) -> plugin::ChangeReport {
+    let change = plugin::Change {
+        plugin: "acme/notes".parse().unwrap(),
+        version: Some("1.0.0".parse().unwrap()),
+        digest: None,
+        confirm: false,
+    };
+    let command = if upgrade {
+        plugin::Command::Upgrade(change)
+    } else {
+        plugin::Command::Install(change)
+    };
+    let plugin::Outcome::Changed(report) = plugin::exec(runtime, &World::origin(), command)
+        .settle()
+        .0
+        .unwrap()
+    else {
+        panic!("not a plan");
+    };
+    assert_eq!(report.result, plugin::ChangeResult::Planned);
+    assert_eq!(report.steps.len(), 6, "{:?}", report.steps);
+    *report
+}
+
+fn record_older_notes(runtime: &constellation_core::Runtime) {
+    let row = constellation_store::contract::PluginInstall {
+        catalog: "acme".parse().unwrap(),
+        name: "notes".parse().unwrap(),
+        namespace: "notes".parse().unwrap(),
+        tool: "orbit".parse().unwrap(),
+        version: "0.9.0".parse().unwrap(),
+        source: String::from(URL),
+        revision: String::from("0123456789abcdef0123456789abcdef01234567"),
+        digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+            .parse()
+            .unwrap(),
+        verified_at: time::OffsetDateTime::UNIX_EPOCH,
+        installed_at: time::OffsetDateTime::UNIX_EPOCH,
+    };
+    runtime
+        .state()
+        .store()
+        .write(|tx| tx.plugin_installs().put(&row))
+        .unwrap();
+}
+
+fn hold_notes(world: &World) {
+    world
+        .server
+        .lock()
+        .unwrap()
+        .plugins
+        .push(serde_json::json!({"name": "notes", "version": "0.9.0"}));
+}
+
+/// The command inside a plan's hand step, after the outer prose is removed.
+fn hand_command(step: &str, upgrade: bool) -> &str {
+    let suffix = if upgrade {
+        "`; Orbit disables it if it asks for more"
+    } else {
+        "`"
+    };
+    step.strip_prefix("run `")
+        .and_then(|rest| rest.strip_suffix(suffix))
+        .unwrap_or_else(|| panic!("plan step lost outer prose: {step}"))
+}
+
+fn assert_unrepresentable_hand(step: &str, upgrade: bool, path: &std::path::Path) {
+    let inner = hand_command(step, upgrade);
+    assert!(
+        inner.contains("Cannot render a POSIX shell command for path"),
+        "{inner}"
+    );
+    let rendered = format!("{path:?}");
+    assert!(
+        inner.contains(&rendered),
+        "path {rendered} missing from {inner}"
+    );
+    assert!(
+        !inner.contains('`') && !inner.chars().any(char::is_control),
+        "{inner}"
+    );
+}
+
+#[test]
+fn install_and_upgrade_plans_keep_outer_prose_for_an_unrepresentable_staged_path() {
+    let world = World::new();
+    world.ready_orbit();
+    let home = world.home.join("staged\0bad");
+    let machine = constellation_core::host::Machine::new(
+        &home,
+        Some(&world.user_home),
+        vec![world.path_dir.clone()],
+    );
+    let runtime = runtime_for(&world, &world.home, machine);
+    publish_notes(&world);
+    add_notes(&runtime);
+
+    let staged = rule::staged_dir(
+        &home,
+        &"acme/notes".parse().unwrap(),
+        &"1.0.0".parse().unwrap(),
+    );
+    let install = plan_notes(&runtime, false);
+    assert_unrepresentable_hand(&install.steps[4], false, &staged);
+    assert!(
+        install.next.starts_with("then "),
+        "a representable follow-up keeps the then prefix: {}",
+        install.next
+    );
+
+    hold_notes(&world);
+    record_older_notes(&runtime);
+    let upgrade = plan_notes(&runtime, true);
+    assert_unrepresentable_hand(&upgrade.steps[4], true, &staged);
+    assert!(upgrade.next.starts_with("then "), "{}", upgrade.next);
+}
+
+#[test]
+fn install_and_upgrade_plans_keep_outer_prose_for_an_unrepresentable_scope() {
+    let world = World::new();
+    let scope = world.home.join("scope\0bad");
+    let machine = constellation_core::host::Machine::new(
+        &world.home,
+        Some(&world.user_home),
+        vec![world.path_dir.clone()],
+    )
+    .with_root_flag()
+    .with_dir(&constellation_core::host::ORBIT_ROOT, &scope);
+    let runtime = runtime_for(&world, &world.home, machine);
+    publish_notes(&world);
+    add_notes(&runtime);
+    world.put_program(&world.path_dir.join("orbit"), None, "orbit 0.60.0");
+    world
+        .fakes
+        .tree
+        .put_file(&scope.join("config.toml"), b"", false);
+
+    let install = plan_notes(&runtime, false);
+    assert_unrepresentable_hand(&install.steps[4], false, &scope);
+    assert!(
+        install
+            .next
+            .starts_with("cannot render a POSIX shell command for path "),
+        "{}",
+        install.next
+    );
+    assert!(
+        install.next.contains(&format!("{scope:?}")),
+        "{}",
+        install.next
+    );
+    assert!(
+        !install.next.contains("printf "),
+        "follow-up refusal must stay prose: {}",
+        install.next
+    );
+    assert!(
+        !install.next.starts_with("then "),
+        "unrepresentable ORBIT_ROOT is not a then command: {}",
+        install.next
+    );
+
+    hold_notes(&world);
+    record_older_notes(&runtime);
+    let upgrade = plan_notes(&runtime, true);
+    assert_unrepresentable_hand(&upgrade.steps[4], true, &scope);
+    assert!(!upgrade.next.starts_with("then "), "{}", upgrade.next);
+}
+
+#[test]
+fn plan_steps_escape_backticks_and_newlines_inside_delimiters() {
+    let world = World::new();
+    // The store creates this directory at mode 0700. Creating it first would
+    // leave a looser parent, which the private-root check refuses.
+    let home = world.home.join("staged`touch PWNED`\nline");
+    let scope = home.join("scope`id`\nroot");
+    let machine = constellation_core::host::Machine::new(
+        &home,
+        Some(&world.user_home),
+        vec![world.path_dir.clone()],
+    )
+    .with_root_flag()
+    .with_dir(&constellation_core::host::ORBIT_ROOT, &scope);
+    let runtime = runtime_for(&world, &home, machine);
+    publish_notes(&world);
+    add_notes(&runtime);
+    world.put_program(&world.path_dir.join("orbit"), None, "orbit 0.60.0");
+    world
+        .fakes
+        .tree
+        .put_file(&scope.join("config.toml"), b"", false);
+
+    let install = plan_notes(&runtime, false);
+    let install_inner = hand_command(&install.steps[4], false);
+    assert!(
+        !install_inner.contains('`') && !install_inner.chars().any(char::is_control),
+        "{install_inner}"
+    );
+    assert!(
+        install_inner.contains("plugin add"),
+        "escaped command dropped the verb: {install_inner}"
+    );
+    assert!(install.next.starts_with("then "), "{}", install.next);
+
+    hold_notes(&world);
+    record_older_notes(&runtime);
+    let upgrade = plan_notes(&runtime, true);
+    let upgrade_inner = hand_command(&upgrade.steps[4], true);
+    assert!(
+        !upgrade_inner.contains('`') && !upgrade_inner.chars().any(char::is_control),
+        "{upgrade_inner}"
+    );
+    assert!(
+        upgrade_inner.contains("plugin upgrade"),
+        "escaped command dropped the verb: {upgrade_inner}"
+    );
+    assert!(upgrade.next.starts_with("then "), "{}", upgrade.next);
+}

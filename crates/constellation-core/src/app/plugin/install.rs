@@ -196,12 +196,7 @@ fn run(ctx: &Ctx<'_>, change: &Change, mode: Mode) -> Result<ChangeReport, Error
 }
 
 /// The steps, as the plan prints them.
-pub(super) fn steps(
-    detail: &Detail,
-    staged: &Path,
-    scope: Option<&Path>,
-    use_upgrade: bool,
-) -> Vec<String> {
+fn steps(detail: &Detail, staged: &Path, scope: Option<&Path>, use_upgrade: bool) -> Vec<String> {
     let version = &detail.version;
     let command = render_path_command(shell_quote_path(staged).and_then(|place| {
         let args = if use_upgrade {
@@ -235,7 +230,7 @@ pub(super) fn steps(
 }
 
 /// A report of `detail`.
-pub(super) fn report(
+fn report(
     detail: Detail,
     result: ChangeResult,
     steps: Vec<String>,
