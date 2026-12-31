@@ -4,8 +4,9 @@
 
 use cw_sqlite::Step;
 
-/// Version 11: the `catalog` table, a plugin catalog the user added, and
-/// the commit last fetched.
+/// Version 11: the `catalog` table, a plugin catalog this machine knows
+/// (the official one once fetched, or one the user added), and the commit
+/// last fetched.
 pub(crate) const CREATE_CATALOG: Step = Step::sql(
     "CREATE TABLE catalog (
         name       TEXT PRIMARY KEY CHECK (length(name) > 0),
