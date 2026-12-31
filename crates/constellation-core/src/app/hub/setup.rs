@@ -466,6 +466,14 @@ fn check(
             TreeEntry::Missing => {}
             TreeEntry::Dir if host.tree().list(&path)?.is_empty() => {}
             TreeEntry::Dir => {
+                let manifest_path = path.join(constellation_store::manifest::MANIFEST_FILE);
+                let name_flag = match host.tree().entry(&manifest_path)? {
+                    TreeEntry::Missing => format!(" --name {name}"),
+                    TreeEntry::File { .. }
+                    | TreeEntry::Dir
+                    | TreeEntry::Link { .. }
+                    | TreeEntry::Other => String::new(),
+                };
                 let hub = hub
                     .as_ref()
                     .map_or_else(String::new, |hub| format!(" --hub {}", hub.name));
@@ -476,7 +484,7 @@ fn check(
                 };
                 let command = render_path_command(shell_quote_path(&path).and_then(|place| {
                     machine.try_command(&format!(
-                        "{role_name} add {place} --name {name}{hub}{skip_orbit}"
+                        "{role_name} add {place}{name_flag}{hub}{skip_orbit}"
                     ))
                 }));
                 return Err(Error::TargetNotEmpty {

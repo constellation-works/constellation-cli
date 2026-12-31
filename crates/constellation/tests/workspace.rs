@@ -862,6 +862,102 @@ fn busy_workspace_recovery_passes_the_path_and_selected_home_to_sh() {
 }
 
 #[test]
+fn busy_workspace_recovery_runs_as_printed_with_or_without_a_manifest() {
+    for role in ["hub", "node"] {
+        for existing_name in [None, Some("other")] {
+            let world = World::new();
+            let selected = world.fx.private_folder("selected home's registry");
+            let root = selected.to_str().unwrap();
+            let run = |args: &[&str]| {
+                world
+                    .fx
+                    .cmd(args)
+                    .arg("--json")
+                    .env("CONSTELLATION_ROOT", &selected)
+                    .current_dir(&world.work)
+                    .output_with_deadline()
+                    .unwrap()
+            };
+            let hub = run(&["hub", "init", "parent", "--without-orbit"]);
+            assert!(hub.status.success(), "{}", support::text(&hub.stderr));
+            let path = if role == "node" {
+                world.path("busy 'dir' $HOME\n")
+            } else {
+                world.path("busy 'dir' $HOME")
+            };
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("notes.txt"), "mine\n").unwrap();
+            let path = fs::canonicalize(&path).unwrap();
+            let expected_id = existing_name.map(|name| {
+                let seed_args = if role == "node" {
+                    world.ok(&["hub", "init", "seed-parent", "--without-orbit"]);
+                    vec![
+                        role,
+                        "init",
+                        name,
+                        "--hub",
+                        "seed-parent",
+                        "--without-orbit",
+                    ]
+                } else {
+                    vec![role, "init", name, "--without-orbit"]
+                };
+                let seed = world.ok(&seed_args);
+                let seed_manifest = if role == "node" {
+                    world
+                        .path("seed-parent/codebases")
+                        .join(name)
+                        .join("constellation.toml")
+                } else {
+                    world.path(name).join("constellation.toml")
+                };
+                fs::copy(seed_manifest, path.join("constellation.toml")).unwrap();
+                seed["id"].as_str().unwrap().to_owned()
+            });
+            let mut args = vec![
+                role,
+                "init",
+                "busy",
+                "--path",
+                path.to_str().unwrap(),
+                "--without-orbit",
+            ];
+            if role == "node" {
+                args.extend(["--hub", "parent"]);
+            }
+            let refused = run(&args);
+            let err: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+            assert_eq!(err["code"], "target_not_empty", "{err}");
+            let command = err["error"]
+                .as_str()
+                .unwrap()
+                .rsplit_once("run `")
+                .and_then(|(_, command)| command.strip_suffix('`'))
+                .expect("the refusal ends in its adoption command");
+            std::os::unix::fs::symlink(support::BIN, world.fx.bin().join("constellation")).unwrap();
+            let ran = world.fx.posix_sh(command);
+            assert!(
+                ran.status.success(),
+                "{role} existing={existing_name:?} {command}: {}",
+                support::text(&ran.stderr)
+            );
+            let expected_name = existing_name.unwrap_or("busy");
+            let shown = world.ok(&["--root", root, role, "show", expected_name]);
+            assert_eq!(shown["name"], expected_name, "{shown}");
+            assert_eq!(
+                Path::new(shown["path"].as_str().unwrap()),
+                path.as_path(),
+                "{shown}"
+            );
+            if let Some(id) = expected_id {
+                assert_eq!(shown["id"], id, "{shown}");
+            }
+            assert_eq!(read(&path.join("notes.txt")), "mine\n");
+        }
+    }
+}
+
+#[test]
 fn manifest_conflict_recovery_names_the_registered_workspace_and_selected_home() {
     let world = World::new();
     let selected = world.fx.private_folder("selected home's registry");
