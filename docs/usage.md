@@ -113,6 +113,11 @@ byte, a non-UTF-8 path off Unix, or the platform `PATH` separator in a
 running the intended command, and a prose follow-up reports the path
 separately.
 
+A `template add --refresh` suggestion uses the absolute source
+path stored in the registry. `template add` resolves relative directory
+sources against the working directory and returns `template_source_not_utf8`
+before registering anything if the resulting path is not UTF-8.
+
 `init` deletes nothing under the guide skill's directory, and no step reports
 `removed`. A file, folder or link this binary does not ship is left in place,
 whether you added it or an older version wrote it; when its name can be

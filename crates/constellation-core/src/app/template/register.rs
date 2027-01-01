@@ -67,7 +67,7 @@ pub(super) fn register(ctx: &Ctx<'_>, request: RegisterRequest) -> Result<Regist
     {
         return Err(Error::SourceInvalid);
     }
-    let recorded = source.recorded();
+    let recorded = source.recorded()?;
     let existing = host.store().read()?.templates().get(&request.name)?;
     if let Some(row) = &existing {
         let same_subdir = match row.subdir.as_deref() {
@@ -286,7 +286,7 @@ fn read_source(
     for entry in &walk.entries {
         if entry.path == MANIFEST_FILE {
             return Err(Error::HoldsIdentity {
-                source_text: source.recorded(),
+                source_text: source.recorded()?,
             });
         }
         match &entry.kind {

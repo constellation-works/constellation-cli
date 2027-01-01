@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+use super::Error;
 use crate::next::shell_quote;
 
 /// The prefix that belongs to the built-in templates.
@@ -33,11 +34,14 @@ pub(crate) enum Source {
 impl Source {
     /// How the registry and the manifest write the source: the absolute
     /// directory, or `git+<url>` without the reference, which is recorded
-    /// on its own.
-    pub(crate) fn recorded(&self) -> String {
+    /// on its own. A directory must fit the registry's UTF-8 field exactly.
+    pub(crate) fn recorded(&self) -> Result<String, Error> {
         match self {
-            Self::Dir(dir) => dir.display().to_string(),
-            Self::Git { url, .. } => format!("{GIT_PREFIX}{url}"),
+            Self::Dir(dir) => dir
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Error::SourceNotUtf8 { path: dir.clone() }),
+            Self::Git { url, .. } => Ok(format!("{GIT_PREFIX}{url}")),
         }
     }
 }

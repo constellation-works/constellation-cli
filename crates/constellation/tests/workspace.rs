@@ -1416,6 +1416,37 @@ fn a_template_of_the_wrong_kind_names_the_eligible_ones_on_one_line() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn template_add_refuses_relative_sources_that_resolve_to_non_utf8() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let world = World::new();
+    let cwd = world.work.join(OsStr::from_bytes(b"team\xff"));
+    let source = cwd.join("source");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("README.md"), "template\n").unwrap();
+
+    let out = world.run_in(
+        &cwd,
+        &[
+            "--json", "template", "add", "service", "./source", "--kind", "node",
+        ],
+    );
+    assert_ne!(
+        out.status.code(),
+        Some(0),
+        "template add registered the source"
+    );
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).expect("a JSON error");
+    assert_eq!(error["code"], "template_source_not_utf8");
+    assert_eq!(
+        world.fails(&["template", "show", "service"]),
+        "template_not_found"
+    );
+}
+
+#[test]
 fn the_suggested_refresh_takes_a_subdir_or_spaced_source_as_written() {
     let world = World::new();
     // The suggestion names `constellation`, so the binary is on `PATH` by
@@ -1437,11 +1468,12 @@ fn the_suggested_refresh_takes_a_subdir_or_spaced_source_as_written() {
         .unwrap();
         fs::write(dir.join("README.md"), "first\n").unwrap();
         let mut register = vec!["--root", root, "template", "add", name];
-        register.push(source.to_str().unwrap());
+        register.push(place);
         if let Some(subdir) = subdir {
             register.extend_from_slice(&["--subdir", subdir]);
         }
         let first = world.ok(&register);
+        assert_eq!(first["source"], source.to_str().unwrap());
         fs::write(dir.join("README.md"), "second\n").unwrap();
 
         let out = world.run(&register);
@@ -1470,7 +1502,7 @@ fn the_suggested_refresh_takes_a_subdir_or_spaced_source_as_written() {
             .fx
             .command("sh")
             .args(["-c", command])
-            .current_dir(&world.work)
+            .current_dir(world.fx.home())
             .output_with_deadline()
             .expect("run the suggested command");
         assert_eq!(
