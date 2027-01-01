@@ -93,8 +93,8 @@ policy() {
       # a deadline, a cleared environment, bounded output) and Git
       # (cw-git). The system crate is the only one that names either.
       KIT="cw-base cw-supervise cw-git"
-      # Test isolation, and the kit's throwaway Git repositories.
-      KIT_DEV="cw-testkit"
+      # Git's throwaway repositories come from cw-git's test-support feature.
+      KIT_DEV=""
       # It runs programs and checks what they return; it parses no argument,
       # draws on no terminal, opens no database and reaches no file itself.
       BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored tempfile rustix rusqlite libsqlite3-sys cw-sqlite cw-fs dirs dirs-next directories home"
