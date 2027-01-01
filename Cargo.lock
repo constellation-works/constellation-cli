@@ -212,7 +212,6 @@ dependencies = [
  "cw-base",
  "cw-git",
  "cw-supervise",
- "cw-testkit",
  "getrandom",
  "rsa",
  "thiserror",

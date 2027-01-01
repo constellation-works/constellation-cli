@@ -31,7 +31,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 cw-git = { workspace = true, features = ["test-support"] }
-cw-testkit = { workspace = true }
 rsa = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 
