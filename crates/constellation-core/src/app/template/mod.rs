@@ -297,6 +297,12 @@ pub enum Error {
         /// The text given.
         source_text: String,
     },
+    /// The resolved directory cannot be stored exactly in the registry.
+    #[error("template add requires a UTF-8 source, found {path:?}; use a UTF-8 directory path")]
+    SourceNotUtf8 {
+        /// The resolved directory.
+        path: PathBuf,
+    },
     /// A Git source contains credentials.
     #[error("embedded credentials are refused; use a Git credential helper or SSH agent")]
     SourceInvalid,
@@ -445,6 +451,7 @@ impl Error {
             Self::NameReserved { .. } => "template_name_reserved",
             Self::SourceDiffers { .. } => "template_source_differs",
             Self::RelativeSource { .. } => "template_source_relative",
+            Self::SourceNotUtf8 { .. } => "template_source_not_utf8",
             Self::SourceInvalid => "template_source_invalid",
             Self::BadSubdir { .. } => "template_subdir_invalid",
             Self::BadRevision { .. } => "template_revision_invalid",
@@ -481,6 +488,7 @@ impl Error {
             | Self::WrongKind { .. }
             | Self::BuiltIn { .. } => Kind::Refused,
             Self::RelativeSource { .. }
+            | Self::SourceNotUtf8 { .. }
             | Self::SourceInvalid
             | Self::BadSubdir { .. }
             | Self::BadRevision { .. }

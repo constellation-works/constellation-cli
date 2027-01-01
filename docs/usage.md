@@ -111,7 +111,10 @@ original bytes on Unix. If a path cannot be represented (for example, a NUL
 byte, a non-UTF-8 path off Unix, or the platform `PATH` separator in a
 `PATH` line), a shell command suggestion reports the path and fails before
 running the intended command, and a prose follow-up reports the path
-separately.
+separately. A `template add --refresh` suggestion uses the absolute source
+path stored in the registry. `template add` resolves relative directory
+sources against the working directory and returns `template_source_not_utf8`
+before registering anything if the resulting path is not UTF-8.
 
 `init` deletes nothing under the guide skill's directory, and no step reports
 `removed`. A file, folder or link this binary does not ship is left in place,
