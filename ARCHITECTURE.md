@@ -2,7 +2,7 @@
 type: architecture
 summary: The crates, their allowed and forbidden edges, the shared layering rules, dependency table, and links to component architecture.
 created_date: 2026-09-26
-updated_date: 2026-12-28
+updated_date: 2027-01-01
 ---
 
 # Architecture
