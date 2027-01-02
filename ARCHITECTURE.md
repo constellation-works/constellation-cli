@@ -2,7 +2,7 @@
 type: architecture
 summary: The crates, their allowed and forbidden edges, the shared layering rules, dependency table, and links to component architecture.
 created_date: 2026-09-26
-updated_date: 2027-01-01
+updated_date: 2027-01-02
 ---
 
 # Architecture
@@ -34,12 +34,16 @@ each pinned to its own crates.io release in the root `Cargo.toml` and moved toge
 
 | Crate | Kind | Owns | Internal and kit dependencies | Banned |
 |-------|------|------|-------------------------------|--------|
-| `constellation` | binary | CLI and MCP surfaces | `constellation-core`, `cw-cli`, `cw-mcp`; `cw-testkit`, `cw-mcp`, `constellation-store`, `constellation-system` (dev only) | `constellation-store` (normal), other kit crates, `rusqlite`, `tracing-subscriber`, terminal crates, `rustix` |
-| `constellation-core` | library | apps, the host and its ports, composition | `constellation-store`, `constellation-system`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `cw-supervise`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
-| `constellation-store` | library | the registry, record shapes, the home directory's files, digests | `cw-base`, `cw-fs`, `cw-sqlite`; `cw-testkit` (dev only) | `cw-cli`, `cw-mcp`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix`, `rusqlite` |
-| `constellation-system` | library | other programs, Git, random bits, release keys | `cw-base`, `cw-supervise`, `cw-git` | `cw-fs`, `cw-sqlite`, `cw-app`, `cw-cli`, `cw-mcp`, `rusqlite`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
+| `constellation` | binary | CLI and MCP surfaces | `constellation-core`, `cw-cli`, `cw-mcp`; `cw-testkit`, `cw-mcp`, `constellation-store`, `constellation-system` (dev only) | `constellation-store` (normal), other kit crates, `rusqlite`, `libsqlite3-sys`, `tracing-subscriber`, terminal crates, `rustix` |
+| `constellation-core` | library | apps, the host and its ports, composition | `constellation-store`, `constellation-system`, `cw-base`, `cw-app`; `cw-testkit`, `cw-fs`, `cw-supervise`, `constellation-store` (dev only) | `cw-fs` (normal), `cw-sqlite`, `cw-cli`, `cw-mcp`, `rusqlite`, `libsqlite3-sys`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
+| `constellation-store` | library | the registry, record shapes, the home directory's files, digests | `cw-base`, `cw-fs`, `cw-sqlite`; `cw-testkit` (dev only) | `cw-cli`, `cw-mcp`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix`, `rusqlite`, `libsqlite3-sys` |
+| `constellation-system` | library | other programs, Git, random bits, release keys | `cw-base`, `cw-supervise`, `cw-git` | `cw-fs`, `cw-sqlite`, `cw-app`, `cw-cli`, `cw-mcp`, `rusqlite`, `libsqlite3-sys`, `clap`, `tracing-subscriber`, terminal crates, `tempfile`, `rustix` |
 
 `scripts/check-dependency-direction.sh` checks these edges against Cargo metadata.
+The external crates in a Banned cell, `libsqlite3-sys` included, are refused as a
+crate's direct normal or build dependency. A dev-dependency on an external crate
+is not refused: a dev edge to `libsqlite3-sys`, `tempfile` or `home` passes for
+every crate above, and dev edges are checked only for kit crates (`cw-*`).
 
 The module rows name allowed sibling imports; external crates are governed by the
 crate table above. Submodule imports are also subject to the module rules below.
@@ -91,7 +95,7 @@ Three mechanisms hold these rules, each where it is exact:
 
 - **Cargo's package graph** (`scripts/check-dependency-direction.sh`, from
   `cargo metadata`): the crate edges in the table above, including the
-  external crates a crate may not take.
+  external crates a crate may not take as a normal or build dependency.
 - **clippy** (`clippy.toml`, with `clippy::disallowed_methods` and
   `clippy::disallowed_types` denied in `[workspace.lints.clippy]`): file
   access, the process environment and spawning or ending a process. Clippy
@@ -134,8 +138,9 @@ By clippy, in every crate:
   expectation, so the tests themselves still cannot read the environment.
 
 By the package graph: the store, the core and the system crate take no
-path-finding crate (`dirs`, `dirs-next`, `directories`, `home`), on top of
-their banned lists above.
+path-finding crate (`dirs`, `dirs-next`, `directories`, `home`) as a normal or
+build dependency, on top of their banned lists above. A dev-dependency on one
+is not refused.
 
 By grep:
 
